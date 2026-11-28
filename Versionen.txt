@@ -3,6 +3,13 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.1.48  (28.11.2026 14:40)
+  - Kartenleiste wieder in EINER Zeile, ohne Umbruch: Kartenart, nur CQ, gehört, PSK mit
+    „↻“-Knopf (Wartezeit), Gearbeitet, Anzeige ▾, Alle, Welt, Reset, ⋯.
+    Im Menü „Anzeige ▾“: Rufzeichen, Zeiten, Graulinie, nur akt. Band, Funkwellen.
+    Im Menü „⋯“: Als Bild speichern, Karten herunterladen.
+    Die Anzahl der Stationen steht jetzt oben rechts auf der Karte.
+
 v1.1.47  (28.11.2026 14:30)
   - Karte: Stationen im QSO bekommen kein Schild mehr, nur noch einen kleinen blassen Punkt
     (unter den anderen). Die durchsichtigen Schilder lagen übereinander und machten die Karte

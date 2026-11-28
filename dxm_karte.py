@@ -616,24 +616,48 @@ class Karte(QWidget):
         self.reset.clicked.connect(self.zuruecksetzen)
         self.info = QLabel("")
         self.alter.setToolTip("Stationen zeigen, die in dieser Zeit gehört wurden")
-        # zwei Zeilen, damit nichts abgeschnitten wird: oben Kartenart und was gezeigt wird, unten Knöpfe
-        for w in (QLabel("Karte:"), self.auswahl, self.cbNamen, self.cbZeiten, self.cbGray, self.cbNurBand, self.cbNurCQ,
-                  self.cbWellen, QLabel("gehört:"), self.alter):
+        # EINE Zeile: Selten Gebrauchtes steckt in den Menüs „Anzeige ▾“ und „⋯“
+        from PyQt5.QtWidgets import QWidgetAction
+
+        def menue_knopf(text, tipp):
+            k = QToolButton()
+            k.setText(text)
+            k.setToolTip(tipp)
+            k.setPopupMode(QToolButton.InstantPopup)
+            k.setMenu(QMenu(k))
+            return k
+        self.anzeige = menue_knopf("Anzeige", "Was auf der Karte gezeigt wird: Rufzeichen, Zeiten, Graulinie, Band, Funkwellen")
+        for cb in (self.cbNamen, self.cbZeiten, self.cbGray, self.cbNurBand, self.cbWellen):
+            wa = QWidgetAction(self.anzeige.menu())
+            cb.setStyleSheet("QCheckBox{padding:4px 12px}")
+            wa.setDefaultWidget(cb)
+            self.anzeige.menu().addAction(wa)
+        self.mehr = menue_knopf("⋯", "Karte als Bild speichern, Karten für die Nutzung ohne Internet herunterladen")
+        self.mehr.menu().addAction("Als Bild speichern …", self.bild_speichern)
+        self.mehr.menu().addAction("Karten herunterladen (ohne Internet) …", lambda: DownloadDialog(self).exec_())
+        self.pskNeu.setFixedWidth(self.pskNeu.fontMetrics().horizontalAdvance("↻ 4:59") + 22)
+        self.pskNeu.setToolTip("PSK Reporter jetzt abfragen.\nPSK Reporter bittet, höchstens alle 5 Minuten zu fragen –\n"
+                               "bis dahin zeigt der Knopf die Wartezeit.")
+        self.cbWer.setText("PSK")
+        self.alle.setText("Alle")
+        self.alle.setToolTip("So zoomen, dass alle gezeigten Stationen und dein Standort zu sehen sind")
+        self.auswahl.setToolTip("Kartenart")
+        self.alter.setToolTip("Stationen zeigen, die in dieser Zeit gehört wurden")
+        from PyQt5.QtWidgets import QSizePolicy
+        for w in (self.auswahl, self.cbNurCQ, self.alter, self.cbWer, self.pskNeu, self.gearb, self.anzeige,
+                  self.alle, self.welt, self.reset, self.mehr):
+            w.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+            if isinstance(w, QPushButton) and w is not self.pskNeu:
+                w.setFixedWidth(w.fontMetrics().horizontalAdvance(w.text()) + 26)
             leiste.addWidget(w)
         leiste.addStretch(1)
         lay.addLayout(leiste)
-        # zweite Zeile: alle Knöpfe links beieinander, die Anzahl Stationen dahinter
-        leiste2 = QHBoxLayout()
-        leiste2.setContentsMargins(4, 0, 4, 0)
-        for w in (self.cbWer, self.pskNeu, self.gearb):
-            leiste2.addWidget(w)
-        leiste2.addSpacing(16)
-        for w in (self.alle, self.welt, self.bild, self.dl, self.reset):
-            leiste2.addWidget(w)
-        leiste2.addSpacing(12)
-        leiste2.addWidget(self.info)
-        leiste2.addStretch(1)
-        lay.addLayout(leiste2)
+        # Anzahl Stationen oben rechts auf der Karte statt in der Leiste
+        self.info.setParent(self.view)
+        self.info.setStyleSheet("QLabel{background:rgba(255,255,255,200); color:#111; border-radius:4px; padding:1px 6px}")
+        self.info.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.dl.hide()
+        self.bild.hide()
         from dxm_globus import Globus
         self.globus = Globus(self)
         self.stapel = QStackedWidget()
@@ -850,8 +874,14 @@ class Karte(QWidget):
         self.view.centerOn(QPointF(W / 2, xy(28, 0).y()))
         self._gezoomt = False
 
+    def _info_platz(self):
+        vp = self.view.viewport()
+        self.info.move(max(0, vp.width() - self.info.width() - 8), 8)
+        self.info.raise_()
+
     def resizeEvent(self, e):
         super().resizeEvent(e)
+        QTimer.singleShot(0, self._info_platz)
         if not getattr(self, "_gezoomt", False):
             QTimer.singleShot(0, self.ganze_welt)
 
@@ -1080,13 +1110,13 @@ class Karte(QWidget):
         from dxm_werhoert import ABSTAND
         rest = int(ABSTAND - (time.time() - self.wer.letzte)) if self.wer.letzte else 0
         if self.wer.laeuft:
-            self.pskNeu.setText("Frage ab …")
+            self.pskNeu.setText("↻ …")
             self.pskNeu.setEnabled(False)
         elif rest > 0:
-            self.pskNeu.setText("Aktualisieren (%d:%02d)" % (rest // 60, rest % 60))
+            self.pskNeu.setText("↻ %d:%02d" % (rest // 60, rest % 60))
             self.pskNeu.setEnabled(False)
         else:
-            self.pskNeu.setText("Aktualisieren")
+            self.pskNeu.setText("↻ jetzt")
             self.pskNeu.setEnabled(True)
 
     def _wer_daten(self, liste, fehler):
@@ -1190,7 +1220,7 @@ class Karte(QWidget):
         e.gruen = stand[4]
         e.setzen(daten)
         best = sum(1 for d in daten.values() if d["bestaetigt"])
-        self.gearb.setText("Gearbeitet: %d" % len(daten))
+        self.gearb.setText("Gearbeitet %d" % len(daten))
         e.legende = (len(daten) - best if e.gruen else len(daten), best, band)
         self.view.viewport().update()
 
@@ -1216,6 +1246,8 @@ class Karte(QWidget):
                 self.empf_items.append(punkt)
         self.gearbeitet_neu()
         self.info.setText("%d Stationen" % n + (" · PSK Reporter: %d hören dich" % len(hoeren) if self.cbWer.isChecked() else ""))
+        self.info.adjustSize()
+        self._info_platz()
         self._ich()
         self.kacheln.update()
         if self.stil == "globus":
