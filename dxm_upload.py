@@ -28,7 +28,7 @@ DIENSTE = [
     ("clublog", "Club Log", "https://clublog.org/",
      "DXCC-Übersicht und QSL-Anfragen (OQRS). Dort unter Upload hochladen."),
     ("qrz", "QRZ.com", "https://logbook.qrz.com/",
-     "QRZ-Logbuch: Settings → ADIF Import. Mit QRZ-Abo auch automatisch."),
+     "QRZ-Logbuch: Settings → ADIF Import. Mit Abo automatisch: „API-Schlüssel …“."),
 ]
 NAME = {k: n for k, n, _, _ in DIENSTE}
 
@@ -184,9 +184,17 @@ class UploadDialog(QDialog):
             g.addWidget(n, r * 2 - 1, 2)
             g.addWidget(hoch, r * 2 - 1, 3)
             g.addWidget(fertig, r * 2 - 1, 4)
-            g.addWidget(hinweis, r * 2, 1, 1, 4)
+            g.addWidget(hinweis, r * 2, 1, 1, 5)
             if key == "lotw":
                 fertig.hide()
+            if key == "qrz":
+                sk = QPushButton("API-Schlüssel …")
+                sk.setToolTip("QRZ.com-API-Schlüssel eintragen und prüfen (braucht ein QRZ-Abo ab Stufe XML).\n"
+                              "Mit Schlüssel gehen neue QSOs auf Wunsch automatisch zu QRZ.com.")
+                sk.setMinimumWidth(sk.sizeHint().width() + 16)
+                sk.clicked.connect(lambda _=False: (self.app.qrz_dialog(), self.auffrischen()
+                                                    if hasattr(self, "auffrischen") else None))
+                g.addWidget(sk, r * 2 - 1, 5)
             self.zeilen[key] = (n, hoch, fertig)
         g.setColumnStretch(1, 1)
         lay.addLayout(g)

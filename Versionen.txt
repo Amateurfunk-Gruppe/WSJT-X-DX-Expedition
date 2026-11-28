@@ -3,6 +3,10 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.1.49  (28.11.2026 14:50)
+  - Log-Upload: In der Zeile QRZ.com gibt es jetzt den Knopf „API-Schlüssel …“. Er öffnet das
+    Fenster zum Eintragen und Prüfen des QRZ-Schlüssels (bisher nur über Datei → QRZ.com-Logbuch).
+
 v1.1.48  (28.11.2026 14:40)
   - Kartenleiste wieder in EINER Zeile, ohne Umbruch: Kartenart, nur CQ, gehört, PSK mit
     „↻“-Knopf (Wartezeit), Gearbeitet, Anzeige ▾, Alle, Welt, Reset, ⋯.
