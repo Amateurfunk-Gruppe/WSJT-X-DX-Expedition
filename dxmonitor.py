@@ -577,7 +577,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         # Uhr wie die WSJT-X-Anzeige: schwarz, Datum, deutsche Zeit gelb, UTC grün (Vorschlag C)
         self.eckUhr = QLabel()
         self.eckUhr.setFont(QFont("Consolas", 11, QFont.Bold))
-        self.eckUhr.setStyleSheet("QLabel{background:#000000; color:#cbd5e1; border-radius:4px; padding:1px 10px}")
+        self._eck_dunkel = None                  # Farben passend zu Hell/Dunkel, Hintergrund wie die Leiste
         self.eckUhr.setToolTip("Deutsche Zeit (MEZ/MESZ) und UTC")
         el.addWidget(self.eckUhr)
         el.addSpacing(10)
@@ -955,9 +955,28 @@ class MainWindow(QMainWindow, SendeSteuerung):
                                     self.readFreq.styleSheet().replace("background-color: #00ff00", "background-color: white"))
         self.ndecodes_label.setText(str(d.get("decodes", 0)))
 
+    def eigenes_echo(self, d, per):
+        """Das eigene Sendesignal, das der Empfang mitgehört hat (z. B. „CQ DN9REH JN59“ mit +34 dB in
+        derselben Periode, in der gesendet wurde). WSJT-X dekodiert eigene Sendeperioden nicht –
+        solche Zeilen sahen aus, als würde man gerufen, und gingen sonst sogar an PSK Reporter."""
+        my = self.my_call
+        if not my:
+            return False
+        from widgets.displaytext import de_call_and_grid
+        call, _ = de_call_and_grid(d["msg"])
+        if (call or "").upper() != my.upper():
+            return False
+        for t, _msg, _dial, _f in reversed(getattr(self, "_gesendet", [])[-20:]):
+            if int(t // self.TRperiod) == per:
+                return True
+        return False
+
     def decode(self, d):
         ts = d["ts"] / 1000.0
         per = int(ts // self.TRperiod)
+        if self.eigenes_echo(d, per):
+            log("Eigenes Sendesignal mitgehört, nicht angezeigt: %s (%+d dB)" % (d["msg"], d["snr"]))
+            return
         band = band_of(int(d.get("dial") or self.dial))
         self._archiv_merken(d, band)
         self._zeile_zeigen(d, band)
@@ -987,8 +1006,21 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.decodedTextBrowser.displayDecodedText(line, d, band, self.mode)
         my = self.my_call
         to_me = my and my in d["msg"].replace("<", " ").replace(">", " ").split()
-        if abs(d["df"] - self.rx_freq) <= 10 or to_me or (self.dxCallEntry.text().strip() and self.dxCallEntry.text().strip().upper() in d["msg"].split()):
+        # Rechts wie in WSJT-X: Zeilen bei der Rx-Frequenz (±10 Hz) und Nachrichten an mich.
+        # Zusätzlich die Gegenstation aus „DX Call“ – aber nur, solange mit ihr gerade ein QSO läuft
+        # (Tx eingeschaltet oder QSO noch nicht im Log). Sonst tauchte jede einmal angeklickte oder
+        # schon gearbeitete Station immer wieder rechts auf.
+        if abs(d["df"] - self.rx_freq) <= 10 or to_me or self._qso_partner_zeile(d["msg"]):
             self.decodedTextBrowser2.displayDecodedText(line, d, band, self.mode)
+
+    def _qso_partner_zeile(self, msg):
+        dx = self.dxCallEntry.text().strip().upper()
+        if not dx or dx not in msg.replace("<", " ").replace(">", " ").split():
+            return False
+        if self.autoButton.isChecked():
+            return True
+        q = getattr(self, "qso", None)
+        return bool(q and q.get("call") == dx and dx not in getattr(self, "_geloggt", ()))
 
     def _decode_rest(self, d, band, ts, per):
         if self.psk:
@@ -1092,8 +1124,15 @@ class MainWindow(QMainWindow, SendeSteuerung):
         lo, ut = time.localtime(jetzt), time.gmtime(jetzt)
         tag = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][lo.tm_wday]
         zone = "MESZ" if lo.tm_isdst > 0 else "MEZ"
-        self.eckUhr.setText("%s %s &nbsp;<span style='color:#facc15'>%s %s</span> &nbsp;<span style='color:#39ff14'>UTC %s</span>"
-                            % (tag, time.strftime("%d.%m.%Y", lo), zone, time.strftime("%H:%M:%S", lo),
+        dunkel = bool(self.E.m.get("Dunkel"))
+        if dunkel != self._eck_dunkel:
+            self._eck_dunkel = dunkel
+            self.eckUhr.setStyleSheet("QLabel{background:transparent; color:%s; padding:1px 10px}"
+                                      % ("#cbd5e1" if dunkel else "#374151"))
+        # hell: kräftiges Bernstein/Grün auf hellem Grund, dunkel: Gelb/Giftgrün auf dunklem Grund
+        lokal, utc = ("#facc15", "#39ff14") if dunkel else ("#b45309", "#15803d")
+        self.eckUhr.setText("%s %s &nbsp;<span style='color:%s'>%s %s</span> &nbsp;<span style='color:%s'>UTC %s</span>"
+                            % (tag, time.strftime("%d.%m.%Y", lo), lokal, zone, time.strftime("%H:%M:%S", lo), utc,
                                time.strftime("%H:%M:%S", ut)))
 
     def _dt_pruefen(self, ts, d):

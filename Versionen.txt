@@ -3,6 +3,24 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.1.39  (28.11.2026 13:05)
+  - Uhr oben rechts: kein schwarzer Kasten mehr, Hintergrund wie die Menüleiste. Die Schrift
+    passt sich an: hell = Datum dunkelgrau, MEZ/MESZ bernstein, UTC dunkelgrün;
+    dunkel = Datum hellgrau, MEZ/MESZ gelb, UTC giftgrün. Wechselt mit dem Hell/Dunkel-Schalter.
+
+v1.1.38  (28.11.2026 12:55)
+  - Rx-Frequenz (rechts): Stationen, die man einmal übernommen oder schon gearbeitet hat, kamen
+    ständig rechts, weil ihr Rufzeichen noch in „DX Call“ stand. Jetzt wie in WSJT-X: rechts nur
+    Zeilen bei der Rx-Frequenz (±10 Hz) und Nachrichten an dich. Die Gegenstation aus „DX Call“
+    zusätzlich nur, solange mit ihr ein QSO läuft (Tx eingeschaltet oder QSO noch nicht im Log).
+
+v1.1.37  (28.11.2026 12:45)
+  - Eigenes Sendesignal wurde mitgehört und angezeigt: „CQ DN9REH JN59“ mit +34 dB in derselben
+    Periode, in der gesendet wurde – in der Rx-Frequenz sah das aus, als würde man gerufen.
+    Solche Zeilen (eigenes Rufzeichen als Absender, in einer eigenen Sendeperiode) werden jetzt
+    verworfen wie in WSJT-X: keine Anzeige, kein Alarm, keine Karte, keine Meldung an PSK Reporter,
+    kein Auto-Seq. Im Protokoll steht ein Hinweis.
+
 v1.1.36  (28.11.2026 12:25)
   - Info-Fenster ließ sich nicht verschieben (Hand kam, aber nichts bewegte sich): die Texte im
     Fenster haben den Klick selbst geschluckt. Jetzt lässt es sich an jeder Stelle greifen –
