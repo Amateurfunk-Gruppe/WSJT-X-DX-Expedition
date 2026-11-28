@@ -183,12 +183,36 @@ class SendeSteuerung:
         # Antworten auf mein CQ aus der vorigen Periode auswerten (WS: CQ First/Max Dist/…)
         if self._anrufer:
             self._cq_antwort_waehlen()
+        if self.ntx in (2, 3):
+            self._rapport_auffrischen(jetzt)
         msg = self._nachricht(self.ntx)
         if not msg:
             return
         self._tx_per = per
         self._tx_msg = msg
         self.sender.senden(msg, float(self.TxFreqSpinBox.value()), per * PERIODE)
+
+    def _rapport_auffrischen(self, jetzt):
+        """Vor Tx2/Tx3: Rapport = SNR, mit dem die Gegenstation ZULETZT gehört wurde (höchstens 2 Min. alt).
+        Ruft sie mehrmals, geht so immer der aktuelle Wert raus – nicht der erste."""
+        dx = self.dxCallEntry.text().strip().upper()
+        if not self.rapport_auto():
+            if self.qso and self.qso.get("call") == dx:
+                self.qso["rst_sent"] = self.report()
+            return
+        t_snr = getattr(self, "_snr_von", {}).get(dx)
+        if not dx or not t_snr or jetzt - t_snr[0] > 120:
+            return
+        snr = max(-30, min(49, t_snr[1]))
+        if snr != self.rptSpinBox.value():
+            n = self.ntx
+            self.rptSpinBox.blockSignals(True)
+            self.rptSpinBox.setValue(snr)
+            self.rptSpinBox.blockSignals(False)
+            self.genStdMsgs(schritt=False)
+            self._naechste(n)
+        if self.qso and self.qso.get("call") == dx:
+            self.qso["rst_sent"] = self.report()
 
     def _tx_beginn(self, gesendet):
         self._tx_msg_gesendet = gesendet
@@ -297,11 +321,11 @@ class SendeSteuerung:
             self.qso["rst_rcvd"] = rest
             # Wie WSJT-X: unser Rapport („R-xx“) ist das SNR, mit dem wir ihn gerade hören –
             # nicht der Wert, der noch im Feld „Rapport“ stand (oft -15).
-            self.rptSpinBox.setValue(int(d["snr"]))
-            self.genStdMsgs()
+            self.rapport_setzen(d["snr"])
+            self.genStdMsgs(schritt=False)
             self._naechste(3)
         elif (rest == "" or GRID4_RE.match(rest)) and self.ntx in (1, 6):
-            self.rptSpinBox.setValue(int(d["snr"]))
+            self.rapport_setzen(d["snr"])
             self.genStdMsgs()
             self._naechste(2)
 
@@ -333,7 +357,7 @@ class SendeSteuerung:
         rest = w[2] if len(w) > 2 else ""
         self.dxCallEntry.setText(w[1])
         self.dxGridEntry.setText(rest if GRID4_RE.match(rest) else "")
-        self.rptSpinBox.setValue(int(d["snr"]))
+        self.rapport_setzen(d["snr"])
         self.RxFreqSpinBox.setValue(int(d["df"]))
         self.genStdMsgs()
         self.qso = None

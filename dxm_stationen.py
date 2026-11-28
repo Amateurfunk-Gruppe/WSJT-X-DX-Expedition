@@ -257,7 +257,7 @@ class Stationen(QWidget):
         a = self.app
         a.dxCallEntry.setText(s["call"])
         a.dxGridEntry.setText(s["grid"])
-        a.rptSpinBox.setValue(s["snr"])
+        a.rapport_setzen(s["snr"])
         a.RxFreqSpinBox.setValue(s["df"])
         if not a.cbHoldTxFreq.isChecked():
             a.TxFreqSpinBox.setValue(s["df"])

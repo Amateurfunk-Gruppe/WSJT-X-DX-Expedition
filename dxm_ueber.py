@@ -18,6 +18,7 @@ FUNKTIONEN = [
         "FT8-Decoder aus dem Original-Quelltext von WSJT-X, eigener Empfang über die Soundkarte",
         "Senden mit dem Original-FT8-Modulator, Funkgerät-Steuerung über CAT (Hamlib, wie WS)",
         "Auto-Seq, CQ-Antwort (Erster, größte Entfernung, stärkstes/schwächstes Signal), Watchdog",
+        "Rapport „Auto“: immer das zuletzt gehörte SNR der Gegenstation – oder von Hand",
         "Pwr-Regler (NF-Pegel für die ALC) und NF-Regler für den Eingang: schlank, giftgrün von unten, feste Breite für die dB-Zahlen",
         "Empfangsmeldungen an PSK Reporter (Spotting wie WSJT-X)",
         "Bandwechsel (auch über CAT) leert Bandaktivität, Rx-Frequenz, Wasserfall, Karte und Stationen",

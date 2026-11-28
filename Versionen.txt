@@ -3,6 +3,19 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.1.42  (28.11.2026 13:35)
+  - Neben dem Feld „Rapport“: Haken „Auto“ (an = Vorgabe). An: der Rapport ist immer das SNR,
+    mit dem die Gegenstation zuletzt gehört wurde; das Feld ist grau und zeigt nur an.
+    Aus: das Feld ist frei, und es wird genau der eingestellte Wert gesendet – nichts
+    überschreibt ihn (auch nicht Übernehmen, CQ-Antwort oder Auto-Seq). Wird gespeichert.
+
+v1.1.41  (28.11.2026 13:25)
+  - Rapport immer aktuell: Vor jeder Aussendung mit Rapport (Tx2 „-xx“ und Tx3 „R-xx“) wird der
+    Wert genommen, mit dem die Gegenstation ZULETZT gehört wurde (höchstens 2 Minuten alt).
+    Beispiel: DN9ZZ zuerst mit -20, beim nächsten Anruf mit -17 – gesendet wird jetzt -17,
+    vorher blieb -20 im Feld stehen. Das Feld „Rapport“ und das Logbuch (RST gesendet) passen
+    sich mit an; die gewählte Nachricht (Tx2/Tx3) bleibt dabei erhalten.
+
 v1.1.40  (28.11.2026 13:15)
   - Rapport: Antwortet die Gegenstation mit einem Rapport (z. B. „DN9REH R9JAA -12“), wird
     jetzt wie in WSJT-X das SNR, mit dem du sie gerade hörst, als eigener Rapport gesendet

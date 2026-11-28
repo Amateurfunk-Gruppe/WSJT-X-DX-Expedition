@@ -575,6 +575,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.knopfStil = StilSchalter(bool(self.E.m.get("Dunkel", False)))
         self.knopfStil.umgeschaltet.connect(self.actionUse_Dark_Style.setChecked)
         # Uhr wie die WSJT-X-Anzeige: schwarz, Datum, deutsche Zeit gelb, UTC grün (Vorschlag C)
+        self._rapport_auto_einbauen()
         self.eckUhr = QLabel()
         self.eckUhr.setFont(QFont("Consolas", 11, QFont.Bold))
         self._eck_dunkel = None                  # Farben passend zu Hell/Dunkel, Hintergrund wie die Leiste
@@ -827,7 +828,55 @@ class MainWindow(QMainWindow, SendeSteuerung):
         n = max(-50, min(49, self.rptSpinBox.value()))
         return ("+%02d" % n) if n >= 0 else ("-%02d" % -n)
 
-    def genStdMsgs(self):
+    # ---------- Rapport: automatisch (echtes SNR) oder von Hand ----------
+    def _rapport_auto_einbauen(self):
+        """Haken „Auto“ neben dem Feld „Rapport“. An: der Rapport ist immer das SNR, mit dem die
+        Gegenstation zuletzt gehört wurde (Feld grau). Aus: es geht genau der Wert im Feld raus."""
+        from PyQt5.QtWidgets import QCheckBox, QHBoxLayout, QVBoxLayout
+        sb = self.rptSpinBox
+        self.cbRapportAuto = QCheckBox("Auto")
+        self.cbRapportAuto.setToolTip("An: Rapport = SNR, mit dem die Gegenstation zuletzt gehört wurde\n"
+                                      "(wird vor jeder Aussendung aufgefrischt).\n"
+                                      "Aus: es wird genau der Wert im Feld gesendet – von Hand einstellen.")
+        self.cbRapportAuto.setChecked(bool(self.E.m.get("RapportAuto", True)))
+        eltern = sb.parentWidget().layout()
+
+        def einsetzen(lay):
+            for i in range(lay.count()):
+                it = lay.itemAt(i)
+                if it.widget() is sb and isinstance(lay, QVBoxLayout):
+                    lay.removeWidget(sb)
+                    h = QHBoxLayout()
+                    h.setContentsMargins(0, 0, 0, 0)
+                    h.addWidget(sb, 1)
+                    h.addWidget(self.cbRapportAuto)
+                    lay.insertLayout(i, h)
+                    return True
+                if it.layout() and einsetzen(it.layout()):
+                    return True
+            return False
+        if eltern is None or not einsetzen(eltern):
+            self.cbRapportAuto.setParent(sb.parentWidget())
+        self.cbRapportAuto.toggled.connect(self._rapport_auto_umgeschaltet)
+        sb.valueChanged.connect(lambda _v: self.genStdMsgs(schritt=False) if not self.rapport_auto() else None)
+        self._rapport_auto_umgeschaltet(self.cbRapportAuto.isChecked())
+
+    def _rapport_auto_umgeschaltet(self, an):
+        self.E.m["RapportAuto"] = bool(an)
+        self.rptSpinBox.setEnabled(not an)
+        self.rptSpinBox.setToolTip("Wird automatisch gesetzt (Haken „Auto“)" if an else "Dieser Rapport wird gesendet")
+
+    def rapport_auto(self):
+        cb = getattr(self, "cbRapportAuto", None)
+        return cb is None or cb.isChecked()
+
+    def rapport_setzen(self, snr):
+        """Rapport aus einem echten Signal – nur wenn „Auto“ an ist."""
+        if self.rapport_auto():
+            self.rptSpinBox.setValue(int(snr))
+
+    def genStdMsgs(self, schritt=True):
+        """schritt=False: nur die Texte neu (z. B. neuer Rapport), die gewählte Nachricht bleibt."""
         my = self.my_call
         g4 = self.my_grid[:4]
         dx = self.dxCallEntry.text().strip().upper()
@@ -845,6 +894,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 else:
                     w.setText(m)
         self.tx6.setText("CQ %s %s" % (my, g4))
+        if not schritt:
+            return
         self.txrb6.setChecked(not dx)
         if dx:
             self.txrb1.setChecked(True)
@@ -880,7 +931,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
             return
         self.dxCallEntry.setText(call)
         self.dxGridEntry.setText(grid if GRID_RE.match(grid or "") else "")
-        self.rptSpinBox.setValue(snr)
+        self.rapport_setzen(snr)
         self.RxFreqSpinBox.setValue(df)
         if not self.cbHoldTxFreq.isChecked() or (mods & Qt.ShiftModifier):
             self.TxFreqSpinBox.setValue(df)
@@ -977,6 +1028,11 @@ class MainWindow(QMainWindow, SendeSteuerung):
         if self.eigenes_echo(d, per):
             log("Eigenes Sendesignal mitgehört, nicht angezeigt: %s (%+d dB)" % (d["msg"], d["snr"]))
             return
+        # zuletzt gehörtes SNR jeder Station – für den Rapport, der tatsächlich gesendet wird
+        from widgets.displaytext import de_call_and_grid
+        _c, _g = de_call_and_grid(d["msg"])
+        if _c and not d.get("low_confidence"):
+            self.__dict__.setdefault("_snr_von", {})[_c.upper()] = (ts, int(d["snr"]))
         band = band_of(int(d.get("dial") or self.dial))
         self._archiv_merken(d, band)
         self._zeile_zeigen(d, band)
