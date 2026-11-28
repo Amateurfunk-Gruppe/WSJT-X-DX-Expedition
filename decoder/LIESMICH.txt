@@ -1,0 +1,30 @@
+Decoder für WSJT-X DX Expedition (dxm_ft8.exe, dxm_ft8tx.exe)
+==============================================================
+
+Was ist das?
+  Der FT8-Decoder und der FT8-Modulator aus dem WSJT-X-Quelltext (github.com/WSJTX/wsjtx,
+  Version 3.0.2), als eigene kleine Programme. WSJT-X DX Expedition ruft sie für jede
+  15-Sekunden-Aufnahme bzw. für jede Aussendung auf.
+
+Was ist anders als in WSJT-X?
+  Nur eine Stelle: WSJT-X wirft in lib/ft8/ft8b.f90 Decodes weg, die wahrscheinlich falsch sind
+  (zu wenig Synchronisation und unter -25 dB, oder Contest-Formate außerhalb eines Contests).
+  Dieser Decoder wirft sie nicht weg, sondern markiert sie (Reiter Stationen: False Decodes).
+  Alles andere ist unverändert.
+
+Dateien
+  dxm_ft8.exe       Decoder
+  dxm_ft8tx.exe     Modulator (erzeugt das Sendesignal)
+  libfftw3f-3.dll   FFTW (schnelle Fourier-Transformation), muss neben den exe-Dateien liegen
+  Quelltext/        die eigenen bzw. geänderten Quelldateien
+  bauen/            Bau-Skripte (resolve.py / resolve_tx.py suchen die übrigen Dateien
+                    im WSJT-X-Quelltext lib/ zusammen und übersetzen mit gfortran bzw. MinGW)
+
+Bauen
+  1. WSJT-X 3.0.2 Quelltext holen (github.com/WSJTX/wsjtx)
+  2. In resolve.py den Pfad SRC auf dessen Ordner lib setzen
+  3. python resolve.py x86_64-w64-mingw32-gfortran build/win "-lfftw3f-3"
+
+Lizenz
+  WSJT-X und FFTW stehen unter der GNU General Public License (GPL v3 bzw. v2+).
+  Diese Programme sind davon abgeleitet und stehen ebenfalls unter der GPL v3.

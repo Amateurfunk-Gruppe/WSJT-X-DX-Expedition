@@ -1,0 +1,1154 @@
+# -*- coding: utf-8 -*-
+"""Reiter „Karte“: Weltkarte (NASA, OpenStreetMap, eingebaut) und Erdkugel mit Stationen,
+Fahnen und Tag/Nacht-Grenze (Zusatz zu WSJT-X)."""
+import json
+import math
+import os
+import time
+
+from PyQt5.QtCore import QPointF, QRectF, Qt, QTimer
+from PyQt5.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
+from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QGraphicsEllipseItem,
+                             QGraphicsItem, QGraphicsPathItem, QGraphicsPixmapItem, QGraphicsScene,
+                             QGraphicsSimpleTextItem, QGraphicsView, QHBoxLayout, QLabel, QMessageBox, QProgressBar,
+                             QPushButton, QRadioButton, QStackedWidget, QStyleOptionGraphicsItem, QVBoxLayout, QWidget,
+                             QToolButton, QMenu, QActionGroup)
+
+import dxm_cty
+import dxm_kacheln as K
+
+W = 1440.0                 # Breite (und Höhe) der ganzen Welt in Szenen-Einheiten (Web-Mercator)
+KOPIEN = (-W, 0.0, W)      # die Welt links und rechts wiederholt: kein Rand, endlos verschiebbar
+MAXLAT = 85.0511
+
+
+BAND_FARBE = {"160m": "#a855f7", "80m": "#6366f1", "60m": "#0ea5e9", "40m": "#3b82f6", "30m": "#14b8a6", "20m": "#22c55e",
+              "17m": "#84cc16", "15m": "#eab308", "12m": "#f97316", "10m": "#ef4444", "6m": "#e11d48", "4m": "#d946ef",
+              "2m": "#f472b6", "70cm": "#94a3b8", "23cm": "#64748b"}
+HELLE_BAENDER = ("#eab308", "#84cc16", "#22c55e", "#14b8a6", "#0ea5e9", "#94a3b8", "#f472b6")
+KAT_FARBE = {"empf": "#22d3ee", "dxe": "#b91c1c", "me": "#38bdf8", "land": "#f59e0b", "call": "#ec4899"}
+
+
+ALTER_MINUTEN = (5, 10, 15, 30, 60, 180, 360, 720, 1440)
+
+
+def alter_name(mi, lang=False):
+    """lang=True: ausgeschrieben (Einstellungen), sonst kurz (Leiste über der Karte)."""
+    if mi < 60:
+        return ("%d Minuten" if lang else "%d Min.") % mi
+    h = mi // 60
+    if lang:
+        return "1 Stunde" if h == 1 else "%d Stunden" % h
+    return "%d Std." % h
+
+
+def alter_text(t):
+    mi = max(0, int((time.time() - t) // 60))
+    if mi < 1:
+        return "jetzt"
+    if mi < 60:
+        return "%d Min." % mi
+    if mi < 600 and mi % 60:
+        return ("%.1f Std." % (mi / 60.0)).replace(".", ",", 1).replace(",0 Std.", " Std.")
+    return "%d Std." % (mi // 60)
+
+
+def blase(p, x, y, s, karte, hover_rects=None):
+    """Punkt und Schild einer Station zeichnen (Bildschirm-Koordinaten). Gibt das Schild-Rechteck zurück."""
+    kat = karte.kategorie(s)
+    band = BAND_FARBE.get(s["band"], "#9db4e6")
+    treffer = kat in KAT_FARBE
+    p.setRenderHint(QPainter.Antialiasing)
+    r = 8 if treffer else (6 if s["cq"] else 5)
+    p.setPen(QPen(QColor(KAT_FARBE[kat]) if treffer else QColor(0, 0, 0, 170), 3 if treffer else 1.2))
+    p.setBrush(QColor(band))
+    p.drawEllipse(QPointF(x, y), r, r)
+    zeit = karte.cbZeiten.isChecked()
+    namen = karte.cbNamen.isChecked()
+    if not (namen or zeit or treffer):
+        return None
+    teile = []
+    if namen or treffer:
+        teile.append(s["call"])
+    if s.get("empf") and s.get("snr") is not None:
+        teile.append("%+d dB" % s["snr"])
+    if zeit:
+        teile.append(alter_text(s["t"]))
+    text = " · ".join(teile)
+    bg = QColor(KAT_FARBE[kat]) if treffer else QColor(band)
+    fg = QColor("#ffffff") if kat == "dxe" else QColor("#111111") if treffer else (QColor("#10200a") if band in HELLE_BAENDER else QColor("#ffffff"))
+    f = QFont("Segoe UI", 8, QFont.Bold)
+    p.setFont(f)
+    fm = p.fontMetrics()
+    pm = karte.flagge(s) if namen else None
+    breite = fm.horizontalAdvance(text) + 10 + (pm.width() + 4 if pm else 0)
+    hoehe = fm.height() + 4
+    rect = QRectF(x + r + 3, y - hoehe - 2, breite, hoehe)
+    p.setPen(QPen(QColor(0, 0, 0, 120), 1))
+    p.setBrush(bg)
+    p.drawRoundedRect(rect, 5, 5)
+    tx = rect.left() + 5
+    if pm:
+        p.drawPixmap(int(tx), int(rect.center().y() - pm.height() / 2), pm)
+        tx += pm.width() + 4
+    p.setPen(fg)
+    p.drawText(QRectF(tx, rect.top(), rect.right() - tx, rect.height()), Qt.AlignVCenter | Qt.AlignLeft, text)
+    return rect
+
+
+def eigene_blase(p, x, y, text):
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor(0, 0, 0, 180), 1.5))
+    p.setBrush(QColor("#ffffff"))
+    p.drawEllipse(QPointF(x, y), 6, 6)
+    p.setFont(QFont("Segoe UI", 8, QFont.Bold))
+    fm = p.fontMetrics()
+    rect = QRectF(x - (fm.horizontalAdvance(text) + 10) / 2, y + 9, fm.horizontalAdvance(text) + 10, fm.height() + 4)
+    p.setPen(QPen(QColor(0, 0, 0, 120), 1))
+    p.setBrush(QColor(255, 255, 255, 235))
+    p.drawRoundedRect(rect, 5, 5)
+    p.setPen(QColor("#111111"))
+    p.drawText(rect, Qt.AlignCenter, text)
+
+
+class StationItem(QGraphicsItem):
+    """Station auf der Weltkarte: Punkt + Schild, bleibt beim Zoomen gleich groß."""
+
+    def __init__(self, karte, s):
+        super().__init__()
+        self.karte, self.s = karte, s
+        self.setFlag(QGraphicsItem.ItemIgnoresTransformations)
+        self.setZValue(25 if karte.kategorie(s) in KAT_FARBE else 20)
+        self.setData(0, s["call"])
+        self.setData(1, s["grid"])
+        self.setToolTip(karte.tooltip(s))
+        self.setAcceptHoverEvents(True)
+
+    def boundingRect(self):
+        return QRectF(-12, -40, 260, 54)
+
+    def shape(self):
+        pfad = QPainterPath()
+        pfad.addEllipse(QPointF(0, 0), 9, 9)
+        if getattr(self, "_schild", None) is not None:
+            pfad.addRect(self._schild)
+        return pfad
+
+    def paint(self, p, option, widget=None):
+        self._schild = blase(p, 0, 0, self.s, self.karte)
+
+    def hoverEnterEvent(self, e):
+        self.karte.linie_zeigen(self.s)
+        super().hoverEnterEvent(e)
+
+    def hoverLeaveEvent(self, e):
+        self.karte.linie_weg()
+        super().hoverLeaveEvent(e)
+
+
+class EigenItem(QGraphicsItem):
+    def __init__(self, text):
+        super().__init__()
+        self.text = text
+        self.setFlag(QGraphicsItem.ItemIgnoresTransformations)
+        self.setZValue(30)
+
+    def boundingRect(self):
+        return QRectF(-90, -8, 180, 34)
+
+    def paint(self, p, option, widget=None):
+        eigene_blase(p, 0, 0, self.text)
+
+
+def xy(lat, lon):
+    lat = max(-MAXLAT, min(MAXLAT, lat))
+    s = math.sin(math.radians(lat))
+    return QPointF((lon + 180) / 360 * W, (0.5 - math.log((1 + s) / (1 - s)) / (4 * math.pi)) * W)
+
+
+# ---------------------------------------------------------------------------
+# Kachel-Ebene: Hintergrundbild, Nachtschatten, Stadtlichter
+# ---------------------------------------------------------------------------
+class KachelEbene(QGraphicsItem):
+    def __init__(self, karte):
+        super().__init__()
+        self.karte = karte
+        self.setFlag(QGraphicsItem.ItemUsesExtendedStyleOption)
+        self.setZValue(3)
+        self.nacht = {}      # (z,x,y) -> (maske, QImage)
+        self.licht = {}      # (z,x,y) -> QImage
+        self.sp = K.sonne()
+        self.stand = time.time()
+
+    def boundingRect(self):
+        return QRectF(-W, 0, 3 * W, W)
+
+    def neue_zeit(self):
+        self.sp = K.sonne()
+        self.stand = time.time()
+        self.nacht.clear()
+        self.licht.clear()
+        self.update()
+
+    def _graulinie(self, p, off, T):
+        """Tag-Nacht-Grenze als feine Linie (für die Satellitenkarte)."""
+        import math
+        dec, h0 = self.sp
+        t = math.tan(dec) if abs(dec) > 1e-4 else 1e-4
+        pfad = QPainterPath()
+        for i, lon in enumerate(range(-180, 181)):
+            lat = math.degrees(math.atan(-math.cos(math.radians(h0 + lon)) / t))
+            q = T.map(xy(max(-85.0, min(85.0, lat)), lon) + QPointF(off, 0))     # Painter steht auf Geräte-Koordinaten
+            pfad.moveTo(q) if i == 0 else pfad.lineTo(q)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        for farbe, breite in ((QColor(0, 0, 0, 150), 3.4), (QColor(255, 200, 60, 230), 1.6)):
+            pen = QPen(farbe, breite)
+            pen.setCosmetic(True)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(pfad)
+
+    def _maske(self, z, x, y):
+        k = (z, x, y)
+        if k not in self.nacht:
+            m = K.nacht_maske(z, x, y, self.sp)
+            dunkel = bool(self.karte.app.E.m.get("Dunkel"))
+            sat = self.karte.stil in ("night", "nasa")
+            rgb, alpha = ((0, 2, 10), 0.84) if sat else (((0, 3, 14), 0.74) if dunkel else ((30, 38, 62), 0.66))
+            self.nacht[k] = (m, K.maske_bild(m, rgb, alpha))
+            if len(self.nacht) > 400:
+                self.nacht.clear()
+        return self.nacht[k]
+
+    def paint(self, p, option, widget=None):
+        for off in KOPIEN:
+            r = option.exposedRect.intersected(QRectF(off, 0, W, W))
+            if not r.isEmpty():
+                self._malen(p, r.translated(-off, 0), off)
+
+    def _malen(self, p, r, off):
+        karte = self.karte
+        ebene = karte.ebene()
+        skal = p.worldTransform().m11()
+        zmax = K.EBENEN[ebene][1] if ebene else 8
+        z = max(0, min(zmax, int(math.ceil(math.log2(max(1e-6, W * skal / 256.0)) - 0.25))))
+        n = 2 ** z
+        ts = W / n
+        x0, x1 = int(r.left() // ts), min(n - 1, int(r.right() // ts))
+        y0, y1 = int(r.top() // ts), min(n - 1, int(r.bottom() // ts))
+        p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        p.setRenderHint(QPainter.Antialiasing, False)     # sonst weiche Kachelränder = sichtbare Nähte
+        speicher = karte.speicher
+        T = p.worldTransform()
+        p.save()
+        p.resetTransform()
+
+        def geraet(x, y):
+            a = T.map(QPointF(off + x * ts, y * ts))
+            b = T.map(QPointF(off + (x + 1) * ts, (y + 1) * ts))
+            return QRectF(round(a.x()), round(a.y()), round(b.x()) - round(a.x()), round(b.y()) - round(a.y()))
+        # 1. Hintergrund (fehlt eine Kachel, bleibt die eingebaute Karte darunter sichtbar)
+        if ebene:
+            for x in range(x0, x1 + 1):
+                for y in range(y0, y1 + 1):
+                    ziel = geraet(x, y).adjusted(0, 0, 1, 1)      # 1 Bildpunkt Überlappung gegen Nähte
+                    im = speicher.bild(ebene, z, x, y)
+                    if im is not None:
+                        p.drawImage(ziel, im)
+                        continue
+                    for dz in range(1, z + 1):      # gröbere Kachel vergrößert zeigen, bis die feine da ist
+                        f = 2 ** dz
+                        im = speicher.bild(ebene, z - dz, x // f, y // f, laden=False)
+                        if im is not None:
+                            sw = 256.0 / f
+                            p.drawImage(ziel, im, QRectF((x % f) * sw, (y % f) * sw, sw, sw))
+                            break
+        # Satellit: immer Tagbild ohne Nachtseite – die Graulinie nur als Linie
+        if karte.stil == "nasa":
+            if karte.cbGray.isChecked():
+                self._graulinie(p, off, T)
+            p.restore()
+            return
+        # 2. Nachtseite und 3. Stadtlichter
+        if not karte.cbGray.isChecked() or K.np is None:
+            p.restore()
+            return
+        for x in range(x0, x1 + 1):
+            for y in range(y0, y1 + 1):
+                m, bild = self._maske(z, x, y)
+                if not m[1:-1, 1:-1].any():
+                    continue
+                ziel = geraet(x, y)
+                n = m.shape[0] - 2
+                p.drawImage(ziel, bild, QRectF(1, 1, n, n))
+                if karte.stil not in ("night", "nasa"):
+                    continue
+                k = (z, x, y)
+                li = self.licht.get(k)
+                if li is None:
+                    lz = min(z, 8)
+                    f = 2 ** (z - lz)
+                    q = speicher.bild("CityLights", lz, x // f, y // f)
+                    if q is None:
+                        continue
+                    sw = 256.0 / f
+                    li = K.lichter_bild(q, m, (x % f) * sw, (y % f) * sw, sw)
+                    self.licht[k] = li
+                    if len(self.licht) > 300:
+                        self.licht.clear()
+                p.drawImage(ziel, li)
+        p.restore()
+
+
+# ---------------------------------------------------------------------------
+# Ansicht mit Zoom, Verschieben, Doppelklick, Quellenangabe
+# ---------------------------------------------------------------------------
+class Ansicht(QGraphicsView):
+    def __init__(self, karte):
+        super().__init__(karte.scene)
+        self.karte = karte
+        self.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        self.setDragMode(QGraphicsView.ScrollHandDrag)
+        self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
+        self.setViewportUpdateMode(QGraphicsView.FullViewportUpdate)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+
+    def min_zoom(self):
+        """Weiter heraus nicht, sonst sähe man das Ende der wiederholten Welt."""
+        return max(0.15, self.viewport().width() / (2.0 * W), self.viewport().height() / W)
+
+    def scrollContentsBy(self, dx, dy):
+        super().scrollContentsBy(dx, dy)
+        if getattr(self, "_springt", False):
+            return
+        m = self.mapToScene(self.viewport().rect().center())
+        if m.x() < 0 or m.x() > W:                   # über den Rand gewandert: unsichtbar um eine Weltbreite zurück
+            self._springt = True
+            self.centerOn(QPointF(m.x() % W, m.y()))
+            self._springt = False
+
+    def wheelEvent(self, e):
+        f = 1.25 if e.angleDelta().y() > 0 else 0.8
+        neu = self.transform().m11() * f
+        if self.min_zoom() <= neu <= 160:
+            self.scale(f, f)
+            self.karte._gezoomt = True
+
+    def mousePressEvent(self, e):
+        self._druck = e.pos()
+        super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        super().mouseReleaseEvent(e)
+        d = getattr(self, "_druck", None)
+        if e.button() == Qt.LeftButton and d is not None and (e.pos() - d).manhattanLength() < 5:
+            it = self.itemAt(e.pos())
+            while it is not None and not isinstance(it, StationItem):
+                it = it.parentItem()
+            if it is not None:
+                self.karte.popup.zeigen(it.s["call"], self.mapTo(self.karte, e.pos()), it.s.get("empf", False))
+
+    def mouseDoubleClickEvent(self, e):
+        it = self.itemAt(e.pos())
+        while it is not None and it.data(0) is None:
+            it = it.parentItem()
+        if it is not None and it.data(0):
+            self.karte.dx_setzen(it.data(0), it.data(1) or "")
+            return
+        super().mouseDoubleClickEvent(e)
+
+    def drawForeground(self, p, rect):
+        g = getattr(self.karte, "gearb_ebene", None)
+        if g is not None and g.isVisible() and g.daten:
+            from dxm_gearbeitet import GELB, GRUEN
+            p.save()
+            p.resetTransform()
+            p.setFont(QFont("Segoe UI", 8))
+            fm = p.fontMetrics()
+            nur, best, band = getattr(g, "legende", (0, 0, ""))
+            vorn = "Gearbeitet%s: " % (" auf " + band if band else "")
+            if g.gruen:
+                teile = [(GELB, "%d nur gearbeitet" % nur), (GRUEN, "%d bestätigt" % best)]
+            else:
+                teile = [(GELB, "%d Länder" % nur)]
+            teile[0] = (teile[0][0], vorn + teile[0][1])
+            b = sum(fm.horizontalAdvance(t) + 26 for _, t in teile) + 6
+            r = QRectF(4, self.viewport().height() - fm.height() - 10, b, fm.height() + 6)
+            p.fillRect(r, QColor(0, 0, 0, 170))
+            x = r.left() + 6
+            for farbe, t in teile:
+                p.setPen(QPen(farbe, 2.2))
+                p.setBrush(QColor(farbe.red(), farbe.green(), farbe.blue(), 70))
+                p.drawRect(QRectF(x, r.top() + 4, 13, r.height() - 8))
+                p.setPen(QColor("#ffffff"))
+                p.drawText(QRectF(x + 18, r.top(), fm.horizontalAdvance(t) + 4, r.height()), Qt.AlignVCenter, t)
+                x += fm.horizontalAdvance(t) + 26
+            p.restore()
+        text = K.QUELLE.get(self.karte.stil, "")
+        if not text:
+            return
+        p.save()
+        p.resetTransform()
+        p.setFont(QFont("Segoe UI", 7))
+        fm = p.fontMetrics()
+        b = fm.horizontalAdvance(text) + 10
+        v = self.viewport().rect()
+        r = QRectF(v.width() - b - 2, v.height() - fm.height() - 4, b, fm.height() + 2)
+        p.fillRect(r, QColor(255, 255, 255, 170))
+        p.setPen(QColor(40, 40, 40))
+        p.drawText(r, Qt.AlignCenter, text)
+        p.restore()
+
+
+# ---------------------------------------------------------------------------
+# Herunterladen der NASA-Karten für die Nutzung ohne Internet
+# ---------------------------------------------------------------------------
+class DownloadDialog(QDialog):
+    STUFEN = [(4, "Übersicht (Zoomstufe 0–4)"), (5, "Länder (Zoomstufe 0–5)"), (6, "Regionen (Zoomstufe 0–6)")]
+    KB = {"BlueMarble": 22, "CityLights": 7}      # grobe Größe je Kachel in KB
+
+    def __init__(self, karte):
+        super().__init__(karte)
+        self.karte = karte
+        self.setWindowTitle("Karte herunterladen")
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel("Die NASA-Karten werden auf deinem PC gespeichert und funktionieren danach\n"
+                             "auch ohne Internet. Schon vorhandene Teile werden übersprungen.\n"
+                             "OpenStreetMap erlaubt das Herunterladen ganzer Karten nicht; dort wird nur\n"
+                             "gespeichert, was du dir angesehen hast."))
+        self.ebenen = ["BlueMarble", "CityLights"]
+        self.knoepfe = []
+        for i, (z, text) in enumerate(self.STUFEN):
+            n = K.kacheln_bis(z)
+            mb = n * sum(self.KB[e] for e in self.ebenen) / 1024
+            rb = QRadioButton("%s – %d Bilder je Ebene, ca. %d MB" % (text, n, round(mb)))
+            rb.setChecked(i == 1)
+            self.knoepfe.append((z, rb))
+            lay.addWidget(rb)
+        lay.addWidget(QLabel("Geladen werden Satellit (Blue Marble) und Stadtlichter für „Tag & Nacht“ und die Erdkugel."))
+        self.balken = QProgressBar()
+        self.balken.hide()
+        lay.addWidget(self.balken)
+        self.status = QLabel("")
+        lay.addWidget(self.status)
+        self.bb = QDialogButtonBox()
+        self.start = self.bb.addButton("Herunterladen", QDialogButtonBox.AcceptRole)
+        self.zu = self.bb.addButton("Schließen", QDialogButtonBox.RejectRole)
+        self.start.clicked.connect(self._start)
+        self.zu.clicked.connect(self.reject)
+        lay.addWidget(self.bb)
+        karte.speicher.fortschritt.connect(self._fortschritt)
+        if karte.speicher.dl_aktiv:
+            self._laeuft()
+
+    def _zmax(self):
+        return next(z for z, rb in self.knoepfe if rb.isChecked())
+
+    def _laeuft(self):
+        self.start.setText("Abbrechen")
+        self.balken.show()
+        for _, rb in self.knoepfe:
+            rb.setEnabled(False)
+
+    def _start(self):
+        sp = self.karte.speicher
+        if sp.dl_aktiv:
+            sp.abbrechen()
+            self.status.setText("Wird abgebrochen …")
+            return
+        z = self._zmax()
+        self.balken.setMaximum(K.kacheln_bis(z) * len(self.ebenen))
+        self.balken.setValue(0)
+        self._laeuft()
+        self.status.setText("Lade …")
+        sp.herunterladen(self.ebenen, z)
+
+    def _fortschritt(self, fertig, gesamt, fehl):
+        self.balken.setMaximum(gesamt)
+        if fertig < 0 or fertig >= gesamt:
+            self.start.setText("Herunterladen")
+            for _, rb in self.knoepfe:
+                rb.setEnabled(True)
+            if fertig < 0:
+                self.status.setText("Abgebrochen. Was schon geladen ist, bleibt gespeichert.")
+            elif fehl:
+                self.status.setText("Fertig, %d Teile konnten nicht geladen werden (später nochmal versuchen)." % fehl)
+            else:
+                self.status.setText("Fertig. Die Karte funktioniert jetzt auch ohne Internet.")
+            self.balken.setValue(gesamt if fertig >= 0 else self.balken.value())
+            self.karte.ebene_neu()
+            return
+        self.balken.setValue(fertig)
+        self.status.setText("%d von %d geladen%s" % (fertig, gesamt, ", %d Fehler" % fehl if fehl else ""))
+
+    def done(self, r):
+        try:
+            self.karte.speicher.fortschritt.disconnect(self._fortschritt)
+        except TypeError:
+            pass
+        super().done(r)
+
+
+# ---------------------------------------------------------------------------
+# Reiter „Karte“
+# ---------------------------------------------------------------------------
+class Karte(QWidget):
+    def __init__(self, app):
+        super().__init__()
+        self.app = app
+        m = app.E.m
+        self.scene = QGraphicsScene(-W, 0, 3 * W, W)
+        self.view = Ansicht(self)
+        self.speicher = K.Kachelspeicher(app.my_call)
+        self.speicher.geladen.connect(self._kachel_da)
+        self.stationen = {}       # call -> dict
+        self.items = {}
+        self.flag_pm = {}
+        self.land_items = []
+        gueltig = [s[0] for s in K.STILE] + ["globus"]
+        self.stil = m.get("KarteStil") if m.get("KarteStil") in gueltig else "night"
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(2)
+        leiste = QHBoxLayout()
+        leiste.setContentsMargins(4, 2, 4, 0)
+        self.auswahl = QComboBox()
+        for key, name, _, _ in K.STILE[:3]:
+            self.auswahl.addItem(name, key)
+        self.auswahl.addItem("Erdkugel (NASA)", "globus")
+        self.auswahl.addItem(K.STILE[3][1], "builtin")
+        self.auswahl.setCurrentIndex(max(0, self.auswahl.findData(self.stil)))
+        self.auswahl.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.cbGray = QCheckBox("Graulinie")
+        self.cbGray.setChecked(m.get("KarteGrau", True))
+        self.cbNamen = QCheckBox("Rufzeichen")
+        self.cbNamen.setChecked(m.get("KarteNamen", True))
+        self.cbZeiten = QCheckBox("Zeiten")
+        self.cbZeiten.setToolTip("Am Schild zeigen, wann die Station zuletzt gehört wurde (jetzt, 3 Min. …)")
+        self.cbZeiten.setChecked(m.get("KarteZeiten", True))
+        self.cbWer = QCheckBox("PSK Reporter")
+        self.cbWer.setToolTip("Zeigt von PSK Reporter, wo dein Rufzeichen gehört wurde (hellblau, mit SNR).\n"
+                              "Abfrage höchstens alle 5 Minuten, wie es PSK Reporter wünscht.")
+        self.cbWer.setChecked(bool(m.get("WerHoert", False)))
+        self.empfaenger = {}
+        self.empf_items = []
+        self.cbWellen = QCheckBox("Funkwellen")
+        self.cbWellen.setToolTip("Animierte Funkwellen: von jeder Station läuft ein Lichtpuls über den Großkreis zu dir")
+        self.cbWellen.setChecked(bool(m.get("Funkwellen", False)))
+        self.pskNeu = QPushButton("Aktualisieren")
+        self.pskNeu.setToolTip("PSK Reporter jetzt abfragen.\nPSK Reporter bittet, höchstens alle 5 Minuten zu fragen –\n"
+                               "bis dahin zeigt der Knopf die Wartezeit.")
+        self.pskNeu.clicked.connect(self._psk_jetzt)
+        self.pskNeu.setFixedWidth(self.pskNeu.fontMetrics().horizontalAdvance("Aktualisieren (4:59)") + 24)
+        self._gearbeitet_knopf(m)
+        self.cbNurBand = QCheckBox("nur akt. Band")
+        self.cbNurBand.setToolTip("Nur Stationen auf dem aktuellen Band zeigen")
+        self.cbNurBand.setChecked(m.get("KarteBand", True))
+        self.alter = QComboBox()
+        for mi in ALTER_MINUTEN:
+            self.alter.addItem(alter_name(mi), mi)
+        self.alter.setCurrentIndex(max(0, self.alter.findData(int(m.get("KarteAlter", 15)))))
+        self.dl = QPushButton("Herunterladen")
+        self.dl.setToolTip("NASA-Karten auf dem PC speichern, damit sie auch ohne Internet funktionieren")
+        self.dl.clicked.connect(lambda: DownloadDialog(self).exec_())
+        self.bild = QPushButton("Als Bild")
+        self.bild.setToolTip("Die Karte, so wie sie gerade zu sehen ist, als PNG-Bild speichern")
+        self.bild.clicked.connect(self.bild_speichern)
+        self.alle = QPushButton("Alle zeigen")
+        self.alle.setToolTip("So zoomen, dass alle gezeigten Stationen und dein Standort zu sehen sind")
+        self.alle.clicked.connect(self.alle_zeigen)
+        self.welt = QPushButton("Welt")
+        self.welt.clicked.connect(self.ganze_welt)
+        self.reset = QPushButton("Reset")
+        self.reset.setToolTip("Karte zurücksetzen: alle gehörten Stationen von der Karte nehmen,\n"
+                              "Info-Fenster und Linien schließen, Ansicht auf die Welt stellen")
+        self.reset.setStyleSheet("QPushButton{background:#dc2626; color:#ffffff; font-weight:bold}"
+                                 "QPushButton:hover{background:#ef4444}")
+        self.reset.clicked.connect(self.zuruecksetzen)
+        self.info = QLabel("")
+        self.alter.setToolTip("Stationen zeigen, die in dieser Zeit gehört wurden")
+        for w in (QLabel("Karte:"), self.auswahl, self.cbNamen, self.cbZeiten, self.cbGray, self.cbNurBand, self.cbWer, self.pskNeu, self.cbWellen, self.gearb,
+                  QLabel("gehört:"), self.alter):
+            leiste.addWidget(w)
+        leiste.addStretch(1)
+        for w in (self.info, self.dl, self.bild, self.alle, self.welt, self.reset):
+            leiste.addWidget(w)
+        lay.addLayout(leiste)
+        from dxm_globus import Globus
+        self.globus = Globus(self)
+        self.stapel = QStackedWidget()
+        self.stapel.addWidget(self.view)
+        self.stapel.addWidget(self.globus)
+        lay.addWidget(self.stapel, 1)
+        self.zplus = QPushButton("+", self.view)
+        self.zminus = QPushButton("−", self.view)
+        for i, (b, f) in enumerate(((self.zplus, 1.25), (self.zminus, 0.8))):
+            b.setFixedSize(26, 26)
+            b.setFont(QFont("Segoe UI", 12, QFont.Bold))
+            b.setStyleSheet("QPushButton{background:#ffffff;color:#222;border:1px solid #888;border-radius:3px}"
+                            "QPushButton:hover{background:#f0f0f0}")
+            b.move(10, 10 + i * 27)
+            b.clicked.connect(lambda _=False, f=f: self.zoom_schritt(f))
+        for cb in (self.cbGray, self.cbNamen, self.cbNurBand, self.cbZeiten):
+            cb.toggled.connect(self._optionen)
+        self.alter.currentIndexChanged.connect(self._optionen)
+        from dxm_werhoert import WerHoert
+        self.wer = WerHoert(self.app)
+        self.wer.daten.connect(self._wer_daten)
+        self.cbWer.toggled.connect(self._wer_umschalten)
+        self._psk_uhr = QTimer(self)
+        self._psk_uhr.timeout.connect(self._psk_knopf)
+        self._psk_uhr.start(1000)
+        self._psk_knopf()
+        if self.cbWer.isChecked():
+            QTimer.singleShot(3000, lambda: self.wer.an(True))
+        self.auswahl.currentIndexChanged.connect(self._stil_gewaehlt)
+        from dxm_popup import StationPopup
+        self.popup = StationPopup(self)
+        self._land()
+        self.kacheln = KachelEbene(self)
+        self.scene.addItem(self.kacheln)
+        from dxm_wellen import WellenEbene
+        self.wellen = WellenEbene(self, W, KOPIEN, xy)
+        self.scene.addItem(self.wellen)
+        self.wellen_uhr = QTimer(self)
+        self.wellen_uhr.timeout.connect(self._wellen_takt)
+        self.cbWellen.toggled.connect(self._wellen_umschalten)
+        self._wellen_umschalten(self.cbWellen.isChecked())
+        from dxm_gearbeitet import GearbeitetEbene
+        self.gearb_ebene = GearbeitetEbene(self, W, KOPIEN, xy)
+        self.scene.addItem(self.gearb_ebene)
+        self._gearb_stand = None
+        self.ich = None
+        self._ich()
+        self._stil_anwenden()
+        QTimer.singleShot(500, lambda: self.gearbeitet_neu(True))
+        self.t = QTimer(self)
+        self.t.timeout.connect(self._minute)
+        self.t.start(60000)
+        QTimer.singleShot(50, self.ganze_welt)
+
+    # ---------- Kartenart ----------
+    def ebene(self):
+        return {"night": "BlueMarble", "nasa": "BlueMarble", "osm": "OSM"}.get(self.stil)
+
+    def _stil_gewaehlt(self, *_):
+        self.stil = self.auswahl.currentData()
+        self.app.E.m["KarteStil"] = self.stil
+        if self.stil == "night" and not self.cbGray.isChecked():
+            self.cbGray.setChecked(True)          # Tag & Nacht braucht die Graulinie
+        self._stil_anwenden()
+
+    def _stil_anwenden(self):
+        if hasattr(self, "popup"):
+            self.popup.schliessen()
+        g = self.stil == "globus"
+        self.stapel.setCurrentIndex(1 if g else 0)
+        self.welt.setText("Europa" if g else "Welt")
+        self.dl.setEnabled(self.stil != "builtin")
+        self.ebene_neu()
+
+    def ebene_neu(self):
+        self.kacheln.nacht.clear()
+        self.kacheln.licht.clear()
+        self.kacheln.update()
+        self.view.viewport().update()
+        if self.stil == "globus":
+            self.globus.textur_neu()
+
+    def _kachel_da(self, key):
+        if key.startswith("CityLights"):
+            self.kacheln.licht.clear()
+        self.kacheln.update()
+        self.globus.kachel_da(key)
+
+    def _minute(self):
+        self.kacheln.neue_zeit()
+        self.globus.update()
+        self.aktualisieren()
+
+    def bild_speichern(self):
+        bild = self.globus.grab() if self.stil == "globus" else self.view.grab()
+        desktop = os.path.join(os.path.expanduser("~"), "Desktop")
+        vorschlag = os.path.join(desktop if os.path.isdir(desktop) else os.path.expanduser("~"),
+                                 "DX-Karte_%s.png" % time.strftime("%Y-%m-%d_%H%M"))
+        ziel, _ = QFileDialog.getSaveFileName(self, "Karte als Bild speichern", vorschlag, "PNG-Bild (*.png)")
+        if ziel:
+            if bild.save(ziel, "PNG"):
+                self.app.status("Karte gespeichert: %s" % ziel)
+            else:
+                QMessageBox.warning(self, "Karte", "Das Bild konnte nicht gespeichert werden.")
+
+    def neu_zeichnen(self):
+        for it in self.land_items:
+            self.scene.removeItem(it)
+        self.land_items = []
+        self._land()
+        self.ebene_neu()
+        self.aktualisieren()
+
+    # ---------- eingebaute Karte (liegt immer unter den Kacheln) ----------
+    def _land(self):
+        dark = bool(self.app.E.m.get("Dunkel"))
+        self.scene.setBackgroundBrush(QColor("#0b1a46" if dark else "#a9c8ea"))
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "world110.json")
+        path = QPainterPath()
+        try:
+            d = json.load(open(p, encoding="utf-8"))
+            for f in d["features"]:
+                g = f["geometry"]
+                polys = g["coordinates"] if g["type"] == "MultiPolygon" else [g["coordinates"]]
+                for poly in polys:
+                    for ring in poly[:1]:
+                        # Länder über die Datumsgrenze (Russland, Fidschi, Antarktis): Länge durchgehend
+                        # weiterzählen statt von +180 auf -180 zu springen – sonst entstehen Querstreifen
+                        pkt, vor, plus = [], None, 0.0
+                        for lon, lat in ring:
+                            if vor is not None and abs(lon - vor) > 180:
+                                plus += -360.0 if lon > vor else 360.0
+                            vor = lon
+                            q = xy(lat, 0)
+                            pkt.append(QPointF((lon + plus + 180) / 360 * W, q.y()))
+                        path.addPolygon(QPolygonF(pkt))
+                        path.closeSubpath()
+        except Exception:
+            pass
+        self.land_pfad = path
+        self.land_items = []
+        pen = QPen(QColor(255, 255, 255, 40) if dark else QColor(0, 0, 0, 30), 0)
+        for off in KOPIEN:
+            meer = self.scene.addRect(QRectF(off, 0, W, W), QPen(Qt.NoPen), QColor("#0b1a46" if dark else "#a9c8ea"))
+            meer.setZValue(0)
+            land = QGraphicsPathItem(path)
+            land.setBrush(QColor("#1e3a7a" if dark else "#f4f1e8"))
+            land.setPen(QPen(QColor("#4a6bb8" if dark else "#9a9a8a"), 0))
+            land.setZValue(1)
+            land.setPos(off, 0)
+            self.scene.addItem(land)
+            self.land_items += [meer, land]
+            for lon in range(-180, 181, 30):
+                x = xy(0, lon).x() + off
+                it = self.scene.addLine(x, 0, x, W, pen)
+                it.setZValue(2)
+                self.land_items.append(it)
+            for lat in range(-60, 61, 30):
+                y = xy(lat, 0).y()
+                it = self.scene.addLine(off, y, off + W, y, pen)
+                it.setZValue(2)
+                self.land_items.append(it)
+
+    def _ich(self):
+        g = dxm_cty.grid_to_ll(self.app.my_grid)
+        if not g:
+            return
+        for it in self.ich or []:
+            self.scene.removeItem(it)
+        self.ich = []
+        for off in KOPIEN:
+            it = EigenItem(self.app.my_call or "QTH")
+            it.setPos(xy(*g) + QPointF(off, 0))
+            it.setToolTip("%s  %s" % (self.app.my_call, self.app.my_grid))
+            self.scene.addItem(it)
+            self.ich.append(it)
+
+    def _hell_schrift(self):
+        return self.stil in ("night", "nasa", "globus") or bool(self.app.E.m.get("Dunkel"))
+
+    def _optionen(self, *_):
+        m = self.app.E.m
+        m["KarteGrau"], m["KarteNamen"], m["KarteBand"] = self.cbGray.isChecked(), self.cbNamen.isChecked(), self.cbNurBand.isChecked()
+        m["KarteZeiten"] = self.cbZeiten.isChecked()
+        m["KarteAlter"] = self.alter.currentData()
+        self.kacheln.update()
+        self.aktualisieren()
+
+    def zuruecksetzen(self):
+        """Reset: Stationen weg (auch nach einem Neustart), Popup/Linie zu, Welt-Ansicht."""
+        self.stationen = {}
+        self.empfaenger = {}
+        self.popup.schliessen()
+        self.linie_weg()
+        self.app.E.m["KarteReset"] = time.time()            # Älteres nach Neustart nicht wieder auf die Karte
+        self.app.E.speichern()
+        self.aktualisieren()
+        self.globus.update()
+        self.ganze_welt()
+        self.app.status("Karte zurückgesetzt", 4000)
+
+    def ganze_welt(self):
+        if self.stil == "globus":
+            self.globus.nach_hause()
+            return
+        self.view.resetTransform()
+        vb = max(1, self.view.viewport().width())
+        vh = max(1, self.view.viewport().height())
+        f = vb / W
+        oben, unten = xy(78, 0).y(), xy(-58, 0).y()
+        f = max(f, 0.0) if (unten - oben) * f > vh else vh / (unten - oben)   # ganze Breite, sonst ganze Höhe
+        self.view.scale(f, f)
+        self.view.centerOn(QPointF(W / 2, xy(28, 0).y()))
+        self._gezoomt = False
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if not getattr(self, "_gezoomt", False):
+            QTimer.singleShot(0, self.ganze_welt)
+
+    def zoom_schritt(self, f):
+        if self.stil == "globus":
+            self.globus.zoom = max(0.6, min(8.0, self.globus.zoom * f))
+            self.globus.update()
+            return
+        neu = self.view.transform().m11() * f
+        if self.view.min_zoom() <= neu <= 160:
+            self.view.setTransformationAnchor(QGraphicsView.AnchorViewCenter)
+            self.view.scale(f, f)
+            self.view.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
+            self._gezoomt = True
+
+    def alle_zeigen(self):
+        pkte = [self.pos(s) for s in self.sichtbar()]
+        g = dxm_cty.grid_to_ll(self.app.my_grid)
+        if g:
+            pkte.append(g)
+        if not pkte:
+            self.ganze_welt()
+            return
+        if self.stil == "globus":
+            lat = sum(p[0] for p in pkte) / len(pkte)
+            x = sum(math.cos(math.radians(p[1])) for p in pkte)
+            y = sum(math.sin(math.radians(p[1])) for p in pkte)
+            self.globus.lat0, self.globus.lon0 = max(-60, min(60, lat)), math.degrees(math.atan2(y, x))
+            self.globus.zoom = 1.0
+            self.globus.update()
+            return
+        pts = [xy(*p) for p in pkte]
+        r = QRectF(min(p.x() for p in pts), min(p.y() for p in pts), 0, 0)
+        r.setRight(max(p.x() for p in pts))
+        r.setBottom(max(p.y() for p in pts))
+        rand = max(r.width(), r.height(), 40) * 0.15
+        r.adjust(-rand, -rand * 2, rand * 3, rand)        # rechts Platz für die Schilder
+        self.view.resetTransform()
+        self.view.fitInView(r, Qt.KeepAspectRatio)
+        self._gezoomt = True
+
+    def kategorie(self, s):
+        if s.get("empf"):
+            return "empf"
+        my = self.app.my_call
+        if my and my in s["msg"].replace("<", " ").replace(">", " ").split():
+            return "me"
+        if self.app.E.m.get("DXEFarbe", True) and self.app.dx_expedition(s["call"]):
+            return "dxe"
+        dx = self.app.dxCallEntry.text().strip().upper()
+        if dx and s["call"] == dx or self.app.call_gesucht(s["call"]):
+            return "call"
+        if self.app.land_gesucht(s["call"]):
+            return "land"
+        if s["lk"]:
+            wb = self.app.logbook.match(s["call"], "", "", s["lk"], None)
+            if not wb.get("country", True):
+                return "land"
+        return "cq" if s["cq"] else "other"
+
+    def dx_setzen(self, call, grid):
+        self.app.dxCallEntry.setText(call)
+        self.app.dxGridEntry.setText(grid)
+        self.app.genStdMsgs()
+
+    # ---------- Stationen ----------
+    def _flag(self, code):
+        if code not in self.flag_pm:
+            pm = QPixmap()
+            data = dxm_cty.flag_bytes(code)
+            if data:
+                pm.loadFromData(data, "PNG")
+            self.flag_pm[code] = pm.scaledToHeight(12, Qt.SmoothTransformation) if not pm.isNull() else None
+        return self.flag_pm[code]
+
+    def station(self, d, band):
+        from widgets.displaytext import de_call_and_grid, GRID_RE
+        call, grid = de_call_and_grid(d["msg"])
+        if not call or call == self.app.my_call or "." in call:
+            return
+        grid = grid if GRID_RE.match(grid or "") else ""
+        alt = self.stationen.get(call, {})
+        lk = self.app.cty.lookup(call)
+        if not lk and not grid:
+            return
+        t = d["ts"] / 1000
+        neu_periode = t - alt.get("t", 0) > 5          # „gehört“ einmal je Durchgang zählen
+        self.stationen[call] = {"call": call, "grid": grid or alt.get("grid", ""), "snr": d["snr"], "df": d["df"], "band": band,
+                                "t": t, "msg": d["msg"], "lk": lk, "cq": d["msg"].startswith(("CQ ", "QRZ ")),
+                                "dt": d.get("dt"), "mode": d.get("mode", "FT8"), "dial": d.get("dial") or self.app.dial,
+                                "erst": alt.get("erst", t), "n": alt.get("n", 0) + (1 if neu_periode else 0)}
+        if self.app.mainTabs.currentIndex() == 1:
+            self._zeichnen(call)
+            if self.stil == "globus":
+                self.globus.update()
+
+    def markiere(self, call):
+        pass
+
+    def pos(self, s):
+        g = dxm_cty.grid_to_ll(s["grid"])
+        if g:
+            return g
+        e = s["lk"]["e"] if s["lk"] else None
+        return (e["lat"], e["lon"]) if e else None
+
+    def sichtbar(self):
+        """Stationen, die gerade gezeigt werden (für Karte und Erdkugel)."""
+        grenze = time.time() - self.alter.currentData() * 60
+        band = self._band()
+        return [s for s in list(self.stationen.values()) + self._empf_sichtbar()
+                if s["t"] >= grenze and (not self.cbNurBand.isChecked() or s["band"] == band) and self.pos(s)
+                and s["call"] not in self.app.E.m.get("Ignorieren", [])]
+
+    def tooltip(self, s):
+        land = self.app.cty.name(s["lk"]["e"], self.app.lang) if s["lk"] else ""
+        return "%s%s\nKlick: Infos · Doppelklick: übernehmen" % (s["call"], "  ·  " + land if land else "")
+
+    def flagge(self, s):
+        code = self.app.cty.flag(s["lk"]["e"]) if s["lk"] else ""
+        return self._flag(code) if code else None
+
+    # ---------- Großkreis-Linie zur Station (beim Überfahren mit der Maus) ----------
+    def linie_zeigen(self, s):
+        from PyQt5.QtWidgets import QGraphicsPathItem
+        self.linie_weg()
+        a, b = dxm_cty.grid_to_ll(self.app.my_grid), self.pos(s)
+        if not a or not b:
+            return
+        pfad = QPainterPath()
+        vorher = None
+        for lat, lon in dxm_cty.grosskreis(a, b):
+            q = xy(lat, lon)
+            if vorher is None or abs(q.x() - vorher.x()) > W / 2:      # Datumsgrenze: neu ansetzen
+                pfad.moveTo(q)
+            else:
+                pfad.lineTo(q)
+            vorher = q
+        self.linien = []
+        for farbe, breite, z in ((QColor(0, 0, 0, 140), 3.2, 21), (QColor("#ffe14d"), 1.4, 22)):
+            pen = QPen(farbe, breite)
+            pen.setCosmetic(True)                     # bleibt beim Zoomen dünn
+            pen.setCapStyle(Qt.RoundCap)
+            for off in KOPIEN:
+                it = QGraphicsPathItem(pfad)
+                it.setPen(pen)
+                it.setZValue(z)
+                it.setPos(off, 0)
+                it.setAcceptHoverEvents(False)
+                self.scene.addItem(it)
+                self.linien.append(it)
+
+    def linie_weg(self):
+        for it in getattr(self, "linien", []):
+            if it.scene() is not None:
+                self.scene.removeItem(it)
+        self.linien = []
+
+    def _zeichnen(self, call):
+        s = self.stationen[call]
+        for alt in self.items.pop(call, []):
+            self.scene.removeItem(alt)
+        if self.cbNurBand.isChecked() and s["band"] != self._band():
+            return
+        if call in self.app.E.m.get("Ignorieren", []):
+            return
+        if time.time() - s["t"] > self.alter.currentData() * 60:
+            return
+        p = self.pos(s)
+        if not p:
+            return
+        self.items[call] = []
+        for off in KOPIEN:
+            punkt = StationItem(self, s)
+            punkt.setPos(xy(*p) + QPointF(off, 0))
+            self.scene.addItem(punkt)
+            self.items[call].append(punkt)
+
+    def _band(self):
+        from dxmonitor import band_of
+        return band_of(self.app.dial)
+
+    # ---------- Funkwellen ----------
+    def _wellen_umschalten(self, an):
+        self.app.E.m["Funkwellen"] = an
+        if an:
+            self.wellen_uhr.start(60)            # gut 16 Bilder je Sekunde
+        else:
+            self.wellen_uhr.stop()
+        self.wellen.update()
+        self.globus.update()
+
+    def _wellen_takt(self):
+        if not self.isVisible():                 # Reiter nicht offen: nichts zeichnen, spart Rechenzeit
+            return
+        if self.stil == "globus":
+            if not self.globus.ziehen:
+                self.globus.update()
+        else:
+            self.wellen.update()
+
+    # ---------- Wer hört mich (PSK Reporter) ----------
+    def _wer_umschalten(self, an):
+        self.app.E.m["WerHoert"] = an
+        self.wer.an(an)
+        if not an:
+            self.empfaenger = {}
+        self.aktualisieren()
+
+    def _psk_jetzt(self):
+        if not self.cbWer.isChecked():
+            self.cbWer.setChecked(True)          # schaltet ein und fragt gleich ab
+            return
+        self.wer.abfragen(sofort=True)
+        self._psk_knopf()
+
+    def _psk_knopf(self):
+        from dxm_werhoert import ABSTAND
+        rest = int(ABSTAND - (time.time() - self.wer.letzte)) if self.wer.letzte else 0
+        if self.wer.laeuft:
+            self.pskNeu.setText("Frage ab …")
+            self.pskNeu.setEnabled(False)
+        elif rest > 0:
+            self.pskNeu.setText("Aktualisieren (%d:%02d)" % (rest // 60, rest % 60))
+            self.pskNeu.setEnabled(False)
+        else:
+            self.pskNeu.setText("Aktualisieren")
+            self.pskNeu.setEnabled(True)
+
+    def _wer_daten(self, liste, fehler):
+        if fehler:
+            self.app.status(fehler)
+            return
+        from dxmonitor import band_of
+        self.empfaenger = {}
+        for m in liste:
+            lk = self.app.cty.lookup(m["call"])
+            if not m["grid"] and not lk:
+                continue
+            band = band_of(m["freq"]) if m["freq"] else ""
+            self.empfaenger[m["call"]] = {
+                "call": m["call"], "grid": m["grid"], "snr": m["snr"] if m["snr"] is not None else 0, "df": 0,
+                "band": band, "t": m["t"], "lk": lk, "cq": False, "empf": True, "mode": m["mode"] or "FT8",
+                "dial": m["freq"], "n": m["n"], "erst": m["erst"], "dt": None,
+                "msg": "hört %s mit %s" % (self.app.my_call, "%+d dB" % m["snr"] if m["snr"] is not None else "?")}
+        self.app.status("PSK Reporter: %d Stationen haben dich gehört (letzte 24 Std.)" % len(self.empfaenger))
+        self.aktualisieren()
+
+    def _empf_sichtbar(self):
+        if not self.cbWer.isChecked():
+            return []
+        grenze = time.time() - self.alter.currentData() * 60
+        band = self._band()
+        return [s for s in self.empfaenger.values()
+                if s["t"] >= grenze and (not self.cbNurBand.isChecked() or s["band"] == band) and self.pos(s)]
+
+    def finde(self, call, empf=False):
+        return (self.empfaenger if empf else self.stationen).get(call)
+
+    # ---------- gearbeitete Länder ----------
+    def _gearbeitet_knopf(self, m):
+        self.gearb = QToolButton()
+        self.gearb.setText("Gearbeitet")
+        self.gearb.setCheckable(True)
+        self.gearb.setChecked(bool(m.get("KarteGearbeitet", False)))
+        self.gearb.setPopupMode(QToolButton.MenuButtonPopup)
+        self.gearb.setToolTip("Alle Länder (DXCC-Gebiete) aus deinem Logbuch auf der Karte zeigen:\n"
+                              "gelb = gearbeitet, grün = bestätigt (LoTW, eQSL oder QSL-Karte).\n"
+                              "Maus auf ein Land: wie oft, auf welchen Bändern, erstes QSO.\n"
+                              "Pfeil rechts: Darstellung und Band wählen.")
+        self.gearb.setStyleSheet("QToolButton{padding:2px 6px} QToolButton:checked{background:#16a34a; color:#ffffff; "
+                                 "font-weight:bold; border:1px solid #15803d; border-radius:3px}")
+        menu = QMenu(self.gearb)
+
+        def gruppe(titel, schluessel, wahl, vorgabe):
+            menu.addSection(titel)
+            g = QActionGroup(menu)
+            for wert, name in wahl:
+                a = menu.addAction(name)
+                a.setCheckable(True)
+                a.setChecked(m.get(schluessel, vorgabe) == wert)
+                a.triggered.connect(lambda _, w=wert: (self.app.E.m.__setitem__(schluessel, w), self.gearbeitet_neu(True)))
+                g.addAction(a)
+        gruppe("Darstellung", "GearbeitetStil", (("rand", "nur Umrandung"), ("beides", "Umrandung und Fläche")), "beides")
+        gruppe("Band", "GearbeitetBand", (("alle", "alle Bänder"), ("akt", "nur aktuelles Band")), "alle")
+        menu.addSection("Farben")
+        a = menu.addAction("bestätigte grün, nur gearbeitete gelb")
+        a.setCheckable(True)
+        a.setChecked(bool(m.get("GearbeitetGruen", True)))
+        a.toggled.connect(lambda an: (self.app.E.m.__setitem__("GearbeitetGruen", an), self.gearbeitet_neu(True)))
+        self.gearb.setMenu(menu)
+        self.gearb.toggled.connect(self._gearbeitet_umschalten)
+
+    def _gearbeitet_umschalten(self, an):
+        self.app.E.m["KarteGearbeitet"] = an
+        self.app.E.speichern()
+        self.gearbeitet_neu(True)
+
+    def gearbeitet_neu(self, zwingen=False):
+        """Liest das Logbuch nur neu, wenn sich Datei, Band oder Einstellung geändert hat."""
+        if not hasattr(self, "gearb_ebene"):
+            return
+        m = self.app.E.m
+        an = self.gearb.isChecked()
+        self.gearb_ebene.setVisible(an)
+        if not an:
+            self.gearb.setText("Gearbeitet")
+            self.view.viewport().update()
+            return
+        pfad = getattr(self.app, "log_pfad", "")
+        try:
+            st = os.stat(pfad)
+            datei = (st.st_mtime, st.st_size)
+        except OSError:
+            datei = None
+        band = self._band() if m.get("GearbeitetBand", "alle") == "akt" else ""
+        stand = (pfad, datei, band, m.get("GearbeitetStil", "beides"), bool(m.get("GearbeitetGruen", True)))
+        if not zwingen and stand == self._gearb_stand:
+            return
+        self._gearb_stand = stand
+        from dxm_gearbeitet import auswerten
+        try:
+            daten = auswerten(self.app.cty, pfad, band)
+        except Exception:
+            daten = {}
+        e = self.gearb_ebene
+        e.stil = stand[3]
+        e.gruen = stand[4]
+        e.setzen(daten)
+        best = sum(1 for d in daten.values() if d["bestaetigt"])
+        self.gearb.setText("Gearbeitet: %d" % len(daten))
+        e.legende = (len(daten) - best if e.gruen else len(daten), best, band)
+        self.view.viewport().update()
+
+    def aktualisieren(self):
+        grenze = time.time() - max(ALTER_MINUTEN) * 60          # höchstens 24 Stunden aufheben
+        for c in [c for c, s in self.stationen.items() if s["t"] < grenze]:
+            del self.stationen[c]
+        for c in list(self.items):
+            for it in self.items.pop(c):
+                self.scene.removeItem(it)
+        for c in self.stationen:
+            self._zeichnen(c)
+        n = len(self.items)
+        for it in self.empf_items:
+            self.scene.removeItem(it)
+        self.empf_items = []
+        hoeren = self._empf_sichtbar()
+        for e in hoeren:
+            for off in KOPIEN:
+                punkt = StationItem(self, e)
+                punkt.setPos(xy(*self.pos(e)) + QPointF(off, 0))
+                self.scene.addItem(punkt)
+                self.empf_items.append(punkt)
+        self.gearbeitet_neu()
+        self.info.setText("%d Stationen" % n + (" · PSK Reporter: %d hören dich" % len(hoeren) if self.cbWer.isChecked() else ""))
+        self._ich()
+        self.kacheln.update()
+        if self.stil == "globus":
+            self.globus.update()

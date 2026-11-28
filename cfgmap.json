@@ -1,0 +1,518 @@
+{
+"callsign_line_edit": [
+"MyCall",
+"setText"
+],
+"grid_line_edit": [
+"MyGrid",
+"setText"
+],
+"use_dynamic_grid": [
+"AutoGrid",
+"setChecked"
+],
+"CW_id_interval_spin_box": [
+"IDint",
+"setValue"
+],
+"align_spin_box": [
+"AlignSteps",
+"setValue"
+],
+"align_spin_box2": [
+"AlignSteps2",
+"setValue"
+],
+"sbNtrials": [
+"nTrials",
+"setValue"
+],
+"TCI_spin_box": [
+"volume",
+"setValue"
+],
+"sbTxDelay": [
+"TxDelay",
+"setValue"
+],
+"sbAggressive": [
+"Aggressive",
+"setValue"
+],
+"sbBandwidth": [
+"RxBandwidth",
+"setValue"
+],
+"tci_audio_check_box": [
+"TCIAudio",
+"setChecked"
+],
+"PWR_and_SWR_check_box": [
+"PWRandSWR",
+"setChecked"
+],
+"check_SWR_check_box": [
+"CheckSWR",
+"setChecked"
+],
+"CW_id_after_73_check_box": [
+"After73",
+"setChecked"
+],
+"tx_QSY_check_box": [
+"TxQSYAllowed",
+"setChecked"
+],
+"progress_bar_check_box": [
+"ProgressBarRed",
+"setChecked"
+],
+"psk_reporter_check_box": [
+"PSKReporter",
+"setChecked"
+],
+"psk_reporter_tcpip_check_box": [
+"PSKReporterTCPIP",
+"setChecked"
+],
+"monitor_off_check_box": [
+"MonitorOFF",
+"setChecked"
+],
+"monitor_last_used_check_box": [
+"MonitorLastUsed",
+"setChecked"
+],
+"log_as_RTTY_check_box": [
+"toRTTY",
+"setChecked"
+],
+"report_in_comments_check_box": [
+"dBtoComments",
+"setChecked"
+],
+"specOp_in_comments_check_box": [
+"specOptoComments",
+"setChecked"
+],
+"prompt_to_log_check_box": [
+"PromptToLog",
+"setChecked"
+],
+"cbAutoLog": [
+"AutoLog",
+"setChecked"
+],
+"cbContestingOnly": [
+"ContestingOnly",
+"setChecked"
+],
+"cbZZ00": [
+"ZZ00",
+"setChecked"
+],
+"cbLog4digitGrids": [
+"Log4digitGrids",
+"setChecked"
+],
+"decodes_from_top_check_box": [
+"DecodesFromTop",
+"setChecked"
+],
+"insert_blank_check_box": [
+"InsertBlank",
+"setChecked"
+],
+"cb_detailed_blank_line": [
+"DetailedBlank",
+"setChecked"
+],
+"DXCC_check_box": [
+"DXCCEntity",
+"setChecked"
+],
+"ppfx_check_box": [
+"PrincipalPrefix",
+"setChecked"
+],
+"show_country_names_check_box": [
+"AlwaysShowCountryNames",
+"setChecked"
+],
+"Map_Grid_to_State": [
+"MapGridEntity",
+"setChecked"
+],
+"Map_All_Messages": [
+"MapGridAllEntity",
+"setChecked"
+],
+"miles_check_box": [
+"Miles",
+"setChecked"
+],
+"quick_call_check_box": [
+"QuickCall",
+"setChecked"
+],
+"disable_TX_on_73_check_box": [
+"73TxDisable",
+"setChecked"
+],
+"force_call_1st_check_box": [
+"ForceCallFirst",
+"setChecked"
+],
+"alternate_bindings_check_box": [
+"AlternateBindings",
+"setChecked"
+],
+"tx_watchdog_spin_box": [
+"TxWatchdog",
+"setValue"
+],
+"tune_watchdog_check_box": [
+"TuneWatchdog",
+"setChecked"
+],
+"tune_watchdog_spin_box": [
+"TuneWatchdogTime",
+"setValue"
+],
+"TX_messages_check_box": [
+"Tx2QSO",
+"setChecked"
+],
+"enable_VHF_features_check_box": [
+"VHFUHF",
+"setChecked"
+],
+"decode_at_52s_check_box": [
+"Decode52",
+"setChecked"
+],
+"kHz_without_k_check_box": [
+"kHzWithoutK",
+"setChecked"
+],
+"disable_button_coloring_check_box": [
+"TxWarningDisabled",
+"setChecked"
+],
+"enable_Wait_features_check_box": [
+"WaitFeaturesEnabled",
+"setChecked"
+],
+"cb_showDistance": [
+"showDistance",
+"setChecked"
+],
+"cb_showAzimuth": [
+"showAzimuth",
+"setChecked"
+],
+"cb_Align": [
+"AlignDistanceAzimuth",
+"setChecked"
+],
+"repeat_Tx_check_box": [
+"RepeatTx",
+"setChecked"
+],
+"auto_astro_check_box": [
+"AutoAstroWindow",
+"setChecked"
+],
+"single_decode_check_box": [
+"SingleDecode",
+"setChecked"
+],
+"cbTwoPass": [
+"TwoPass",
+"setChecked"
+],
+"cbHighDPI": [
+"HighDPI",
+"setChecked"
+],
+"cbLargerTabWidget": [
+"LargerTabWidget",
+"setChecked"
+],
+"cbSuperFox": [
+"SuperFox",
+"setChecked"
+],
+"cbContestName": [
+"Individual_Contest_Name",
+"setChecked"
+],
+"cb_NCCC_Sprint": [
+"NCCC_Sprint",
+"setChecked"
+],
+"cbBlacklist": [
+"Blacklisted",
+"setChecked"
+],
+"cbWhitelist": [
+"Whitelisted",
+"setChecked"
+],
+"cbPass": [
+"AlwaysPass",
+"setChecked"
+],
+"cb_filters_for_Wait_and_Pounce_only": [
+"FiltersForWaitAndPounceOnly",
+"setChecked"
+],
+"cb_filters_for_word2": [
+"FiltersForWord2",
+"setChecked"
+],
+"cb_twoDays": [
+"TwoDays",
+"setChecked"
+],
+"gbSpecialOpActivity": [
+"SpecialOpActivity",
+"setChecked"
+],
+"gbCloudlog": [
+"CloudLog",
+"setChecked"
+],
+"gbEQSL": [
+"EQSLSend",
+"setChecked"
+],
+"leCloudlogApiUrl": [
+"CloudLogApiUrl",
+"setText"
+],
+"leCloudlogApiKey": [
+"CloudLogApiKey",
+"setText"
+],
+"sbCloudlogStationID": [
+"CloudLogStationID",
+"setValue"
+],
+"cbx2ToneSpacing": [
+"x2ToneSpacing",
+"setChecked"
+],
+"cbx4ToneSpacing": [
+"x4ToneSpacing",
+"setChecked"
+],
+"type_2_msg_gen_combo_box": [
+"Type2MsgGen",
+"setCurrentIndex"
+],
+"rig_combo_box": [
+"Rig",
+"setCurrentText"
+],
+"cbSortAlphabetically": [
+"SortAlphabetically",
+"setChecked"
+],
+"cbHideCARD": [
+"HideCARD",
+"setChecked"
+],
+"checkBoxAzElExtraLines": [
+"AzElExtraLines",
+"setChecked"
+],
+"checkBoxPwrBandTxMemory": [
+"pwrBandTxMemory",
+"setChecked"
+],
+"checkBoxPwrBandTuneMemory": [
+"pwrBandTuneMemory",
+"setChecked"
+],
+"opCallEntry": [
+"OpCall",
+"setText"
+],
+"udp_server_line_edit": [
+"UDPServer",
+"setText"
+],
+"udp_server_port_spin_box": [
+"UDPServerPort",
+"setValue"
+],
+"udp_TTL_spin_box": [
+"UDPTTL",
+"setValue"
+],
+"accept_udp_requests_check_box": [
+"AcceptUDPRequests",
+"setChecked"
+],
+"n1mm_server_name_line_edit": [
+"N1MMServer",
+"setText"
+],
+"n1mm_server_port_spin_box": [
+"N1MMServerPort",
+"setValue"
+],
+"enable_n1mm_broadcast_check_box": [
+"BroadcastToN1MM",
+"setChecked"
+],
+"udpWindowToFront": [
+"udpWindowToFront",
+"setChecked"
+],
+"udpWindowRestore": [
+"udpWindowRestore",
+"setChecked"
+],
+"calibration_intercept_spin_box": [
+"CalibrationIntercept",
+"setValue"
+],
+"calibration_slope_ppm_spin_box": [
+"CalibrationSlopePPM",
+"setValue"
+],
+"rbLowSidelobes": [
+"LowSidelobes",
+"setChecked"
+],
+"PTT_port_combo_box": [
+"PTTport",
+"setCurrentText"
+],
+"region_combo_box": [
+"Region",
+"setCurrentIndex"
+],
+"highlight_by_mode_check_box": [
+"HighlightByMode",
+"setChecked"
+],
+"only_fields_check_box": [
+"OnlyFieldsSought",
+"setChecked"
+],
+"include_WAE_check_box": [
+"IncludeWAEEntities",
+"setChecked"
+],
+"highlight_73_check_box": [
+"Highlight73",
+"setChecked"
+],
+"highlight_orange_check_box": [
+"HighlightOrange",
+"setChecked"
+],
+"highlight_blue_check_box": [
+"HighlightBlue",
+"setChecked"
+],
+"alternate_erase_button_check_box": [
+"AlternateEraseButtonBehavior",
+"setChecked"
+],
+"LotW_days_since_upload_spin_box": [
+"LotWDaysSinceLastUpload",
+"setValue"
+],
+"cbHighlightDXcall": [
+"highlight_DXcall",
+"setChecked"
+],
+"cbClearDXcall": [
+"clear_DXcall",
+"setChecked"
+],
+"cbHighlightDXgrid": [
+"highlight_DXgrid",
+"setChecked"
+],
+"cbClearDXgrid": [
+"clear_DXgrid",
+"setChecked"
+],
+"cbEraseBandActivity": [
+"erase_BandActivity",
+"setChecked"
+],
+"cbRxToTxAfterQSO": [
+"set_RXtoTX",
+"setChecked"
+],
+"cbCQ": [
+"alert_CQ",
+"setChecked"
+],
+"cbMyCall": [
+"alert_MyCall",
+"setChecked"
+],
+"cbDXCC": [
+"alert_DXCC",
+"setChecked"
+],
+"cbDXCCOB": [
+"alert_DXCCOB",
+"setChecked"
+],
+"cbGrid": [
+"alert_Grid",
+"setChecked"
+],
+"cbGridOB": [
+"alert_GridOB",
+"setChecked"
+],
+"cbContinent": [
+"alert_Continent",
+"setChecked"
+],
+"cbContinentOB": [
+"alert_ContinentOB",
+"setChecked"
+],
+"cbCQZ": [
+"alert_CQZ",
+"setChecked"
+],
+"cbCQZOB": [
+"alert_CQZOB",
+"setChecked"
+],
+"cbITUZ": [
+"alert_ITUZ",
+"setChecked"
+],
+"cbITUZOB": [
+"alert_ITUZOB",
+"setChecked"
+],
+"cbDXcall": [
+"alert_DXcall",
+"setChecked"
+],
+"cbWanted": [
+"alert_Wanted",
+"setChecked"
+],
+"cbQSYmessage": [
+"alert_QSYmessage",
+"setChecked"
+],
+"pbAlerts": [
+"alert_Enabled",
+"setChecked"
+]
+}

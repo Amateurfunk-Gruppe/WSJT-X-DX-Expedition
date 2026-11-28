@@ -1,0 +1,267 @@
+# -*- coding: utf-8 -*-
+"""Fenster „Über WSJT-X DX Expedition“: Version, was alles drin ist (nach Bereichen) und alle Änderungen."""
+import html
+import os
+import re
+
+from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QFont
+from PyQt5.QtWidgets import QDialog, QDialogButtonBox, QLabel, QTabWidget, QTextBrowser, QVBoxLayout
+
+from version import STAND, VERSION
+
+HIER = os.path.dirname(os.path.abspath(__file__))
+
+# Was in der aktuellen Version alles drin ist – nach Bereichen
+FUNKTIONEN = [
+    ("Empfang und Senden (wie WSJT-X)", [
+        "FT8-Decoder aus dem Original-Quelltext von WSJT-X, eigener Empfang über die Soundkarte",
+        "Senden mit dem Original-FT8-Modulator, Funkgerät-Steuerung über CAT (Hamlib, wie WS)",
+        "Auto-Seq, CQ-Antwort (Erster, größte Entfernung, stärkstes/schwächstes Signal), Watchdog",
+        "Pwr-Regler (NF-Pegel für die ALC) und NF-Regler für den Eingang: schlank, giftgrün von unten, feste Breite für die dB-Zahlen",
+        "Empfangsmeldungen an PSK Reporter (Spotting wie WSJT-X)",
+        "Bandwechsel (auch über CAT) leert Bandaktivität, Rx-Frequenz, Wasserfall, Karte und Stationen",
+    ]),
+    ("Funkgerät und Hamlib", [
+        "Test CAT (grün = verbunden, rot = Fehler) und Test PTT mit den Werten im Fenster",
+        "Hamlib aktualisieren und Update rückgängig – in einen eigenen Ordner, die WS-Installation bleibt unverändert",
+    ]),
+    ("Bandaktivität und Rx-Frequenz", [
+        "Fahne und Land neben dem Rufzeichen, Überschriften und Spaltenköpfe auf gleicher Höhe",
+        "Klick markiert die Zeile; Markierung weg mit erneutem Klick, Esc oder Klick daneben",
+        "Maus auf einer Zeile: Info-Fenster nach 0,4 s (einstellbar bis sofort) mit Entfernung, Richtung, langem Weg, Tag/Nacht",
+        "„Übernehmen“ im Info-Fenster übernimmt die Station komplett (Rufzeichen, Locator, Rapport, Frequenz, Periode)",
+        "Info-Fenster mit der Maus verschiebbar – es bleibt dann an dieser Stelle (Doppelklick darauf: wieder automatisch)",
+        "Rechte Maustaste: QRZ.com, als DX-Expedition eintragen oder entfernen, QSO ins Logbuch eintragen",
+        "DX-Expeditionen dunkelrot hervorgehoben, Schrift in Hell und Dunkel lesbar",
+    ]),
+    ("Wasserfall und Spektrum", [
+        "Wasserfall mit Rufzeichen, eigene Titelleiste mit „Platz: Fenster / Oben / Mitte / Unten“",
+        "Angedockt bekommt er immer sichtbaren Platz, unten wird nichts abgeschnitten",
+        "Spektrum als geglättete giftgrüne Linie mit Verlauf und Spitzenwert-Linie",
+    ]),
+    ("Karte", [
+        "Tag & Nacht (NASA, mit Stadtlichtern), Satellit (Tagbild, Graulinie als Linie), OpenStreetMap, eingebaute Karte ohne Internet",
+        "Karten herunterladen für die Nutzung ohne Internet; Karte endlos verschiebbar ohne Rand",
+        "Klick auf eine Station: Info-Fenster (nur eines, mit ✕) – Land, Locator, Entfernung, langer Weg, Antennenrichtung, Sonne",
+        "Großkreis-Linie beim Überfahren, Schilder mit Rufzeichen und „zuletzt gehört“",
+        "Filter „gehört“ von 5 Minuten bis 24 Stunden, „nur aktuelles Band“, Graulinie",
+        "Animierte Funkwellen (ein/aus)",
+        "PSK Reporter: wo du gehört wurdest, Knopf „Aktualisieren“ (höchstens alle 5 Minuten)",
+        "Gearbeitet: alle Länder aus dem Logbuch umrandet – gelb gearbeitet, grün bestätigt, auch je Band",
+        "Knöpfe Als Bild, Alle zeigen, Welt und Reset",
+    ]),
+    ("Erdkugel", [
+        "Drehbare Erdkugel mit NASA-Bild, Klick auf eine Station öffnet das Info-Fenster, Großkreis-Bögen",
+    ]),
+    ("Reiter", [
+        "Karteikarten-Reiter, der aktive mit grünem Balken",
+        "Gesucht & Alarm: gesuchte Rufzeichen (* und ?), Länder-Alarm, DX-Expeditionen-Liste, Töne, Sprache",
+        "Stationen: Tabelle mit Fahne, SNR-Filter, Entfernung, Merkliste, False Decodes (Beta)",
+        "Logbuch: alle QSOs, Suche, Filter nach Band/Mode/Jahr, Statistik, Fahnen",
+    ]),
+    ("Logbuch", [
+        "Automatisch ins Logbuch, sobald du oder die Gegenstation 73 / RR73 sendet",
+        "Keine doppelten Einträge (Rufzeichen, Tag, Band); vorhandene Doppelte orange markiert",
+        "„＋ QSO eintragen“: fehlende QSOs der letzten 24 Stunden (nur mit 73/RR73) schon ausgefüllt, oder von Hand",
+        "Löschen: einzeln mit ✕ oder mehrere markiert – immer mit Rückfrage und Sicherung",
+        "CB-Funk (11 m) ausblenden",
+        "Drucken mit Vorschau oder als PDF speichern – so wie gefiltert und sortiert",
+        "Export als ADI, ADX, Cabrillo, CSV; Upload zu LoTW (TQSL), QRZ.com, DCL, eQSL, Club Log",
+        "QRZ-API-Schlüssel verschlüsselt gespeichert (Windows DPAPI)",
+    ]),
+    ("Alarm, Ton und Sprache", [
+        "Sprachausgabe von Rufzeichen und Ländern (Windows-Stimme)",
+        "DX-Expeditionen: eigener Ton (dx_expedition.mp3 im Ordner sounds, sonst Morse „DX“)",
+    ]),
+    ("Uhr und Zeit", [
+        "Uhr oben rechts: Datum, deutsche Zeit (gelb) und UTC (grün)",
+        "Uhrzeit-Abgleich mit Zeitserver, Korrektur im Programm oder Windows-Uhr stellen, automatisch in Abständen",
+        "Ohne Internet: Korrektur aus den DT-Werten der empfangenen Signale",
+    ]),
+    ("Sonstiges", [
+        "Empfangenes bleibt über einen Neustart erhalten (24 Stunden)",
+        "Hell/Dunkel-Schalter; Einstellungsfenster immer hellgrau",
+        "Einstellungen → DX Expedition: Sprache, DX-Ton, Uhrzeit, Darstellung (Archiv, 73-Logbuch, Bandwechsel, Info-Fenster)",
+        "Eigene Einstellungen in DX-Expedition.json – deine WS.ini bleibt unverändert",
+        "Fortlaufende Versionsnummer; Hilfe → Über mit allen Funktionen, Änderungen und rechtlichen Hinweisen",
+    ]),
+]
+
+
+GRUEN = "#16a34a"
+SCHRIFT = "font-family:'Segoe UI'; font-size:10pt; color:#1f2937"
+
+
+def _karte(titel, punkte):
+    zeilen = "".join("<tr><td width='14' valign='top' style='color:%s; font-weight:bold'>&#9656;</td>"
+                     "<td style='padding-bottom:3px'>%s</td></tr>" % (GRUEN, html.escape(p)) for p in punkte)
+    return ("<table width='100%%' cellspacing='0' cellpadding='0' style='background:#ffffff; border:1px solid #d6dbe3'>"
+            "<tr><td style='background:%s; padding:5px 9px; color:#ffffff; font-weight:bold; font-size:10.5pt'>%s</td></tr>"
+            "<tr><td style='padding:7px 9px 5px 9px'><table cellspacing='0' cellpadding='1'>%s</table></td></tr></table>"
+            % (GRUEN, html.escape(titel), zeilen))
+
+
+def funktionen_html():
+    links, rechts, hl, hr = [], [], 0, 0
+    for titel, punkte in FUNKTIONEN:          # gleichmäßig auf zwei Spalten verteilen
+        gewicht = 2 + sum(1 + len(p) // 55 for p in punkte)
+        if hl <= hr:
+            links.append(_karte(titel, punkte)); hl += gewicht
+        else:
+            rechts.append(_karte(titel, punkte)); hr += gewicht
+    spalte = lambda k: "<br>".join(k)
+    return ("<div style=\"%s\"><table width='100%%' cellspacing='0' cellpadding='0'><tr>"
+            "<td width='50%%' valign='top' style='padding-right:6px'>%s</td>"
+            "<td width='50%%' valign='top' style='padding-left:6px'>%s</td></tr></table>"
+            "<p style='color:#64748b; font-size:9pt; margin-top:10px'>Oberfläche und Decoder aus dem Quelltext von WSJT-X "
+            "(K1JT, G4WJS, K9AN u. a.). Freie Software unter der GNU GPL v3, ohne Gewährleistung – "
+            "Einzelheiten im Reiter „Rechtliches“.</p></div>"
+            % (SCHRIFT, spalte(links), spalte(rechts)))
+
+
+def aenderungen_html():
+    pfad = os.path.join(HIER, "Versionen.txt")
+    try:
+        text = open(pfad, encoding="utf-8").read()
+    except OSError:
+        return "<p>Versionen.txt nicht gefunden.</p>"
+    teile, aktuell = [], None
+    for zeile in text.splitlines():
+        m = re.match(r"^v(\d[\d.]*)\s+\((.*)\)\s*$", zeile.strip())
+        if m:
+            if aktuell:
+                teile.append(aktuell)
+            aktuell = [m.group(1), m.group(2), []]
+        elif aktuell is not None and zeile.strip():
+            if zeile.strip().startswith("- "):
+                aktuell[2].append(zeile.strip()[2:])
+            elif aktuell[2]:
+                aktuell[2][-1] += " " + zeile.strip()
+    if aktuell:
+        teile.append(aktuell)
+    out = ["<div style=\"%s\">" % SCHRIFT]
+    for v, datum, punkte in teile:
+        jetzt = v == VERSION
+        kopf_bg, kopf_fg, rand = ("#16a34a", "#ffffff", "#16a34a") if jetzt else ("#eef1f5", "#1f2937", "#d6dbe3")
+        zeilen = "".join("<tr><td width='14' valign='top' style='color:%s; font-weight:bold'>&#9656;</td>"
+                         "<td style='padding-bottom:3px'>%s</td></tr>" % (GRUEN, html.escape(p)) for p in punkte)
+        out.append("<table width='100%%' cellspacing='0' cellpadding='0' style='background:#ffffff; border:1px solid %s'>"
+                   "<tr><td style='background:%s; color:%s; padding:4px 9px'><b>v%s</b> &nbsp; %s%s</td></tr>"
+                   "<tr><td style='padding:6px 9px 4px 9px'><table cellspacing='0' cellpadding='1'>%s</table></td></tr></table><br>"
+                   % (rand, kopf_bg, kopf_fg, v, html.escape(datum),
+                      " &nbsp; <b>&#8592; diese Version</b>" if jetzt else "", zeilen))
+    out.append("</div>")
+    return "".join(out)
+
+
+RECHTLICHES = [
+    ("Lizenz", [
+        "WSJT-X DX Expedition ist freie Software. Sie enthält Teile aus dem Quelltext von WSJT-X "
+        "(Copyright © Joe Taylor K1JT, Steve Franke K9AN, Bill Somerville G4WJS und weitere Autoren) "
+        "und steht deshalb wie WSJT-X unter der GNU General Public License, Version 3 (GPL v3).",
+        "Du darfst das Programm nutzen, weitergeben und verändern. Wer es weitergibt, muss den Quelltext "
+        "mitgeben oder zugänglich machen und die GPL v3 beilegen. Volltext: https://www.gnu.org/licenses/gpl-3.0.html",
+        "Dies ist kein offizielles Produkt des WSJT-X-Entwicklerteams und wird von ihm nicht unterstützt. "
+        "Fragen und Fehler bitte nicht an die WSJT-X-Gruppe richten.",
+    ]),
+    ("Keine Gewährleistung", [
+        "Das Programm wird ohne jede Gewährleistung bereitgestellt, soweit gesetzlich zulässig "
+        "(GPL v3, Abschnitte 15 und 16). Die Nutzung erfolgt auf eigene Verantwortung.",
+        "Für Schäden an Funkgerät, Antenne oder Rechner, für Fehlaussendungen, verlorene Logbuch-Einträge "
+        "oder falsche Uhrzeit wird nicht gehaftet. Vor dem Löschen im Logbuch legt das Programm eine Sicherung an.",
+    ]),
+    ("Funkbetrieb", [
+        "Verantwortlich für jede Aussendung ist allein der Inhaber des Rufzeichens. Es gelten das "
+        "Amateurfunkgesetz (AFuG), die Amateurfunkverordnung (AFuV) und die Zulassungsklasse – "
+        "Frequenzbereiche, Leistung und Betriebsarten der eigenen Klasse sind selbst einzuhalten.",
+        "Das Programm sperrt keine Bänder. Ob eine Frequenz für die eigene Klasse freigegeben ist, "
+        "muss vor dem Senden selbst geprüft werden.",
+        "Automatische Funktionen (Auto-Seq, CQ-Antwort) entbinden nicht von der Aufsicht über die Station.",
+    ]),
+    ("Dienste und Daten Dritter", [
+        "PSK Reporter (pskreporter.info, Philip Gladstone N1DQ): Empfangsmeldungen werden mit Rufzeichen, Locator, "
+        "Frequenz und Zeit öffentlich übertragen. Abfragen höchstens alle 5 Minuten, wie vom Betreiber gewünscht.",
+        "Karten: Tag & Nacht und Satellit von NASA GIBS / Worldview. OpenStreetMap-Kacheln © OpenStreetMap-Mitwirkende, "
+        "Daten unter der ODbL; es gilt die Tile Usage Policy der OSM Foundation (keine Massen-Downloads). "
+        "Ländergrenzen für „Gearbeitet“: Natural Earth (naturalearthdata.com), gemeinfrei.",
+        "Hamlib (Funkgerät-Steuerung) steht unter der GNU LGPL / GPL. Länderdaten nach der cty.dat von "
+        "Jim Reisert AD1C (country-files.com).",
+        "QRZ.com, LoTW (ARRL), eQSL, Club Log und DCL (DARC) sind Dienste ihrer jeweiligen Betreiber; "
+        "Namen und Marken gehören den Inhabern. Für Uploads gelten deren Nutzungsbedingungen.",
+    ]),
+    ("Datenschutz", [
+        "Logbuch, Einstellungen und empfangene Meldungen bleiben auf deinem Rechner. Übertragen wird nur, "
+        "was du einschaltest: PSK Reporter, Uploads, Zeitabgleich mit einem Zeitserver, Karten aus dem Internet.",
+        "Der QRZ-API-Schlüssel wird mit Windows (DPAPI) verschlüsselt gespeichert und nur an QRZ.com geschickt.",
+        "Rufzeichen anderer Stationen stammen aus öffentlichen Aussendungen. Beim Veröffentlichen von "
+        "Bildschirmfotos trotzdem mit Bedacht vorgehen.",
+    ]),
+]
+
+
+def rechtliches_html():
+    karten = [_karte(t, p) for t, p in RECHTLICHES]
+    return ("<div style=\"%s\">%s<p style='color:#64748b; font-size:9pt; margin-top:10px'>"
+            "Diese Hinweise sind eine Zusammenfassung und keine Rechtsberatung. Maßgeblich sind der Lizenztext "
+            "der GPL v3 und die jeweiligen Gesetze und Nutzungsbedingungen.</p></div>"
+            % (SCHRIFT, "<br>".join(karten)))
+
+
+STIL = """
+QDialog { background:#f3f4f6; }
+QLabel#kopf { background:#0b0f14; border-bottom:3px solid #39ff14; padding:14px 18px; }
+QTabWidget::pane { border:none; background:#f3f4f6; }
+QTabBar::tab { background:#e5e7eb; color:#374151; border:1px solid #d1d5db; border-bottom:none;
+               border-top-left-radius:6px; border-top-right-radius:6px; padding:7px 22px; margin-right:3px; }
+QTabBar { font-size:10pt; }
+QTabBar::tab:selected { background:#ffffff; color:#15803d; border-top:3px solid #16a34a; }
+QTabBar::tab:hover:!selected { background:#f9fafb; }
+QTextBrowser { background:#f3f4f6; border:none; padding:6px; }
+QPushButton { background:#16a34a; color:white; border:none; border-radius:5px; padding:7px 26px; font-weight:bold; font-size:10pt; }
+QPushButton:hover { background:#15803d; }
+QScrollBar:vertical { background:#eef0f3; width:11px; }
+QScrollBar::handle:vertical { background:#c3c9d2; border-radius:5px; min-height:30px; }
+QScrollBar::add-line, QScrollBar::sub-line { height:0; }
+"""
+
+
+class UeberFenster(QDialog):
+    def __init__(self, eltern=None):
+        super().__init__(eltern)
+        self.setWindowTitle("Über WSJT-X DX Expedition")
+        self.resize(940, 680)
+        self.setStyleSheet(STIL)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 10)
+        kopf = QLabel("<span style='font-size:19pt; font-weight:bold; color:#ffffff'>WSJT-X DX Expedition</span>"
+                      "&nbsp;&nbsp;<span style='font-size:19pt; font-weight:bold; color:#39ff14'>v%s</span><br>"
+                      "<span style='font-size:10pt; color:#facc15'>Stand %s</span>"
+                      "<span style='font-size:10pt; color:#9ca3af'> &nbsp;·&nbsp; by DN9REH &nbsp;·&nbsp; "
+                      "FT8-Betrieb mit Karte, Alarm und Logbuch</span>" % (VERSION, STAND))
+        kopf.setObjectName("kopf")
+        kopf.setTextFormat(Qt.RichText)
+        v.addWidget(kopf)
+        tabs = QTabWidget()
+        tabs.setDocumentMode(True)
+        tabs.tabBar().setElideMode(Qt.ElideNone)
+        tabs.tabBar().setExpanding(False)
+        tabs.tabBar().setFont(QFont("Segoe UI", 10))
+        drin = QTextBrowser()
+        drin.setHtml(funktionen_html())
+        aend = QTextBrowser()
+        aend.setHtml(aenderungen_html())
+        tabs.addTab(drin, "Was ist drin")
+        tabs.addTab(aend, "Änderungen je Version")
+        recht = QTextBrowser()
+        recht.setHtml(rechtliches_html())
+        tabs.addTab(recht, "Rechtliches")
+        unten = QVBoxLayout()
+        unten.setContentsMargins(12, 8, 12, 0)
+        unten.addWidget(tabs, 1)
+        v.addLayout(unten, 1)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok)
+        bb.button(QDialogButtonBox.Ok).setText("Schließen")
+        bb.accepted.connect(self.accept)
+        bb.setContentsMargins(0, 0, 14, 0)
+        v.addWidget(bb)

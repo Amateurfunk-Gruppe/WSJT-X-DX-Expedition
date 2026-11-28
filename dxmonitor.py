@@ -1,0 +1,2042 @@
+# -*- coding: utf-8 -*-
+"""WSJT-X DX Expedition – eigenständiger Nachbau von WSJT-X (FT8-Empfang, PSK Reporter, Länder, Fahnen, Karte).
+
+Oberfläche: die Original-Baupläne aus dem WSJT-X-Quelltext (mainwindow.ui, Configuration.ui, widegraph.ui)
+mit der deutschen Übersetzung aus WS 3.2.1. Decoder: FT8-Decoder aus dem WSJT-X-Quelltext (decoder/dxm_ft8.exe).
+"""
+import json
+import math
+import os
+import re
+import sys
+import time
+
+import dxm_zeit
+import traceback
+from datetime import datetime, timezone
+
+HIER = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HIER)
+
+from PyQt5 import uic
+from PyQt5.QtCore import QObject, QSettings, Qt, QTimer, QTranslator, QUrl, pyqtSignal, QLocale
+from PyQt5.QtGui import QColor, QDesktopServices, QFont, QIcon, QImage, QTextDocument, QPalette
+from PyQt5.QtWidgets import (QAction, QActionGroup, QApplication, QLabel, QMainWindow, QMenu, QMessageBox, QProgressBar,
+                             QPushButton, QSizePolicy, QTabWidget, QFrame, QInputDialog)
+
+import dxm_cty
+import dxm_log
+
+from version import VERSION, STAND   # fortlaufende Versionsnummer (version.py)
+APPDATA = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "WSJT-X DX Expedition")
+CFG_DATEI = os.path.join(APPDATA, "DX-Expedition.json")
+LOG_DATEI = os.path.join(APPDATA, "DX-Expedition.log")
+
+FT8_FREQ = {"160m": 1840000, "80m": 3573000, "60m": 5357000, "40m": 7074000, "30m": 10136000, "20m": 14074000, "17m": 18100000,
+            "15m": 21074000, "12m": 24915000, "10m": 28074000, "6m": 50313000, "4m": 70154000, "2m": 144174000, "70cm": 432174000}
+BAND_BTN = {"pb160": "160m", "pb80": "80m", "pb60": "60m", "pb40": "40m", "pb30": "30m", "pb20": "20m", "pb17": "17m", "pb15": "15m",
+            "pb12": "12m", "pb10": "10m", "pb6": "6m", "pb2": "2m", "pb70": "70cm"}
+VHF_BTN = ["pb8", "pb50", "pb4", "pb144", "pb220", "pb432", "pb902", "pb23", "pb13", "pb9", "pb5G", "pb10G", "pb24G"]
+BANDS = [(1800000, 2000000, "160m"), (3500000, 4000000, "80m"), (5060000, 5450000, "60m"), (7000000, 7300000, "40m"),
+         (10100000, 10150000, "30m"), (14000000, 14350000, "20m"), (18068000, 18168000, "17m"), (21000000, 21450000, "15m"),
+         (24890000, 24990000, "12m"), (28000000, 29700000, "10m"), (50000000, 54000000, "6m"), (70000000, 71000000, "4m"),
+         (144000000, 148000000, "2m"), (420000000, 450000000, "70cm")]
+# Farben wie WSJT-X (DecodeHighlightingModel::defaults_)
+HL_DEFAULT = [("MyCall", True, None, "#ff6666"), ("Continent", True, None, "#ff0063"), ("ContinentBand", True, None, "#ff99c2"),
+              ("CQZone", True, None, "#ffbf00"), ("CQZoneBand", True, None, "#ffe499"), ("ITUZone", False, None, "#a6ff00"),
+              ("ITUZoneBand", False, None, "#ddff99"), ("DXCC", True, None, "#ff00ff"), ("DXCCBand", True, None, "#ffaaff"),
+              ("Grid", False, None, "#ff8000"), ("GridBand", False, None, "#ffcc99"), ("Call", False, None, "#00ffff"),
+              ("CallBand", False, None, "#99ffff"), ("LotW", False, "#990000", None), ("CQ", True, None, "#66ff66"), ("Tx", True, None, "#ffff00")]
+
+
+def band_of(hz):
+    for lo, hi, n in BANDS:
+        if lo <= hz <= hi:
+            return n
+    return "OOB"
+
+
+def log(text):
+    zeile = time.strftime("%Y-%m-%d %H:%M:%S ") + text
+    try:
+        print(zeile, flush=True)
+    except Exception:
+        pass
+    try:
+        os.makedirs(APPDATA, exist_ok=True)
+        with open(LOG_DATEI, "a", encoding="utf-8") as f:
+            f.write(zeile + "\n")
+    except OSError:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# Einstellungen: beim ersten Start aus WS.ini (oder WSJT-X.ini) übernehmen
+# ---------------------------------------------------------------------------
+def ini_entschluesseln(v):
+    v = v.strip()
+    if v.startswith(("@ByteArray", "@Rect", "@Size", "@Point")):
+        return None
+    if len(v) >= 2 and v[0] == '"' and v[-1] == '"':
+        v = v[1:-1]
+    t = re.sub(r"\\x([0-9a-fA-F]+)", lambda m: chr(int(m.group(1), 16)) if int(m.group(1), 16) < 0x110000 else "", v)
+    for e, c in (("\\0", "\0"), ("\\a", "\a"), ("\\b", "\b"), ("\\t", "\t"), ("\\n", "\n"), ("\\v", "\v"), ("\\f", "\f"), ("\\r", "\r")):
+        t = t.replace(e, c)
+    t = t.replace("\\\\", "\\").replace('\\"', '"')
+    if t.startswith("@Variant("):
+        namen = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", t[9:])
+        return namen[-1] if namen else ""
+    return t
+
+
+def ini_sektion(text, name):
+    mt = re.search(r"^\[" + re.escape(name) + r"\]\s*$(.*?)(?=^\[|\Z)", text, re.M | re.S)
+    out = {}
+    if not mt:
+        return out
+    for zeile in mt.group(1).splitlines():
+        if "=" not in zeile or zeile.startswith(";"):
+            continue
+        k, v = zeile.split("=", 1)
+        k = k.strip()
+        if "\\" in k or "/" in k:
+            continue
+        if k == "DecodeHighlighting_v2":
+            out[k] = v.strip().strip('"')
+            continue
+        w = ini_entschluesseln(v)
+        if w is not None:
+            out[k] = w
+    return out
+
+
+def fremde_ini():
+    basis = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share")
+    for ordner, name in (("WS", "WS.ini"), ("WSJT-X", "WSJT-X.ini")):
+        p = os.path.join(basis, ordner, name)
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+class Einstellungen:
+    def __init__(self):
+        self.d = {"Configuration": {}, "DXMonitor": {}}
+        try:
+            with open(CFG_DATEI, encoding="utf-8") as f:
+                self.d.update(json.load(f))
+        except (OSError, ValueError):
+            pass
+        if not self.d["Configuration"]:
+            self.importieren()
+
+    def importieren(self):
+        p = fremde_ini()
+        if not p:
+            return
+        t = open(p, encoding="utf-8", errors="replace").read()
+        self.d["Configuration"] = ini_sektion(t, "Configuration")
+        mt = re.search(r"^CurrentName=(.*)$", t, re.M)
+        self.d["DXMonitor"].setdefault("Konfiguration", mt.group(1).strip() if mt else "Default")
+        for sek, keys in (("Common", ("RxFreq", "TxFreq", "DialFreq", "NDepth", "HoldTxFreq")),
+                          ("MainWindow", ("DXcall", "DXgrid", "RespondCQ", "TxFirst")),
+                          ("WideGraph", ("BinsPerPixel", "StartFreq", "PlotZero", "PlotGain", "WaterfallAvg", "PlotWidth", "Flatten", "Bars", "Freq"))):
+            mw = ini_sektion(t, sek)
+            for k in keys:
+                if k in mw:
+                    self.d["DXMonitor"].setdefault(("Wf" + k) if sek == "WideGraph" else k, mw[k])
+        self.d["DXMonitor"]["Importiert"] = p
+        self.speichern()
+        log("Einstellungen übernommen aus " + p)
+
+    def speichern(self):
+        try:
+            os.makedirs(APPDATA, exist_ok=True)
+            with open(CFG_DATEI + ".neu", "w", encoding="utf-8") as f:
+                json.dump(self.d, f, ensure_ascii=False, indent=1)
+            os.replace(CFG_DATEI + ".neu", CFG_DATEI)
+        except OSError as e:
+            log("Einstellungen konnten nicht gespeichert werden: %s" % e)
+
+    @property
+    def c(self):
+        return self.d["Configuration"]
+
+    @property
+    def m(self):
+        return self.d["DXMonitor"]
+
+
+# ---------------------------------------------------------------------------
+# Brücke vom Empfangs-Thread in den Qt-Thread
+# ---------------------------------------------------------------------------
+class Melder(QObject):
+    ereignis = pyqtSignal(str, object)
+
+    def __call__(self, art, d):
+        self.ereignis.emit(art, d)
+
+
+# ---------------------------------------------------------------------------
+# Hauptfenster
+# ---------------------------------------------------------------------------
+from dxm_qso import SendeSteuerung
+
+
+class MainWindow(QMainWindow, SendeSteuerung):
+    def __init__(self):
+        super().__init__()
+        uic.loadUi(os.path.join(HIER, "ui", "mainwindow.ui"), self)
+        self.E = Einstellungen()
+        self.lang = self.E.m.get("Sprache", "de")
+        self.cty = dxm_cty.Cty(os.path.join(HIER, "cty.dat"), os.path.join(HIER, "meta.json"))
+        self.logbook = dxm_log.LogBook(self.cty)
+        self.alert_types = set()
+        self.cq_only = False
+        self.hl = self._highlight_laden()
+        self.flag_cache = {}
+        self.mode = "FT8"
+        self.TRperiod = 15
+        self.dial = int(self.E.m.get("DialFreq") or 28074000)
+        if band_of(self.dial) == "OOB":
+            self.dial = 28074000
+        self.rx_freq = int(self.E.m.get("RxFreq") or 1500)
+        self.tx_freq = int(self.E.m.get("TxFreq") or 1500)
+        self.monitoring = True
+        self.last_period = None
+        self.ndecodes = 0
+        self.decodes_this_period = 0
+        self.empfang = None
+        self.psk = None
+        self.wide = None
+        self.karte = None
+        self.pegel = -99.0
+
+        self._oberflaeche()
+        self._statuszeile()
+        self._modus_ft8()
+        self._regler()
+        self._verbinden()
+        self._wasserfall_einrichten()
+        self._extras_improved()
+        self._senden_einrichten()
+        self.zeit = dxm_zeit.ZeitAbgleich(self, log)          # Uhrzeit-Abgleich (Einstellungen → DX Expedition)
+        self._archiv_uhr = QTimer(self)
+        self._archiv_uhr.timeout.connect(self.archiv_speichern)
+        self._archiv_uhr.start(60 * 1000)                    # jede Minute sichern (auch bei Absturz fast nichts weg)
+        QTimer.singleShot(0, self.archiv_laden)
+        import dxm_sprache
+        self.sprecher = dxm_sprache.Sprecher(log)
+        self.sprache_einstellen()
+        self._log_laden()
+        self._qrz_starten()
+        self.setze_dial(self.dial, still=True)
+        self.TxFreqSpinBox.setValue(self.tx_freq)
+        self.RxFreqSpinBox.setValue(self.rx_freq)
+        self._dx_changed()
+        self.genStdMsgs()
+        self.uhr = QTimer(self)
+        self.uhr.timeout.connect(self._takt)
+        self.uhr.start(200)
+        QTimer.singleShot(300, self._empfang_starten)
+
+    # ---------- Einstellungen lesen ----------
+    def cfg(self, k, d=""):
+        return self.E.c.get(k, d)
+
+    def cfg_bool(self, k, d=False):
+        v = self.E.c.get(k)
+        return d if v is None else str(v).lower() == "true"
+
+    def cfg_int(self, k, d=0):
+        try:
+            return int(float(self.E.c.get(k, d)))
+        except (TypeError, ValueError):
+            return d
+
+    @property
+    def my_call(self):
+        return (self.cfg("MyCall") or "").upper().strip()
+
+    @property
+    def my_grid(self):
+        return (self.cfg("MyGrid") or "").strip()
+
+    # ---------- Farben ----------
+    def _highlight_laden(self):
+        items = []
+        raw = self.cfg("DecodeHighlighting_v2")
+        if raw:
+            try:
+                import base64
+                from PyQt5.QtCore import QByteArray, QDataStream, QIODevice
+                from PyQt5.QtGui import QBrush
+                ba = QByteArray(base64.b64decode(raw))       # Referenz halten, sonst stürzt QDataStream ab
+                s = QDataStream(ba, QIODevice.ReadOnly)
+                for _ in range(s.readInt32()):
+                    name = s.readBytes().decode("latin-1").rstrip("\0")
+                    en = s.readBool()
+                    fg, bg = QBrush(), QBrush()
+                    s >> fg
+                    s >> bg
+                    items.append((name, en, fg.color() if fg.style() != Qt.NoBrush else None, bg.color() if bg.style() != Qt.NoBrush else None))
+            except Exception as e:
+                log("Farben aus WS.ini nicht lesbar: %s" % e)
+                items = []
+        if not items:
+            items = [(n, en, QColor(f) if f else None, QColor(b) if b else None) for n, en, f, b in HL_DEFAULT]
+        return items
+
+    def highlight(self, types):
+        """Wie set_colours() in WSJT-X: rückwärts durch die Liste, die vorderste passende Farbe gewinnt."""
+        top, bg, fg = "CQ", None, None
+        for name, en, f, b in reversed(self.hl):
+            if en and name in types:
+                if b is not None:
+                    bg = b
+                if f is not None:
+                    fg = f
+                top = name
+        return top, bg, fg
+
+    # ---------- Fahnen, Entfernung ----------
+    flag_bilder = {}
+
+    def flag_bild(self, code):
+        """Fahnenbild zu einem Code – auch nach „Löschen“ (das wirft die Bilder aus dem Textfeld)."""
+        img = self.flag_bilder.get(code)
+        if img is None:
+            img = QImage()
+            data = dxm_cty.flag_bytes(code)
+            if data:
+                img.loadFromData(data, "PNG")
+            self.flag_bilder[code] = img
+        return img
+
+    def flag_resource(self, call):
+        lk = self.cty.lookup(call)
+        if not lk:
+            return None
+        code = self.cty.flag(lk["e"])
+        if not code:
+            return None
+        url = "flag:" + code
+        if code not in self.flag_cache:
+            img = QImage()
+            data = dxm_cty.flag_bytes(code)
+            if data:
+                img.loadFromData(data, "PNG")
+            if img.isNull():
+                self.flag_cache[code] = None
+                return None
+            self.flag_bilder[code] = img
+            for b in (self.decodedTextBrowser, self.decodedTextBrowser2):
+                b.document().addResource(QTextDocument.ImageResource, QUrl(url), img)
+            self.flag_cache[code] = url
+        return self.flag_cache[code]
+
+    def land_tooltip(self, call):
+        """Text für die Fahne: Land (deutsch und englisch), Präfix, Kontinent, CQ- und ITU-Zone."""
+        lk = self.cty.lookup(call)
+        if not lk:
+            return ""
+        e = lk["e"]
+        de, en = self.cty.name(e, "de"), e["name"]
+        kont = {"EU": "Europa", "AF": "Afrika", "AS": "Asien", "NA": "Nordamerika", "SA": "Südamerika", "OC": "Ozeanien", "AN": "Antarktis"}.get(lk["cont"], lk["cont"])
+        zeile1 = de if de == en or self.lang == "en" else "%s (%s)" % (de, en)
+        return "%s\n%s · %s · CQ-Zone %d · ITU-Zone %d" % (zeile1, e["p"].replace("*", ""), kont, lk["cq"], lk["itu"])
+
+    def distance_text(self, call, grid):
+        if not grid or not (self.cfg_bool("showDistance") or self.cfg_bool("showAzimuth")):
+            return ""
+        a, b = dxm_cty.grid_to_ll(self.my_grid), dxm_cty.grid_to_ll(grid)
+        if not a or not b:
+            return ""
+        km, az = dxm_cty.dist_az(a, b)
+        t = []
+        if self.cfg_bool("showDistance"):
+            t.append("%d mi" % round(km / 1.609344) if self.cfg_bool("Miles") else "%d km" % round(km))
+        if self.cfg_bool("showAzimuth"):
+            t.append("%d°" % round(az))
+        return " ".join(t)
+
+    # ---------- Oberfläche ----------
+    def _oberflaeche(self):
+        self.setWindowTitle("WSJT-X DX Expedition  v%s   by DN9REH   (%s)" % (VERSION, STAND))
+        log("Start: WSJT-X DX Expedition v%s (%s)" % (VERSION, STAND))
+        ico = os.path.join(HIER, "dxmonitor.ico")
+        if os.path.isfile(ico):
+            self.setWindowIcon(QIcon(ico))
+        f = QFont()
+        if self.cfg("DecodedTextFont") and f.fromString(self.cfg("DecodedTextFont")):
+            pass
+        else:
+            f = QFont("Courier", 10)
+        for b in (self.decodedTextBrowser, self.decodedTextBrowser2):
+            b.app = self
+            b.setContentFont(f)
+            b.selectCallsign.connect(lambda mods, w=b: self.doubleClickOnCall(w, mods))
+        # Reiter: Bandaktivität / Rx-Frequenz und Karte (einzige Ergänzung zu WSJT-X)
+        split = self.decodes_splitter
+        lay = QMainWindow.centralWidget(self).layout()
+        idx = lay.indexOf(split)
+        self.mainTabs = QTabWidget(QMainWindow.centralWidget(self))
+        self.mainTabs.setDocumentMode(True)
+        lay.insertWidget(idx, self.mainTabs, lay.stretch(idx))
+        self.mainTabs.addTab(split, self.tr("Band Activity") + " / " + self.tr("Rx Frequency"))
+        from dxm_karte import Karte
+        self.karte = Karte(self)
+        self.mainTabs.addTab(self.karte, "Karte")
+        from dxm_alarm import AlarmReiter
+        self.alarm = AlarmReiter(self)
+        from PyQt5.QtWidgets import QScrollArea, QFrame as _QF
+        rolle = QScrollArea()                       # mit Rollbalken: der Reiter darf nicht die Fensterhöhe erzwingen
+        rolle.setWidgetResizable(True)
+        rolle.setFrameShape(_QF.NoFrame)
+        self.alarm.setMinimumHeight(520)
+        rolle.setWidget(self.alarm)
+        self.mainTabs.addTab(rolle, "Gesucht && Alarm")
+        # Info-Fenster für Bandaktivität / Rx-Frequenz (Maus 2 Sekunden auf einer Zeile)
+        from dxm_popup import StationPopup
+        self.zeilenPopup = StationPopup(self.karte, self)
+        self.zeilenPopup.andere = [self.karte.popup]
+        self.karte.popup.andere = [self.zeilenPopup]
+        from dxm_stationen import Stationen
+        self.stationen = Stationen(self)
+        self.mainTabs.addTab(self.stationen, "Stationen")
+        from dxm_logbuch import Logbuch
+        self.logbuch = Logbuch(self)
+        self.mainTabs.addTab(self.logbuch, "Logbuch")
+        self.mainTabs.currentChanged.connect(lambda i: self.karte.aktualisieren() if i == 1 else None)
+        # Sprache (wie WS 3.2.1)
+        mb = QMainWindow.menuBar(self)
+        sprache = QMenu("Sprache", self)
+        g = QActionGroup(self)
+        for code, text in (("de", "Deutsch"), ("en", "English")):
+            a = QAction(text, self, checkable=True)
+            a.setChecked(self.lang == code)
+            a.triggered.connect(lambda _=False, c=code: self.sprache(c))
+            g.addAction(a)
+            sprache.addAction(a)
+        mb.insertMenu(self.menuHelp.menuAction(), sprache)
+        # Konfigurationen
+        self.menuConfig.clear()
+        name = self.E.m.get("Konfiguration", "Default")
+        a = QAction(name, self, checkable=True, checked=True)
+        self.menuConfig.addAction(a)
+        self.menuConfig.addSeparator()
+        r = QAction("Umbenennen …", self)
+        r.triggered.connect(self.konfig_umbenennen)
+        self.menuConfig.addAction(r)
+
+    def _statuszeile(self):
+        sb = QMainWindow.statusBar(self)
+        def lab(minw):
+            l = QLabel()
+            l.setAlignment(Qt.AlignHCenter)
+            l.setMinimumSize(minw, 18)
+            l.setFrameStyle(QFrame.Panel | QFrame.Sunken)
+            return l
+        self.tx_status_label = lab(100)
+        self.tx_status_label.setStyleSheet("QLabel{color: #000000; background-color: #00ff00}")
+        sb.addWidget(self.tx_status_label)
+        self.config_label = lab(80)
+        sb.addWidget(self.config_label)
+        self.mode_label = lab(80)
+        sb.addWidget(self.mode_label)
+        self.ndecodes_label = lab(30)
+        sb.addWidget(self.ndecodes_label)
+        self.last_tx_label = lab(150)
+        sb.addWidget(self.last_tx_label)
+        # Uhrzeit-Kontrolle: mittlere DT der letzten 2 Minuten (fehlt in WSJT-X)
+        self.dt_label = lab(170)
+        self.dt_label.setToolTip("Mittlere Zeitabweichung (DT) der sicher dekodierten Stationen der letzten 2 Minuten.\n"
+                                 "Ab ±0,5 s orange, ab ±1,0 s rot: dann die PC-Uhr prüfen (z. B. mit Meinberg NTP).")
+        self.dt_label.hide()
+        self.dt_werte = []
+        sb.addWidget(self.dt_label)
+        self.band_hopping_label = lab(80)
+        if self.cfg_bool("PWRandSWR"):
+            sb.addPermanentWidget(self.band_hopping_label)
+        from PyQt5.QtWidgets import QPushButton
+        self.qrzKnopf = QPushButton()          # QRZ-Upload, wird in _qrz_starten eingerichtet
+        sb.addPermanentWidget(self.qrzKnopf)
+        self.progressBar = QProgressBar()
+        self.progressBar.setMinimumSize(150, 18)
+        self.progressBar.setFormat("%v/%m")
+        self.progressBar.setMaximum(15)
+        sb.addPermanentWidget(self.progressBar)
+        self.watchdog_label = lab(0)
+        sb.addPermanentWidget(self.watchdog_label)
+        self.config_label.setText(self.E.m.get("Konfiguration", ""))
+        self.config_label.setVisible(self.E.m.get("Konfiguration", "Default") != "Default")
+        wd = self.cfg_int("TxWatchdog", 6)
+        self.watchdog_label.setText(" WD:%dm " % wd if wd else "")
+
+    def _modus_ft8(self):
+        """MainWindow::on_actionFT8_triggered() und displayWidgets() aus WSJT-X."""
+        mask = "11101000010011100001000010011000100000"
+        w = {0: ["txFirstCheckBox"], 1: ["TxFreqSpinBox"], 2: ["RxFreqSpinBox"], 3: ["sbFtol"], 4: ["rptSpinBox"], 5: ["sbTR"],
+             6: ["sbCQTxFreq", "cbCQTx"], 7: ["cbShMsgs"], 8: ["cbFast9"], 9: ["cbAutoSeq"], 10: ["cbTx6"], 12: ["pbR2T"], 13: ["pbT2R"],
+             14: ["cbHoldTxFreq"], 15: ["sbSubmode"], 16: ["syncSpinBox"], 17: ["WSPR_controls_widget"], 18: ["ClrAvgButton"],
+             23: ["cbSWL"], 27: ["respondComboBox"], 29: ["measure_check_box"], 30: ["labDXped"], 31: ["cbRxAll"], 32: ["cbCQonly"],
+             33: ["sbTR_FST4W"], 35: ["sbF_High"], 37: ["sbMaxDrift"]}
+        for i, names in w.items():
+            for n in names:
+                o = getattr(self, n, None)
+                if o is not None:
+                    o.setVisible(mask[i] == "1")
+        self.opt_controls_stack.setCurrentIndex(1 if mask[34] == "1" else 0)
+        if hasattr(self, "sbF_Low"):
+            self.sbF_Low.setVisible(mask[34] == "1")
+        for n in ("pbBestSP", "sbEchoAvg", "sbSerialNumber", "sbNB", "echoButton", "pb15A", "pb15C", "pb30B", "pb60C", "pb60D", "pb60E"):
+            o = getattr(self, n, None)
+            if o is not None:
+                o.setVisible(False)
+        for n in VHF_BTN:
+            getattr(self, n).setVisible(False)
+        for a in ("actionInclude_averaging", "actionInclude_correlation", "actionEnable_AP_JT65", "actionAuto_Clear_Avg"):
+            o = getattr(self, a, None)
+            if o is not None:
+                o.setVisible(False)
+        self.lh_decodes_title_label.setText(self.tr("Band Activity"))
+        self.lh_decodes_headings_label.setText("  UTC   dB   DT Freq    " + self.tr("Message"))
+        self.rh_decodes_title_label.setText(self.tr("Rx Frequency"))
+        self.rh_decodes_headings_label.setText("  UTC   dB   DT Freq    " + self.tr("Message"))
+        self.mode_label.setText("FT8")
+        self.mode_label.setStyleSheet("QLabel{color: #000000; background-color: #ff6699}")
+        self.actionFT8.setChecked(True)
+        self.cbAutoSeq.setChecked(True)
+        self.cbCQonly.setText("CQ/73")
+        self.respondComboBox.clear()
+        self.respondComboBox.addItems(["CQ: None", "CQ: First", "CQ: Max Dist", "CQ: Max dB", "CQ: Min dB"])
+        self.respondComboBox.setCurrentIndex(int(self.E.m.get("RespondCQ") or 0))
+        self.respondComboBox.currentIndexChanged.connect(lambda i: self.E.m.__setitem__("RespondCQ", str(i)))
+        self.label.setText("Pwr")
+        self.DX_Call_Button.setStyleSheet("QPushButton {background-color: #ffff00; color: #000000; border: 1px solid #adadad; padding: 3px;}")
+        self.label_4.setStyleSheet("QLabel {background-color: #b0c4de; color: #1e3a6e; padding: 3px;}")
+        self.label_4.setAlignment(Qt.AlignCenter)
+        self.readFreq.setText("")
+        self.cbHoldTxFreq.setChecked(str(self.E.m.get("HoldTxFreq", "true")).lower() == "true")
+        self.cbHoldTxFreq.toggled.connect(lambda b: self.E.m.__setitem__("HoldTxFreq", "true" if b else "false"))
+        self.dxCallEntry.setText(self.E.m.get("DXcall", ""))
+        self.dxGridEntry.setText(self.E.m.get("DXgrid", ""))
+        # FT2-Knopf wie WS 3.2.1
+        self.ft2Button = QPushButton("FT2", self.ft4Button.parentWidget())
+        self.ft2Button.setEnabled(False)
+        self.ft2Button.setToolTip("kommt später")
+        from PyQt5.QtWidgets import QLayout
+        for pl in self.findChildren(QLayout):
+            i = pl.indexOf(self.ft4Button)
+            if i >= 0 and hasattr(pl, "insertWidget"):
+                pl.insertWidget(i + 1, self.ft2Button)
+                break
+        for n in ("ft4Button", "msk144Button", "q65Button", "jt65Button", "houndButton"):
+            getattr(self, n).setEnabled(False)
+            getattr(self, n).setToolTip("kommt später")
+        self.ft8Button.setStyleSheet("QPushButton {background-color: #00ff00; color: #000000; border: 1px solid #32414B; border-radius: 5px; padding: 3px; outline: none;}")
+        # Farben der Knöpfe wie in WS 3.2.1
+        knopf = "QPushButton:checked {color: #000000; background-color: %s; border-style: outset; border-width: 1px; border-radius: 5px; border-color: black; min-width: 5em; padding: 3px;}"
+        self.monitorButton.setStyleSheet(knopf % "#ffff00")
+        self.autoButton.setStyleSheet(knopf % "#ffff00")
+        self.DecodeButton.setStyleSheet(knopf % "cyan")
+        dc = {"QuickDecode": 1, "MediumDecode": 2, "DeepestDecode": 3}
+        depth = int(self.E.m.get("NDepth") or 3) & 3 or 3
+        grp = QActionGroup(self)
+        for a, v in dc.items():
+            act = getattr(self, "action" + a)
+            grp.addAction(act)
+            act.setCheckable(True)
+            act.setChecked(v == depth)
+            act.triggered.connect(lambda _=False, v=v: self.decodiertiefe(v))
+
+    def _verbinden(self):
+        self.actionExit.triggered.connect(self.close)
+        self.actionSettings.triggered.connect(self.einstellungen)
+        self.actionLandNeben = QAction("Land neben dem Rufzeichen", self, checkable=True)
+        self.actionLandNeben.setChecked(bool(self.E.m.get("LandNebenCall", True)))
+        self.actionLandNeben.setToolTip("Fahne, Rufzeichen und [Land] direkt nebeneinander, z. B. DN9REH [Germany]")
+        self.actionLandNeben.toggled.connect(lambda an: (self.E.m.__setitem__("LandNebenCall", an), self.E.speichern()))
+        self.menuView.addSeparator()
+        self.menuView.addAction(self.actionLandNeben)
+        self.actionQrz = QAction("QRZ.com-Logbuch …", self)
+        self.actionQrz.triggered.connect(self.qrz_dialog)
+        self.menuFile.insertAction(self.actionSettings, self.actionQrz)
+        self.actionSettings.setShortcut("F2")
+        self.actionWide_Waterfall.triggered.connect(self.wasserfall)
+        self.actionUse_Dark_Style.setCheckable(True)
+        self.actionUse_Dark_Style.setChecked(self.E.m.get("Dunkel", False))
+        self.actionUse_Dark_Style.toggled.connect(self.dunkel)
+        # Schalter oben rechts: Tag (Sonne) / Nacht (Mond)
+        from PyQt5.QtWidgets import QHBoxLayout, QWidget
+        ecke = QWidget()
+        el = QHBoxLayout(ecke)
+        el.setContentsMargins(0, 2, 8, 2)
+        self.knopfStil = StilSchalter(bool(self.E.m.get("Dunkel", False)))
+        self.knopfStil.umgeschaltet.connect(self.actionUse_Dark_Style.setChecked)
+        # Uhr wie die WSJT-X-Anzeige: schwarz, Datum, deutsche Zeit gelb, UTC grün (Vorschlag C)
+        self.eckUhr = QLabel()
+        self.eckUhr.setFont(QFont("Consolas", 11, QFont.Bold))
+        self.eckUhr.setStyleSheet("QLabel{background:#000000; color:#cbd5e1; border-radius:4px; padding:1px 10px}")
+        self.eckUhr.setToolTip("Deutsche Zeit (MEZ/MESZ) und UTC")
+        el.addWidget(self.eckUhr)
+        el.addSpacing(10)
+        el.addWidget(self.knopfStil)
+        self._eck_uhr()
+        self._eck_uhr_takt = QTimer(self)
+        self._eck_uhr_takt.timeout.connect(self._eck_uhr)
+        self._eck_uhr_takt.start(1000)
+        QMainWindow.menuBar(self).setCornerWidget(ecke, Qt.TopRightCorner)
+        self._ecke_stil(bool(self.E.m.get("Dunkel", False)))
+        self.actionAbout.triggered.connect(self.ueber)
+        self.monitorButton.setCheckable(True)
+        self.monitorButton.clicked.connect(self.on_monitor)
+        self.stopButton.clicked.connect(self.on_stop)
+        self.EraseButton.clicked.connect(self.on_erase)
+        self.EraseButton.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.EraseButton.customContextMenuRequested.connect(lambda _: self.decodedTextBrowser2.erase() if self.cfg_bool("AlternateEraseButtonBehavior") else None)
+        self.erase_ms = 0
+        self.DecodeButton.setCheckable(True)
+        self.genStdMsgsPushButton.clicked.connect(self.genStdMsgs)
+        self.dxCallEntry.textChanged.connect(self._dx_changed)
+        self.dxGridEntry.textChanged.connect(self._dx_changed)
+        self.TxFreqSpinBox.valueChanged.connect(self._tx_changed)
+        self.RxFreqSpinBox.valueChanged.connect(self._rx_changed)
+        self.pbT2R.clicked.connect(lambda: self.RxFreqSpinBox.setValue(self.TxFreqSpinBox.value()))
+        self.pbR2T.clicked.connect(lambda: self.TxFreqSpinBox.setValue(self.RxFreqSpinBox.value()))
+        self.lookupButton.clicked.connect(self.nachschlagen)
+        self.ignoreButton.clicked.connect(self.ignorieren)
+        self.cbCQonly.toggled.connect(lambda b: setattr(self, "cq_only", b))
+        self.cbMenus.toggled.connect(lambda b: QMainWindow.menuBar(self).setVisible(b))
+        self.cbMenus.setChecked(True)
+        for n, band in BAND_BTN.items():
+            getattr(self, n).clicked.connect(lambda _=False, b=band: self.setze_dial(FT8_FREQ[b]))
+        self.bandComboBox.clear()
+        for b in FT8_FREQ:
+            self.bandComboBox.addItem(b)
+        self.bandComboBox.activated.connect(lambda i: self.setze_dial(FT8_FREQ[self.bandComboBox.itemText(i)]))
+
+    # ---------- Log ----------
+    def _log_laden(self):
+        imp = self.E.m.get("Importiert") or fremde_ini() or ""
+        kandidaten = [self.cfg("MyLog")] if self.cfg("MyLog") else []
+        if imp:
+            kandidaten.append(os.path.join(os.path.dirname(imp), "wsjtx_log.adi"))
+        self.log_pfad = next((p for p in kandidaten if p), "")
+        for p in kandidaten:
+            if p and os.path.isfile(p):
+                self.log_pfad = p
+                n = self.logbook.laden(p)
+                log("Log gelesen: %s (%d QSOs)" % (p, n))
+                return
+
+    def _qrz_starten(self):
+        import dxm_qrz
+        self.qrz = dxm_qrz.QrzLogbuch(self.E, self.my_call, log)
+        self.qrz.beobachten(self.log_pfad)
+        self.qrz.meldung.connect(lambda t: self.status(t, 10000))
+        # neue QSOs sofort für "schon gearbeitet" berücksichtigen
+        self.qrz.neues_qso.connect(lambda r: self.logbook.add(r.get("CALL", ""), r.get("GRIDSQUARE", ""),
+                                                              r.get("BAND", ""), r.get("MODE", "")))
+        # Knopf "QRZ-Upload" in der Statuszeile mit Zahl der offenen QSOs
+        # Log-Upload zu LoTW, DCL, eQSL, Club Log, QRZ.com und Log-Export in mehreren Formaten
+        import dxm_upload
+        self.upload = dxm_upload.Upload(self)
+        self.qrzKnopf.clicked.connect(self.log_upload)
+        self.qrz.neues_qso.connect(lambda r: self._qrz_zaehler())
+        self.qrz.neues_qso.connect(lambda r: self.logbuch.neues_qso(r) if hasattr(self, "logbuch") else None)
+        self.upload.geaendert.connect(self._qrz_zaehler)
+        self._qrz_zaehler()
+        self.actionUpload = QAction("Log-Upload (LoTW, DCL, eQSL, Club Log, QRZ) …", self)
+        self.actionUpload.triggered.connect(self.log_upload)
+        self.actionExport = QAction("Log exportieren (ADIF, ADX, Cabrillo, CSV) …", self)
+        self.actionExport.triggered.connect(self.log_export)
+        self.menuFile.insertAction(self.actionQrz, self.actionUpload)
+        self.menuFile.insertAction(self.actionQrz, self.actionExport)
+
+    def _qrz_zaehler(self):
+        import dxm_upload
+        teile = ["%s: %d neu" % (dxm_upload.NAME[k], self.upload.offen(k)) for k in self.upload.aktiv()]
+        n = max([self.upload.offen(k) for k in self.upload.aktiv()] or [0])
+        self.qrzKnopf.setText(" Log-Upload (%d) " % n)
+        self.qrzKnopf.setToolTip("QSOs zu LoTW, DCL, eQSL, Club Log und QRZ.com hochladen\n" + "\n".join(teile))
+
+    def log_upload(self):
+        import dxm_upload
+        dxm_upload.UploadDialog(self, self.upload).exec_()
+        self._qrz_zaehler()
+
+    def log_export(self):
+        import dxm_export
+        dxm_export.ExportDialog(self, self.log_pfad).exec_()
+
+    def qrz_upload(self):
+        n = self.qrz.offen()
+        if not n:
+            self.status("Keine neuen QSOs für QRZ.com.")
+            return
+        ziel, n = self.qrz.upload_vorbereiten()
+        QApplication.clipboard().setText(ziel)
+        QDesktopServices.openUrl(QUrl("https://logbook.qrz.com/"))
+        if os.name == "nt":
+            import subprocess
+            subprocess.Popen(["explorer", "/select,", ziel])
+        box = QMessageBox(self)
+        box.setWindowTitle("QRZ.com-Upload")
+        box.setIcon(QMessageBox.Information)
+        box.setText("%d %s in der Datei:\n%s\n\n"
+                    "QRZ.com ist im Browser geöffnet. Dort unter Settings → ADIF Import diese Datei auswählen "
+                    "und hochladen. Der Dateipfad liegt schon in der Zwischenablage (Strg+V im Dateifenster).\n\n"
+                    "Wenn das Hochladen geklappt hat, auf „Erledigt“ klicken."
+                    % (n, "QSO" if n == 1 else "QSOs", ziel))
+        erledigt = box.addButton("Erledigt", QMessageBox.AcceptRole)
+        box.addButton("Später", QMessageBox.RejectRole)
+        box.exec_()
+        if box.clickedButton() is erledigt:
+            self.qrz.upload_erledigt()
+            self.status("QRZ.com-Upload erledigt.")
+        self._qrz_zaehler()
+
+    def qrz_dialog(self):
+        import dxm_qrz
+        dxm_qrz.QrzDialog(self.qrz, self).exec_()
+        self._qrz_zaehler()
+
+    # ---------- Frequenzen ----------
+    def setze_dial(self, hz, still=False):
+        self.dial = int(hz)
+        b = band_of(self.dial)
+        mhz = self.dial / 1e6
+        a, c = ("%.6f" % mhz).split(".")
+        t = "%s.%s %s" % (a, c[:3], c[3:])
+        if QLocale().decimalPoint() == ",":
+            t = t.replace(".", ",")
+        self.labDialFreq.setText(t)
+        self.labDialFreq.setProperty("oob", b == "OOB")
+        self.labDialFreq.style().unpolish(self.labDialFreq)
+        self.labDialFreq.style().polish(self.labDialFreq)
+        i = self.bandComboBox.findText(b)
+        if i >= 0:
+            self.bandComboBox.setCurrentIndex(i)
+        an = "QPushButton {background-color: #00ff00; color: #000000; border: 1px solid #32414B; border-radius: 5px; padding: 3px; outline: none;}"
+        aus = "" if not self.E.m.get("Dunkel") else ""
+        for n, band in BAND_BTN.items():
+            getattr(self, n).setStyleSheet(an if band == b else aus)
+        self.E.m["DialFreq"] = str(self.dial)
+        if not still:
+            self.cat_dial(self.dial)
+            self.E.speichern()
+            self.empfang_einstellen()
+
+        # auch wenn das Band am Funkgerät gewechselt wurde (CAT)
+        if b != getattr(self, "_band_vorher", b) and (self.E.m.get("BandWechselLoeschen", True) or self.cfg_bool("erase_BandActivity")):
+            self._band_gewechselt(b)
+        self._band_vorher = b
+        if self.wide:
+            self.wide.info(self.dial)
+
+    def _band_gewechselt(self, b):
+        """Neues Band: alles Gehörte aus der Anzeige nehmen (Karte/Stationen zeigen nur noch das neue Band)."""
+        self.decodedTextBrowser.erase()
+        self.decodedTextBrowser2.erase()
+        self.last_period = None
+        try:
+            self.wide.widePlot.leeren()              # Wasserfall mit den Rufzeichen des alten Bandes auch leeren
+        except Exception:
+            pass
+        for cb in (getattr(self.karte, "cbNurBand", None) if self.karte else None, getattr(self.stationen, "cbBand", None)):
+            if cb is not None and not cb.isChecked():
+                cb.setChecked(True)
+        try:
+            if self.karte:
+                self.karte.aktualisieren()
+            self.stationen.neu_zeigen()
+        except Exception as e:
+            log("Bandwechsel: %s" % e)
+        self.status("Band %s – Anzeige geleert" % b, 5000)
+
+    def _tx_changed(self, v):
+        self.tx_freq = v
+        self.E.m["TxFreq"] = str(v)
+        if self.wide:
+            self.wide.marker(self.rx_freq, self.tx_freq)
+
+    def _rx_changed(self, v):
+        self.rx_freq = v
+        self.E.m["RxFreq"] = str(v)
+        self.empfang_einstellen()
+        if self.wide:
+            self.wide.marker(self.rx_freq, self.tx_freq)
+
+    def decodiertiefe(self, v):
+        self.E.m["NDepth"] = str(v)
+        self.E.speichern()
+        self.empfang_einstellen()
+
+    # ---------- Knöpfe ----------
+    def on_monitor(self):
+        self.monitoring = True
+        self.monitorButton.setChecked(True)
+        self.empfang_einstellen()
+
+    def on_stop(self):
+        self.monitoring = False
+        self.monitorButton.setChecked(False)
+        self.empfang_einstellen()
+        self.signal_meter_widget.setValue(0, 0)
+
+    def on_erase(self):
+        ms = time.time() * 1000
+        if self.cfg_bool("AlternateEraseButtonBehavior"):
+            self.decodedTextBrowser.erase()
+            if ms - self.erase_ms < 500:
+                self.decodedTextBrowser2.erase()
+        else:
+            self.decodedTextBrowser2.erase()
+            if ms - self.erase_ms < 500:
+                self.decodedTextBrowser.erase()
+        self.erase_ms = ms
+
+    def nachschlagen(self):
+        from PyQt5.QtGui import QDesktopServices
+        c = self.dxCallEntry.text().strip().upper()
+        if c:
+            QDesktopServices.openUrl(QUrl("https://www.qrz.com/db/" + c))
+
+    def status(self, text, ms=5000):
+        QMainWindow.statusBar(self).showMessage(text, ms)
+
+    # ---------- DX-Rufzeichen, Standardnachrichten ----------
+    def _dx_changed(self, *_):
+        call = self.dxCallEntry.text().strip().upper()
+        grid = self.dxGridEntry.text().strip().upper()
+        self.E.m["DXcall"], self.E.m["DXgrid"] = call, grid
+        t = ""
+        a, b = dxm_cty.grid_to_ll(self.my_grid), dxm_cty.grid_to_ll(grid)
+        if a and b:
+            km, az = dxm_cty.dist_az(a, b)
+            t = "Az: %d    %d km" % (round(az), round(km))
+        elif call:
+            lk = self.cty.lookup(call)
+            if lk and a:
+                km, az = dxm_cty.dist_az(a, (lk["e"]["lat"], lk["e"]["lon"]))
+                t = "Az: %d    %d km" % (round(az), round(km))
+        self.labAz.setText(t)
+
+    def report(self):
+        n = max(-50, min(49, self.rptSpinBox.value()))
+        return ("+%02d" % n) if n >= 0 else ("-%02d" % -n)
+
+    def genStdMsgs(self):
+        my = self.my_call
+        g4 = self.my_grid[:4]
+        dx = self.dxCallEntry.text().strip().upper()
+        rpt = self.report()
+        if not dx:
+            for i in range(1, 6):
+                w = getattr(self, "tx%d" % i)
+                w.setCurrentText("") if hasattr(w, "setCurrentText") else w.setText("")
+        else:
+            msgs = ["%s %s %s" % (dx, my, g4), "%s %s %s" % (dx, my, rpt), "%s %s R%s" % (dx, my, rpt), "%s %s RRR" % (dx, my), "%s %s 73" % (dx, my)]
+            for i, m in enumerate(msgs, 1):
+                w = getattr(self, "tx%d" % i)
+                if hasattr(w, "setCurrentText"):
+                    w.setCurrentText(m)
+                else:
+                    w.setText(m)
+        self.tx6.setText("CQ %s %s" % (my, g4))
+        self.txrb6.setChecked(not dx)
+        if dx:
+            self.txrb1.setChecked(True)
+
+    def doubleClickOnCall(self, browser, mods):
+        """Wie MainWindow::doubleClickOnCall / processMessage: Rufzeichen, Locator, Frequenz, Rapport übernehmen."""
+        pos = getattr(browser, "_klick_pos", None)
+        if pos is None:
+            pos = browser.viewport().mapFromGlobal(browser.cursor().pos())
+        cur = browser.cursorForPosition(pos)
+        cur.select(cur.LineUnderCursor)
+        self.zeile_uebernehmen(cur.selectedText(), mods)
+
+    def zeile_uebernehmen(self, line, mods=Qt.NoModifier):
+        """Eine Zeile aus Bandaktivität / Rx-Frequenz übernehmen (Knopf „Übernehmen“ im Info-Fenster):
+        Rufzeichen, Locator, Rapport, Frequenz, Periode und Tx-Schritt wie beim Doppelklick in WSJT-X."""
+        line = line.replace("\u2029", " ")
+        # Fahne (Bild-Platzhalter), schmale Leerzeichen und [Land] entfernen – dann wie WSJT-X auswerten
+        line = line.replace("\ufffc\u2009", "").replace("\ufffc", "").replace("\u2009", "").replace("\xa0", " ")
+        line = re.sub(r"\s*\[[^\]]*\]", "", line)
+        m = re.match(r"^(\d{6})\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+~\s+(.*)$", line.strip())
+        if not m:
+            return
+        snr, df = int(m.group(2)), int(m.group(4))
+        msg = " ".join(re.split(r"\s{2,}", m.group(5).strip())[0].split())
+        from widgets.displaytext import de_call_and_grid, GRID_RE
+        call, grid = de_call_and_grid(msg)
+        words = msg.replace("<", "").replace(">", "").split()
+        if words and words[0] not in ("CQ", "DE", "QRZ") and self.my_call and words[0] != self.my_call:
+            # Nachricht an jemand anderen: wie WSJT-X den Absender nehmen
+            pass
+        if not call or call == self.my_call:
+            return
+        self.dxCallEntry.setText(call)
+        self.dxGridEntry.setText(grid if GRID_RE.match(grid or "") else "")
+        self.rptSpinBox.setValue(snr)
+        self.RxFreqSpinBox.setValue(df)
+        if not self.cbHoldTxFreq.isChecked() or (mods & Qt.ShiftModifier):
+            self.TxFreqSpinBox.setValue(df)
+        self.genStdMsgs()
+        self.karte and self.karte.markiere(call)
+        self.nach_doppelklick(line, msg)
+
+    # ---------- Empfang ----------
+    def _empfang_starten(self):
+        try:
+            import dxm_empfang
+        except Exception as e:
+            log("Empfang nicht verfügbar: %s" % e)
+            self.status("Empfang nicht verfügbar: %s" % e, 0)
+            return
+        self.melder = Melder()
+        self.melder.ereignis.connect(self._ereignis)
+        exe = lambda: os.environ.get("DXM_DECODER") or os.path.join(HIER, "decoder", "dxm_ft8.exe" if os.name == "nt" else "dxm_ft8")
+        self.empfang = dxm_empfang.Empfaenger(exe, self.melder, log)
+        self.empfang.nf_setzen(self.nfRegler.value() / 10.0)
+        try:
+            import dxm_psk
+            self.psk = dxm_psk.PskReporter(log)
+        except Exception as e:
+            log("PSK Reporter nicht verfügbar: %s" % e)
+        self.monitorButton.setChecked(not self.cfg_bool("MonitorOFF"))
+        self.monitoring = self.monitorButton.isChecked()
+        self.empfang_einstellen()
+
+    def empfang_einstellen(self):
+        if not self.empfang:
+            return
+        self.empfang.setzen({"aktiv": self.monitoring, "geraet": self.cfg("SoundInName"), "dial": self.dial, "call": self.my_call,
+                             "grid": self.my_grid, "tiefe": int(self.E.m.get("NDepth") or 3) & 3 or 3, "rx_df": self.rx_freq,
+                             "tx_df": self.tx_freq, "fmin": 200, "fmax": 4000})
+        if self.psk:
+            self.psk.setzen(self.cfg_bool("PSKReporter"), self.cfg_bool("PSKReporterTCPIP"), self.my_call, self.my_grid,
+                            self.E.m.get("Antenne", ""), "WSJT-X DX Expedition v" + VERSION)
+
+    def _ereignis(self, art, d):
+        try:
+            if art == "eigen_decode":
+                self.decode(d)
+            elif art == "eigen_falsch":
+                self.stationen.neu(d, band_of(int(d.get("dial") or self.dial)), falsch=True)
+            elif art == "audio":
+                self.pegel = d.get("pegel", -99)
+                if self.monitoring:
+                    v = max(0.0, self.pegel + 90.3) if self.pegel > -99 else 0
+                    self.signal_meter_widget.setValue(v, v)
+                if self.wide:
+                    self.wide.audio(d)
+                self._nf_anzeige(d.get("clip", 0))
+            elif art == "empfang":
+                self._empfang_status(d)
+        except Exception:
+            log("Fehler: " + traceback.format_exc())
+
+    def _empfang_status(self, d):
+        ok = d.get("laeuft") and self.monitoring
+        if d.get("fehler"):
+            self.tx_status_label.setText(" Kein Ton ")
+            self.tx_status_label.setStyleSheet("QLabel{color: #ffffff; background-color: #ff0000}")
+            self.tx_status_label.setToolTip(d["fehler"])
+        elif ok:
+            self.tx_status_label.setText(self.tr("Receiving"))
+            self.tx_status_label.setStyleSheet("QLabel{color: #000000; background-color: #00ff00}")
+        else:
+            self.tx_status_label.setText("")
+            self.tx_status_label.setStyleSheet("QLabel{color: #000000; background-color: #00ff00}")
+        self.readFreq.setStyleSheet(self.readFreq.styleSheet().replace("background-color: white", "background-color: #00ff00") if ok else
+                                    self.readFreq.styleSheet().replace("background-color: #00ff00", "background-color: white"))
+        self.ndecodes_label.setText(str(d.get("decodes", 0)))
+
+    def decode(self, d):
+        ts = d["ts"] / 1000.0
+        per = int(ts // self.TRperiod)
+        band = band_of(int(d.get("dial") or self.dial))
+        self._archiv_merken(d, band)
+        self._zeile_zeigen(d, band)
+        try:
+            self.auto_seq(d)
+        except Exception as e:
+            log("Auto-Seq: %s" % e)
+        self._decode_rest(d, band, ts, per)
+
+    def _zeile_zeigen(self, d, band):
+        """Eine Dekodierung in Bandaktivität / Rx-Frequenz schreiben (auch beim Wiederherstellen)."""
+        ts = d["ts"] / 1000.0
+        per = int(ts // self.TRperiod)
+        if per != self.last_period:
+            self.last_period = per
+            self.alert_types = set()
+            if self.cfg_bool("InsertBlank", True):
+                t = datetime.fromtimestamp(per * self.TRperiod, timezone.utc)
+                if self.cfg_bool("DetailedBlank", True):
+                    sp = "------ %s - %s UTC - %s - %s ------" % (t.strftime("%Y-%m-%d"), t.strftime("%H:%M:%S"), band, self.mode)
+                else:
+                    sp = "----------"
+                self.decodedTextBrowser.insertLineSpacer(sp)
+            self.decodedTextBrowser.new_period()
+        hhmmss = time.strftime("%H%M%S", time.gmtime(ts))
+        line = "%s%4d%5.1f%5d ~  %s" % (hhmmss, d["snr"], d["dt"], d["df"], d["msg"])
+        self.decodedTextBrowser.displayDecodedText(line, d, band, self.mode)
+        my = self.my_call
+        to_me = my and my in d["msg"].replace("<", " ").replace(">", " ").split()
+        if abs(d["df"] - self.rx_freq) <= 10 or to_me or (self.dxCallEntry.text().strip() and self.dxCallEntry.text().strip().upper() in d["msg"].split()):
+            self.decodedTextBrowser2.displayDecodedText(line, d, band, self.mode)
+
+    def _decode_rest(self, d, band, ts, per):
+        if self.psk:
+            try:
+                self.psk.decode(d["msg"], d["snr"], d.get("dial") or self.dial, d["df"], int(ts), "FT8", d.get("low_confidence", False))
+            except Exception as e:
+                log("PSK Reporter: %s" % e)
+        if self.karte:
+            self.karte.station(d, band)
+        self.stationen.neu(d, band)
+        self._ansage(d)
+        self._dt_pruefen(ts, d)
+        if self.wide and self._wasserfall_sichtbar():
+            from widgets.displaytext import de_call_and_grid
+            call, _g = de_call_and_grid(d["msg"])
+            if call and "." not in call:
+                st = {"call": call, "msg": d["msg"], "lk": self.cty.lookup(call), "cq": d["msg"].startswith(("CQ ", "QRZ "))}
+                kat = self.karte.kategorie(st) if self.karte else ("cq" if st["cq"] else "other")
+                kat = "me" if kat == "call" else kat
+                self.wide.rufzeichen(call, d["df"], int((per + 1) * self.TRperiod * 1000) - 1, kat)
+
+    # ---------- Empfangenes über einen Neustart behalten (bis 24 Stunden) ----------
+    ARCHIV = os.path.join(APPDATA, "Empfangen.json")
+    ARCHIV_STUNDEN = 24
+
+    def _archiv_merken(self, d, band):
+        a = self.__dict__.setdefault("_archiv", [])
+        a.append({k: d[k] for k in ("ts", "snr", "dt", "df", "msg", "mode", "dial", "low_confidence", "ap") if k in d}
+                 | {"band": band, "dial": d.get("dial") or self.dial})
+
+    def archiv_speichern(self):
+        if not self.E.m.get("ArchivAn", True):
+            return
+        grenze = (time.time() - self.ARCHIV_STUNDEN * 3600) * 1000
+        a = [x for x in getattr(self, "_archiv", []) if x["ts"] >= grenze][-40000:]
+        self._archiv = a
+        try:
+            tmp = self.ARCHIV + ".neu"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"version": 1, "decodes": a}, f, ensure_ascii=False, separators=(",", ":"))
+            os.replace(tmp, self.ARCHIV)
+        except OSError as e:
+            log("Empfangen.json: %s" % e)
+
+    def archiv_laden(self):
+        """Nach dem Start: Karte, Stationen und Bandaktivität mit dem füllen, was vor dem Neustart empfangen wurde."""
+        self._archiv = []
+        if not self.E.m.get("ArchivAn", True) or not os.path.isfile(self.ARCHIV):
+            return
+        try:
+            a = json.load(open(self.ARCHIV, encoding="utf-8")).get("decodes", [])
+        except (OSError, ValueError) as e:
+            log("Empfangen.json nicht lesbar: %s" % e)
+            return
+        grenze = (time.time() - self.ARCHIV_STUNDEN * 3600) * 1000
+        a = [x for x in a if x.get("ts", 0) >= grenze and x.get("msg")]
+        a.sort(key=lambda x: x["ts"])
+        self._archiv = a
+        if not a:
+            return
+        for d in a:
+            band = d.get("band") or band_of(int(d.get("dial") or self.dial))
+            try:
+                if self.karte and d["ts"] / 1000.0 > self.E.m.get("KarteReset", 0):
+                    self.karte.station(d, band)
+                self.stationen.neu(d, band)
+            except Exception as e:
+                log("Wiederherstellen: %s" % e)
+        jetzt_band = band_of(int(self.dial))
+        for d in [x for x in a if (x.get("band") or band_of(int(x.get("dial") or self.dial))) == jetzt_band][-500:]:   # nur das aktuelle Band
+            try:
+                self._zeile_zeigen(d, d.get("band") or band_of(int(d.get("dial") or self.dial)))
+            except Exception as e:
+                log("Wiederherstellen: %s" % e)
+                break
+        self.decodedTextBrowser.insertLineSpacer("------ Neustart %s UTC – oben: vor dem Neustart empfangen ------"
+                                                 % time.strftime("%H:%M", time.gmtime()))
+        self.last_period = None
+        if self.karte:
+            self.karte.aktualisieren()
+        log("Wiederhergestellt: %d Dekodierungen (%d Stationen)" % (len(a), len(self.karte.stationen) if self.karte else 0))
+        self.status("Wiederhergestellt: %d Stationen von vor dem Neustart" % (len(self.karte.stationen) if self.karte else 0), 8000)
+
+    def zeit_anzeigen(self):
+        k = dxm_zeit.korrektur
+        tip = "Deutsche Zeit (MEZ/MESZ) und UTC"
+        if abs(k) >= 0.005:
+            tip += "\nUhrzeit-Korrektur im Programm: %s s" % dxm_zeit.zahl(k)
+        tip += "\n" + self.zeit.text
+        self.eckUhr.setToolTip(tip)
+        self._eck_uhr()
+        dlg = getattr(self, "_einst_dlg", None)
+        if dlg is not None:
+            try:
+                dlg.extra.zeit_neu()
+            except Exception:
+                pass
+
+    def _eck_uhr(self):
+        jetzt = dxm_zeit.jetzt()
+        lo, ut = time.localtime(jetzt), time.gmtime(jetzt)
+        tag = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][lo.tm_wday]
+        zone = "MESZ" if lo.tm_isdst > 0 else "MEZ"
+        self.eckUhr.setText("%s %s &nbsp;<span style='color:#facc15'>%s %s</span> &nbsp;<span style='color:#39ff14'>UTC %s</span>"
+                            % (tag, time.strftime("%d.%m.%Y", lo), zone, time.strftime("%H:%M:%S", lo),
+                               time.strftime("%H:%M:%S", ut)))
+
+    def _dt_pruefen(self, ts, d):
+        if d.get("low_confidence") or d["snr"] < -18:
+            return
+        self.dt_werte = [(t, v) for t, v in self.dt_werte if ts - t <= 120] + [(ts, float(d["dt"]))]
+        if len(self.dt_werte) < 6:
+            return
+        if self.zeit.dt_auswerten([v for _, v in self.dt_werte]):
+            self.dt_werte = []                              # Uhr nachgestellt: neu sammeln
+            return
+        w = sorted(v for _, v in self.dt_werte)
+        m = w[len(w) // 2]
+        if abs(m) >= 1.0:
+            farbe = "QLabel{color:#ffffff; background-color:#d00000}"
+        elif abs(m) >= 0.5:
+            farbe = "QLabel{color:#000000; background-color:#ff9900}"
+        else:
+            farbe = ""
+        self.dt_label.setStyleSheet(farbe)
+        txt = (" Uhr prüfen: DT %+.1f s " if farbe else " DT Ø %+.1f s ") % m
+        self.dt_label.setText(txt if self.lang == "en" else txt.replace(".", ","))
+        self.dt_label.show()
+
+    # ---------- Uhr, Fortschritt ----------
+    def _takt(self):
+        now = datetime.fromtimestamp(dxm_zeit.jetzt(), timezone.utc)
+        self.labUTC.setText(now.strftime("%Y %b %d") + "\n" + now.strftime("%H:%M:%S"))
+        sec = int(dxm_zeit.jetzt() % self.TRperiod)
+        self.progressBar.setValue(sec)
+        if self.psk and self.psk.fehler:
+            self.status("PSK Reporter: " + self.psk.fehler, 1000)
+
+    # ---------- Menüs ----------
+    def einstellungen(self):
+        from dxm_settings import EinstellungenDialog
+        dlg = EinstellungenDialog(self)
+        self._einst_dlg = dlg
+        ok = dlg.exec_()
+        self._einst_dlg = None
+        if ok:
+            self.cat.c = self.sender.c = self.E.c        # neue Funkgerät-Einstellungen übernehmen
+            try:
+                self.alarm.neu_laden()
+            except Exception:
+                pass
+            if self.cat.aktiv():
+                self.cat.neu_verbinden()
+            self.hl = self._highlight_laden()
+            self.empfang_einstellen()
+            self.genStdMsgs()
+            self._dx_changed()
+            wd = self.cfg_int("TxWatchdog", 6)
+            self.watchdog_label.setText(" WD:%dm " % wd if wd else "")
+
+    # ---------- Einstellungen der ersten Version (Reiter „DX Expedition“) ----------
+    def extras_anwenden(self, dunkel):
+        m = self.E.m
+        st = self.stationen
+        for b in st.snr_gruppe.buttons():
+            b.setChecked(b.property("stufe") == m.get("StationenSNR", "all"))
+        for cb, k in ((st.cbBand, "StationenBand"), (st.cbCQ, "StationenCQ"), (st.cbFalsch, "FalseDecodes")):
+            cb.blockSignals(True)
+            cb.setChecked(bool(m.get(k)))
+            cb.blockSignals(False)
+        st.neu_zeigen()
+        k = self.karte
+        k.auswahl.setCurrentIndex(max(0, k.auswahl.findData(m.get("KarteStil", "night"))))
+        for cb, key in ((k.cbGray, "KarteGrau"), (k.cbZeiten, "KarteZeiten"), (k.cbNamen, "KarteNamen")):
+            cb.setChecked(bool(m.get(key, True)))
+        k.alter.setCurrentIndex(max(0, k.alter.findData(int(m.get("KarteAlter", 15)))))
+        self.actionLandNeben.setChecked(bool(m.get("LandNebenCall", True)))
+        if dunkel != bool(m.get("Dunkel")):
+            self.actionUse_Dark_Style.setChecked(dunkel)
+        k.aktualisieren()
+
+    def _ansage(self, d):
+        """Ansagen: Ton (MP3 wie in der ersten Version) und/oder Sprachausgabe von Rufzeichen und Land."""
+        import dxm_extra_einst as X
+        from widgets.displaytext import de_call_and_grid
+        m = self.E.m
+        call, grid = de_call_and_grid(d["msg"])
+        if not call or "." in call or call == self.my_call or call in m.get("Ignorieren", []):
+            if not self.dxe_sender(d["msg"]):
+                return
+        worte = d["msg"].replace("<", " ").replace(">", " ").split()
+        cq = d["msg"].startswith(("CQ ", "QRZ "))
+        lk = self.cty.lookup(call)
+        schluessel = self.cty.dxcc_key(lk["e"]) if lk else ""
+        gehoert = self.__dict__.setdefault("_laender_gehoert", set())
+        neues_land = bool(schluessel) and schluessel not in gehoert
+        if schluessel:
+            gehoert.add(schluessel)
+        spr = m.get("SprAn", False)
+        arten = []
+        if self.my_call and worte and worte[0] == self.my_call:
+            arten.append("TonMich")
+        dxe = self.dxe_sender(d["msg"])
+        if dxe:
+            call = dxe
+            lk = self.cty.lookup(call)
+            arten.append("TonDXE")
+        if not m.get("TonNurCQ") or cq:
+            if self.call_gesucht(call):
+                arten.append("TonCall")
+            elif self.land_gesucht(call):
+                arten.append("TonLand")
+        if spr and neues_land and m.get("Spr_NeuLand", False):
+            arten.append("NeuLand")
+        if spr and cq and m.get("Spr_AlleCQ", False):
+            arten.append("AlleCQ")
+        for art in arten:
+            ton = art in X.TOENE_ALLE and m.get(art, True) and bool(X.ton_datei(art, m))
+            sprechen = (spr or art == "TonDXE") and m.get("Spr_" + art, art in X.TOENE_ALLE)
+            if not ton and not sprechen:
+                continue
+            jetzt = time.time()
+            merk = self.__dict__.setdefault("_ansage_zuletzt", {})
+            if art in ("NeuLand", "AlleCQ"):                # dieselbe Station höchstens alle 10 Minuten
+                if jetzt - merk.get(("*", call), 0) < 600:
+                    continue
+            elif jetzt - merk.get((art, call), 0) < 60 * int(m.get("AlarmMin", 2)):   # Gesuchtes/Ich
+                continue
+            merk[(art, call)] = merk[("*", call)] = jetzt
+            text = self._ansage_text(art, call, grid, lk, d) if sprechen else ""
+            if ton:
+                X.ton_abspielen(X.ton_datei(art, m), danach=(lambda t=text: self.sprecher.sagen(t)) if text else None)
+            elif text:
+                self.sprecher.sagen(text)
+            return                                         # pro Dekodierung nur eine Ansage
+
+    def sprache_einstellen(self):
+        m = self.E.m
+        self.sprecher.einstellen(m.get("SprStimme") or None, m.get("SprTempo", 0), m.get("SprLaut", 100))
+
+    def _ansage_text(self, art, call, grid, lk, d):
+        import dxm_sprache
+        m = self.E.m
+        rz = dxm_sprache.rufzeichen_sprechen(call, m.get("SprBuchstabieren", "buchstaben"))
+        land = self.cty.name(lk["e"], "de") if lk and m.get("SprLand", True) else ""
+        vorlage = {"TonDXE": "DX-Expedition. {rz}. {land}", "TonMich": "{rz} ruft dich", "TonCall": "Gesuchtes Rufzeichen. {rz}. {land}",
+                   "TonLand": "Gesuchtes Land. {land}. {rz}", "NeuLand": "Neues Land. {land}. {rz}",
+                   "AlleCQ": "{rz}. {land}"}[art]
+        if art == "TonMich" and self.dx_expedition(call):
+            vorlage = "DX-Expedition {rz} ruft dich"
+        text = vorlage.format(rz=rz, land=land).replace(". .", ".").strip(". ")
+        if m.get("SprSNR", False):
+            text += ". Signal %s %d" % ("minus" if d["snr"] < 0 else "plus", abs(int(d["snr"])))
+        if m.get("SprKm", False):
+            a = dxm_cty.grid_to_ll(self.my_grid)
+            p = dxm_cty.grid_to_ll(grid or "") or ((lk["e"]["lat"], lk["e"]["lon"]) if lk else None)
+            if a and p:
+                text += ". %d Kilometer" % int(round(dxm_cty.dist_az(a, p)[0], -1))
+        return text
+
+    # ---------- DX-Expeditionen ----------
+    def dx_expedition(self, call):
+        """Eintrag der DX-Expedition zu diesem Rufzeichen (auch /P, EA8/…, Platzhalter 3Y0* oder VK9?Y) oder None."""
+        from dxm_alarm import muster_passt
+        for e in self.E.m.get("DXExpeditionen", []):
+            if e.get("on", True) and muster_passt(call, e.get("p") or e.get("call", "")):
+                return e
+        return None
+
+    def call_gesucht(self, call):
+        from dxm_alarm import muster_passt, gesucht_liste
+        for e in gesucht_liste(self.E.m):
+            if e.get("on", True) and muster_passt(call, e["p"]):
+                return e
+        return None
+
+    def dxe_sender(self, msg):
+        """Rufzeichen der DX-Expedition, wenn sie selbst sendet (normal oder als Fox mit <...>), sonst ''."""
+        from widgets.displaytext import de_call_and_grid
+        if not self.E.m.get("DXExpeditionen"):
+            return ""
+        call, _ = de_call_and_grid(msg)
+        if call and self.dx_expedition(call):
+            return call.strip("<>")
+        for w in re.findall(r"<([A-Z0-9/]+)>", msg.upper()):
+            if self.dx_expedition(w):
+                return w
+        return ""
+
+    def dxe_hinzufuegen(self, call, notiz=""):
+        liste = self.E.m.setdefault("DXExpeditionen", [])
+        if not self.dx_expedition(call):
+            lk = self.cty.lookup(call)
+            liste.append({"p": call.upper(), "note": notiz or (self.cty.name(lk["e"], "de") if lk else ""), "on": True})
+            self.E.speichern()
+        self.status("%s als DX-Expedition eingetragen." % call)
+        self._dxe_neu_zeichnen()
+
+    def dxe_entfernen(self, call):
+        liste = self.E.m.get("DXExpeditionen", [])
+        self.E.m["DXExpeditionen"] = [e for e in liste if e is not self.dx_expedition(call)]
+        self.E.speichern()
+        self.status("%s aus den DX-Expeditionen entfernt." % call)
+        self._dxe_neu_zeichnen()
+
+    def _dxe_neu_zeichnen(self, listen=True):
+        try:
+            if listen:
+                self.alarm.dxe.zeigen()
+        except Exception:
+            pass
+        for f in (lambda: self.stationen.neu_zeigen(), lambda: self.karte.aktualisieren()):
+            try:
+                f()
+            except Exception:
+                pass
+
+    def log_loeschen(self, keys):
+        """Markierte QSOs aus der Log-Datei löschen (Sicherung vorher, Upload-Zähler werden angepasst)."""
+        import dxm_logdatei
+        pfad = getattr(self, "log_pfad", "")
+        if not pfad or not os.path.isfile(pfad):
+            return 0, ""
+        m = self.E.m
+        offs = {}
+        q = m.get("QRZ", {})
+        for k in ("Offset", "ExportOffset"):
+            if k in q:
+                offs["QRZ." + k] = q[k]
+        for dienst, c in m.get("Upload", {}).items():
+            if "ExportOffset" in c:
+                offs["Upload.%s" % dienst] = c["ExportOffset"]
+        vm = getattr(getattr(self, "upload", None), "vorgemerkt", {}) or {}
+        for dienst, o in vm.items():
+            offs["Vorgemerkt.%s" % dienst] = o
+        n, gesichert, neu = dxm_logdatei.loeschen(pfad, set(keys), os.path.join(APPDATA, "Log-Sicherungen"), offs)
+        if not n:
+            return 0, ""
+        for name, o in neu.items():
+            art, k = name.split(".", 1)
+            if art == "QRZ":
+                m["QRZ"][k] = o
+            elif art == "Upload":
+                m["Upload"][k]["ExportOffset"] = o
+            else:
+                vm[k] = o
+        self.E.speichern()
+        self.logbook = dxm_log.LogBook(self.cty)
+        self.logbook.laden(pfad)
+        log("Logbuch: %d QSOs gelöscht, Sicherung: %s" % (n, gesichert))
+        return n, gesichert
+
+    def land_gesucht(self, call):
+        wunsch = [w.upper() for w in self.E.m.get("GesuchtLaender", [])]
+        if not wunsch:
+            return False
+        lk = self.cty.lookup(call)
+        if not lk:
+            return False
+        e = lk["e"]
+        namen = {self.cty.name(e, "de").upper(), e["name"].upper(), e["p"].replace("*", "").upper()}
+        return any(w in namen for w in wunsch)
+
+    def ignorieren(self):
+        call = self.dxCallEntry.text().strip().upper()
+        if not call:
+            return
+        ign = self.E.m.setdefault("Ignorieren", [])
+        if call not in ign:
+            ign.append(call)
+            self.E.speichern()
+        self.status("%s wird ignoriert (Einstellungen → DX Expedition)." % call)
+        self.stationen.neu_zeigen()
+        self.karte.aktualisieren()
+
+    # ---------- Kleinigkeiten wie in WSJT-X Improved ----------
+    def _extras_improved(self):
+        # Rechtsklick: Rufzeichen nachschlagen (Suchen = qrz.com, Hinzufügen = hamqth.com, Ignorieren = qrzcq.com)
+        seiten = {"lookupButton": ("qrz.com", "https://www.qrz.com/db/%s"),
+                  "addButton": ("hamqth.com", "https://www.hamqth.com/%s"),
+                  "ignoreButton": ("qrzcq.com", "https://www.qrzcq.com/call/%s")}
+        for name, (seite, url) in seiten.items():
+            b = getattr(self, name, None)
+            if b is None:
+                continue
+            b.setContextMenuPolicy(Qt.CustomContextMenu)
+            b.customContextMenuRequested.connect(lambda _p, u=url, s2=seite: self._nachschlagen(u, s2))
+            b.setToolTip(b.toolTip() + "<br>Rechtsklick: Rufzeichen auf %s nachschlagen" % seite)
+        # Knöpfe nie abschneiden (der NF-Regler braucht etwas Breite)
+        for name in ("lookupButton", "addButton", "ignoreButton"):
+            b = getattr(self, name, None)
+            if b is not None:
+                b.setMinimumWidth(b.fontMetrics().horizontalAdvance(b.text().replace("&", "")) + 18)
+        # Bandaktivität und Rx-Frequenz: Überschriften auf gleicher Höhe (links hatte die Vorlage 11 px Rand oben)
+        try:
+            ll = self.lh_decodes_title_label.parentWidget().layout()
+            rl = self.rh_decodes_title_label.parentWidget().layout()
+            m, r = ll.contentsMargins(), rl.contentsMargins()
+            ll.setContentsMargins(m.left(), r.top(), m.right(), r.bottom())
+            ll.setSpacing(rl.spacing())
+        except Exception:
+            pass
+        # Mausrad über der Frequenzanzeige: 1 kHz je Raste
+        self.labDialFreq.installEventFilter(self)
+        self.labDialFreq.setToolTip("Mausrad: Frequenz in 1-kHz-Schritten verstellen")
+
+    def _nachschlagen(self, url, seite):
+        call = self.dxCallEntry.text().strip().upper()
+        if not call:
+            self.status("Erst ein DX-Rufzeichen eintragen.")
+            return
+        from PyQt5.QtCore import QUrl as _U
+        QDesktopServices.openUrl(_U(url % call.split("/")[0] if "/" in call and len(call.split("/")[0]) > 3 else url % call))
+        self.status("%s auf %s nachgeschlagen." % (call, seite))
+
+    def eventFilter(self, obj, e):
+        from PyQt5.QtCore import QEvent as _E
+        if obj is getattr(self, "labDialFreq", None) and e.type() == _E.Wheel:
+            schritte = e.angleDelta().y() // 120 or (1 if e.angleDelta().y() > 0 else -1)
+            self.setze_dial(max(0, self.dial + 1000 * schritte))
+            return True
+        return super().eventFilter(obj, e)
+
+    # ---------- Wasserfall: eigenes Fenster oder oben / Mitte / unten angedockt ----------
+    PLAETZE = [("fenster", "Eigenes Fenster"), ("oben", "Oben andocken"), ("mitte", "In der Mitte (zwischen den Fenstern)"),
+               ("unten", "Unten andocken")]
+
+    def _wasserfall_einrichten(self):
+        from PyQt5.QtWidgets import QDockWidget, QSplitter, QVBoxLayout, QWidget
+        from dxm_widegraph import WideGraph
+        self.wide = WideGraph(self, eingebettet=True)
+        self.wide.setMinimumHeight(170)
+        self._platz_wechsel = False
+        # Dock für eigenes Fenster / oben / unten
+        self.wfDock = QDockWidget("Wasserfall", self)
+        self.wfDock.setObjectName("wasserfallDock")
+        self.wfDock.setAllowedAreas(Qt.TopDockWidgetArea | Qt.BottomDockWidgetArea)
+        self.wfDock.setFeatures(QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable |
+                                QDockWidget.DockWidgetClosable)
+        self.wfDock.setWidget(self.wide)
+        self.wfKopf = WasserfallKopf(self)               # eigene Titelleiste: Knöpfe Fenster / Oben / Mitte / Unten
+        self.wfDock.setTitleBarWidget(self.wfKopf)
+        self.addDockWidget(Qt.BottomDockWidgetArea, self.wfDock)
+        self.wfDock.hide()
+        self.wfDock.topLevelChanged.connect(self._dock_gezogen)
+        self.wfDock.setToolTip("Am Rand ziehen: Wasserfall größer oder kleiner.\nTitelleiste ziehen: oben/unten andocken oder herauslösen.")
+        self.wfDock.dockLocationChanged.connect(self._dock_gezogen)
+        # Mitte: verschiebbare Trennung zwischen den Reitern und dem Bedienteil
+        lay = QMainWindow.centralWidget(self).layout()
+        idx = lay.indexOf(self.mainTabs)
+        stretch = lay.stretch(idx)
+        lay.removeWidget(self.mainTabs)
+        self.mitte = GriffSplitter(Qt.Vertical)
+        self.mitte.setChildrenCollapsible(False)
+        self.mitte.setHandleWidth(9)
+        self.mitte.addWidget(self.mainTabs)
+        self.mitteHalter = QWidget()
+        hl = QVBoxLayout(self.mitteHalter)
+        hl.setContentsMargins(0, 2, 0, 0)
+        hl.setSpacing(0)
+        self.wfKopfMitte = WasserfallKopf(self)          # dieselbe Leiste, wenn er in der Mitte sitzt
+        hl.addWidget(self.wfKopfMitte)
+        self.mitte.addWidget(self.mitteHalter)
+        self.mitteHalter.hide()
+        lay.insertWidget(idx, self.mitte, stretch)
+        # Menü Ansicht → Wasserfall-Platz
+        from PyQt5.QtWidgets import QActionGroup, QMenu
+        menue = QMenu("Wasserfall-Platz", self)
+        g = QActionGroup(self)
+        self.platzAktionen = {}
+        for key, text in self.PLAETZE:
+            a = QAction(text, self, checkable=True)
+            a.triggered.connect(lambda _=False, k=key: self.wasserfall_platz(k, zeigen=True))
+            g.addAction(a)
+            menue.addAction(a)
+            self.platzAktionen[key] = a
+        menue.addSeparator()
+        aus = QAction("Wasserfall ausblenden", self)
+        aus.triggered.connect(self.wasserfall_aus)
+        menue.addAction(aus)
+        self.menuView.insertMenu(self.actionWide_Waterfall, menue)
+        self.wasserfall_platz(self.E.m.get("WfPlatz", "fenster"), zeigen=bool(self.E.m.get("WfOffen", False)))
+
+    def wasserfall_platz(self, platz, zeigen=True):
+        if platz not in dict(self.PLAETZE):
+            platz = "fenster"
+        self._platz_wechsel = True
+        try:
+            self.E.m["WfPlatz"] = platz
+            self.platzAktionen[platz].setChecked(True)
+            for k in (self.wfKopf, self.wfKopfMitte):
+                k.platz(platz)
+            if platz == "mitte":
+                self.wfDock.hide()
+                self.mitteHalter.layout().addWidget(self.wide)
+                self.wide.show()
+                self.mitteHalter.setVisible(zeigen)
+                g = self.E.m.get("WfMitte")
+                if g:
+                    self.mitte.setSizes(g)
+                else:
+                    h = max(400, self.mitte.height())
+                    self.mitte.setSizes([int(h * 0.5), int(h * 0.5)])
+            else:
+                self.mitteHalter.hide()
+                self.mitte.setSizes([100000, 0])            # Mitte frei machen, sonst fehlt unten Platz
+                if self.wfDock.widget() is not self.wide:
+                    self.wfDock.setWidget(self.wide)
+                    self.wide.show()
+                if platz == "fenster":
+                    self.wfDock.setFloating(True)
+                    geo = self.E.m.get("WfDockGeo")
+                    if geo:
+                        from PyQt5.QtCore import QByteArray
+                        self.wfDock.restoreGeometry(QByteArray.fromBase64(geo.encode()))
+                    else:
+                        self.wfDock.resize(int(self.E.m.get("WfPlotWidth", 918)) + 20, 330)
+                        self.wfDock.move(self.geometry().left() + 40, self.geometry().top() + 60)
+                else:
+                    self.wfDock.setFloating(False)
+                    self.addDockWidget(Qt.TopDockWidgetArea if platz == "oben" else Qt.BottomDockWidgetArea, self.wfDock)
+                    # so hoch wie gewünscht, aber nie so hoch, dass unten das Bedienteil abgeschnitten wird
+                    cw = QMainWindow.centralWidget(self)
+                    frei = cw.height() + self.wfDock.height() - cw.minimumSizeHint().height() - 6
+                    hoehe = max(160, min(int(self.E.m.get("WfDockHoehe", 260)), frei))
+                    self.resizeDocks([self.wfDock], [hoehe], Qt.Vertical)
+                    QTimer.singleShot(0, lambda h=hoehe: self.resizeDocks([self.wfDock], [h], Qt.Vertical))
+                self.wfDock.setVisible(zeigen)
+                if zeigen:
+                    self.wfDock.raise_()
+        finally:
+            self._platz_wechsel = False
+        self.wide.info(self.dial)
+        self.wide.marker(self.rx_freq, self.tx_freq)
+
+    def _dock_gezogen(self, *_):
+        """Mit der Maus herausgezogen oder oben/unten angedockt: Platz merken."""
+        if self._platz_wechsel or self.E.m.get("WfPlatz") == "mitte":
+            return
+        if self.wfDock.isFloating():
+            neu = "fenster"
+        else:
+            neu = "oben" if self.dockWidgetArea(self.wfDock) == Qt.TopDockWidgetArea else "unten"
+        self.E.m["WfPlatz"] = neu
+        self.platzAktionen[neu].setChecked(True)
+        for k in (self.wfKopf, self.wfKopfMitte):
+            k.platz(neu)
+
+    def wasserfall(self):
+        self.wasserfall_platz(self.E.m.get("WfPlatz", "fenster"), zeigen=True)
+
+    def wasserfall_aus(self):
+        self.wfDock.hide()
+        self.mitteHalter.hide()
+
+    def _wasserfall_sichtbar(self):
+        return self.wfDock.isVisible() or self.mitteHalter.isVisible()
+
+    def _wasserfall_merken(self):
+        self.E.m["WfOffen"] = self._wasserfall_sichtbar()
+        self.E.m["WfControls"] = self.wide.cbControls.isChecked()
+        if self.wfDock.isFloating():
+            self.E.m["WfDockGeo"] = bytes(self.wfDock.saveGeometry().toBase64()).decode()
+        elif self.wfDock.isVisible():
+            self.E.m["WfDockHoehe"] = self.wfDock.height()
+        if self.mitteHalter.isVisible():
+            self.E.m["WfMitte"] = self.mitte.sizes()
+
+    def dunkel(self, an):
+        self.E.m["Dunkel"] = bool(an)
+        self.E.speichern()
+        stil_setzen(QApplication.instance(), an)
+        self._knoepfe_stil(an)
+        for b in (self.decodedTextBrowser, self.decodedTextBrowser2):
+            b.farben_pruefen()
+        self.setze_dial(self.dial, still=True)
+        if self.karte:
+            self.karte.neu_zeichnen()
+
+    # ---------- Pwr- und NF-Regler ----------
+    # schlanker Regler wie im Original, gefüllter Teil giftgrün
+    REGLER_QSS = """
+        QSlider:vertical {{ min-width: 22px; }}
+        QSlider::groove:vertical {{ width: 6px; border-radius: 3px; margin: 2px 0; background: {leer}; }}
+        QSlider::{voll}:vertical {{ background: #39ff14; border-radius: 3px; }}
+        QSlider::{rest}:vertical {{ background: {leer}; border-radius: 3px; }}
+        QSlider::handle:vertical {{ height: 10px; margin: 0 -5px; border-radius: 4px;
+            background: #9aa3ad; border: 1px solid #5c6672; }}
+        QSlider::handle:vertical:hover {{ background: #c3cad2; }}
+    """
+
+    def _regler(self):
+        from PyQt5.QtWidgets import QGridLayout, QSlider
+
+        class NFRegler(QSlider):
+            def mouseDoubleClickEvent(s2, e):        # Doppelklick = zurück auf 0 dB
+                s2.setValue(0)
+
+        gl = next((l for l in self.findChildren(QGridLayout) if l.indexOf(self.outAttenuation) >= 0), None)
+        self.nfRegler = NFRegler(Qt.Vertical)
+        self.nfRegler.setRange(-300, 300)             # 0,1 dB
+        self.nfRegler.setSingleStep(5)
+        self.nfRegler.setPageStep(30)
+        self.nfRegler.setValue(int(round(float(self.E.m.get("NFdB", 0)) * 10)))
+        self.nfRegler.setToolTip("NF-Eingang (Empfang) lauter oder leiser, ohne Windows-Einstellungen.\n"
+                                 "Ziel: Pegelanzeige links etwa 30–50 dB. Doppelklick = 0 dB.")
+        self.nfLabel = QLabel()
+        self.nfLabel.setAlignment(Qt.AlignCenter)
+        self.nfLabel.setToolTip(self.nfRegler.toolTip())
+        if gl is not None:
+            gl.addWidget(self.nfLabel, 0, 8)
+            gl.addWidget(self.nfRegler, 1, 8, 2, 1, Qt.AlignHCenter)
+        self.outAttenuation.setValue(int(self.E.m.get("Pwr", 0)))
+        self.outAttenuation.setToolTip("Pwr = NF-Pegel (Sound) zum Funkgerät, damit stellst du die ALC ein – nicht die Sendeleistung.\nOben = voller Pegel (0 dB), nach unten leiser. Die Leistung stellst du am Funkgerät ein.")
+        self.outAttenuation.valueChanged.connect(self._pwr_geaendert)
+        self.nfRegler.valueChanged.connect(self._nf_geaendert)
+        self._clip_bis = 0
+        # feste Breite für die dB-Anzeige, damit beim Regeln nichts hin und her springt (Platz für „-45,0 dB“ fett)
+        from PyQt5.QtGui import QFont, QFontMetrics
+        f = QFont(self.label.font())
+        f.setPointSize(8)
+        f.setBold(True)
+        breit = QFontMetrics(f).horizontalAdvance("-45,0 dB") + 12
+        for lab in (self.label, self.nfLabel):
+            lab.setFixedWidth(breit)
+            lab.setAlignment(Qt.AlignCenter)
+        self._pwr_geaendert(self.outAttenuation.value())
+        self._nf_geaendert(self.nfRegler.value())
+
+    def _reiter_stil(self, dunkel):
+        """Reiter als Karteikarten: oben rund, der aktive mit giftgrünem Balken oben (Vorschlag B)."""
+        if not hasattr(self, "mainTabs"):
+            return
+        c = dict(tab="#1d3473", fg="#e8eefc", mut="#b8c6ea", rand="#3b5aa8", aktiv="#10214f") if dunkel else \
+            dict(tab="#e3e6ea", fg="#1f2937", mut="#3f4a59", rand="#b9c0ca", aktiv="#f8f8f8")
+        self.mainTabs.setStyleSheet(("""
+            QTabWidget::tab-bar {{ left: 6px; }}
+            QTabBar::tab {{ background: {tab}; color: {mut}; border: 1px solid {rand}; border-bottom: none;
+                border-top-left-radius: 8px; border-top-right-radius: 8px; padding: 5px 18px; margin-right: 3px; margin-top: 4px; }}
+            QTabBar::tab:selected {{ background: {aktiv}; color: {fg}; border-top: 4px solid #39ff14; margin-top: 0px; }}
+            QTabBar::tab:hover:!selected {{ border-top: 2px solid #39ff14; margin-top: 2px; color: {fg}; }}
+        """).format(**c))
+
+    def _regler_stil(self, dunkel):
+        if not hasattr(self, "nfRegler"):
+            return
+        leer = "#3a4a63" if dunkel else "#b8c0cc"
+        for sl in (self.outAttenuation, self.nfRegler):
+            # grün ist bei beiden Reglern der Teil unterhalb des Griffs
+            voll, rest = "add-page", "sub-page"
+            sl.setStyleSheet(self.REGLER_QSS.format(leer=leer, voll=voll, rest=rest))
+
+    def _zahl(self, x):
+        t = "%+.1f" % x if x else "0,0"
+        return t.replace(".", ",") if self.lang != "en" else t.replace(",", ".")
+
+    def _pwr_geaendert(self, v):
+        self.E.m["Pwr"] = int(v)
+        self.label.setText("Pwr<br><span style='font-size:8pt'>%s dB</span>" % self._zahl(-v / 10.0))
+
+    def _nf_geaendert(self, v):
+        self.E.m["NFdB"] = v / 10.0
+        if self.empfang:
+            self.empfang.nf_setzen(v / 10.0)
+        self._nf_anzeige(0)
+
+    def _nf_anzeige(self, clip):
+        if clip:
+            self._clip_bis = time.time() + 2
+        rot = time.time() < self._clip_bis
+        self.nfLabel.setText("NF<br><span style='font-size:8pt;%s'>%s dB</span>"
+                             % ("color:#ff4040;font-weight:bold" if rot else "", self._zahl(self.nfRegler.value() / 10.0)))
+        self.nfLabel.setToolTip(("Übersteuert! NF-Regler etwas herunter.\n" if rot else "") + self.nfRegler.toolTip())
+
+    def _ecke_stil(self, dunkel):
+        if hasattr(self, "knopfStil"):
+            self.knopfStil.setzen(dunkel)
+
+    def _griffe_stil(self, dunkel):
+        """Trennleiste zwischen Hauptfenster und angedocktem Wasserfall gut sichtbar (zum Ziehen)."""
+        grund, hover = ("#2a4a96", "#4f86f7") if dunkel else ("#b9c3d6", "#2a6bd8")
+        self.setStyleSheet("QMainWindow::separator { height: 9px; width: 9px; background: %s; }"
+                           "QMainWindow::separator:hover { background: %s; }" % (grund, hover))
+        if hasattr(self, "mitte"):
+            self.mitte.farben(grund, hover)
+
+    def _knoepfe_stil(self, dunkel):
+        """Knöpfe mit eigenem Stylesheet (nur :checked) bekämen im dunklen Stil einen hellen Grund – Grundfarbe ergänzen."""
+        basis = "QPushButton {background-color: #1d3473; color: #e8eefc; border: 1px solid #3b5aa8; border-radius: 3px; padding: 3px;} "
+        ausnahmen = set(BAND_BTN) | {"ft8Button", "DX_Call_Button", "readFreq"}
+        self._ecke_stil(dunkel)
+        self._griffe_stil(dunkel)
+        for name in ("lookupButton", "addButton", "ignoreButton"):      # nie abgeschnitten, in beiden Stilen
+            b = getattr(self, name, None)
+            if b is not None:
+                b.setMinimumWidth(0)
+                b.setMinimumWidth(b.sizeHint().width())
+        self._regler_stil(dunkel)
+        self._reiter_stil(dunkel)
+        # Spaltenüberschriften (grauer Balken aus der WSJT-X-Vorlage): Schrift passend zum Grau
+        from widgets.displaytext import lesbar
+        for lab in (self.lh_decodes_headings_label, self.rh_decodes_headings_label):
+            pal = lab.palette()
+            pal.setColor(QPalette.WindowText, lesbar(None, pal.color(QPalette.Window)))
+            lab.setPalette(pal)
+        for b in self.findChildren(QPushButton):
+            if b.objectName() in ausnahmen:
+                continue
+            orig = b.property("dxm_orig_ss")
+            if orig is None:
+                orig = b.styleSheet()
+                b.setProperty("dxm_orig_ss", orig)
+            if orig:
+                b.setStyleSheet((basis + orig) if dunkel else orig)
+
+    def sprache(self, code):
+        self.lang = code
+        self.E.m["Sprache"] = code
+        self.E.speichern()
+        self.status("Ländernamen: " + ("Deutsch" if code == "de" else "English") + " – gilt für neue Zeilen.")
+
+    def konfig_umbenennen(self):
+        alt = self.E.m.get("Konfiguration", "Default")
+        neu, ok = QInputDialog.getText(self, "Konfiguration umbenennen", "Neuer Name:", text=alt)
+        if ok and neu.strip():
+            self.E.m["Konfiguration"] = neu.strip()
+            self.E.speichern()
+            self.config_label.setText(neu.strip())
+            self.config_label.setVisible(neu.strip() != "Default")
+            self.menuConfig.actions()[0].setText(neu.strip())
+
+    def ueber(self):
+        from dxm_ueber import UeberFenster
+        UeberFenster(self).exec_()
+
+    def closeEvent(self, e):
+        try:
+            self.archiv_speichern()
+        except Exception as ex:
+            log("Archiv: %s" % ex)
+        try:
+            self.sender.anhalten()
+            self.cat.beenden()
+            self.sprecher.beenden()
+        except Exception:
+            pass
+        self.E.speichern()
+        try:
+            if self.psk:
+                self.psk.beenden()
+            if self.empfang:
+                self.empfang.setzen({"aktiv": False})
+        except Exception:
+            pass
+        if self.wide:
+            self._wasserfall_merken()
+            self.E.speichern()
+        e.accept()
+
+
+# ---------------------------------------------------------------------------
+# Schalter Hell / Dunkel (oben rechts in der Menüleiste)
+# ---------------------------------------------------------------------------
+from PyQt5.QtCore import QPropertyAnimation, QEasingCurve, pyqtProperty, QRectF as _QRectF, QPointF as _QPointF
+from PyQt5.QtWidgets import QWidget as _QWidget
+
+
+class WasserfallKopf(_QWidget):
+    """Titelleiste des Wasserfalls: zeigt, wo er sitzt, und dockt mit einem Klick um.
+    An der freien Fläche lässt er sich wie gewohnt mit der Maus ziehen (Doppelklick: andocken/lösen)."""
+
+    def __init__(self, app):
+        super().__init__()
+        from PyQt5.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QToolButton
+        self.app = app
+        self.setObjectName("wfKopf")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setStyleSheet(
+            "#wfKopf{background:#1d3473; border-bottom:1px solid #3b5aa8}"
+            "#wfKopf QLabel{color:#e8eefc; font-weight:bold; background:transparent}"
+            "#wfKopf QToolButton{color:#e8eefc; background:#24407f; border:1px solid #3b5aa8; border-radius:4px; padding:1px 8px}"
+            "#wfKopf QToolButton:hover{background:#2d4e9a}"
+            "#wfKopf QToolButton:checked{background:#39ff14; color:#0a1a00; border-color:#2bd10c; font-weight:bold}"
+            "#wfKopf QToolButton#zu{background:transparent; border:none; font-size:14px}"
+            "#wfKopf QToolButton#zu:hover{background:#dc2626; color:#ffffff}")
+        h = QHBoxLayout(self)
+        h.setContentsMargins(8, 2, 4, 2)
+        h.setSpacing(4)
+        t = QLabel("Wasserfall")
+        t.setToolTip("Hier anfassen und ziehen: frei verschieben oder oben/unten andocken.\n"
+                     "Doppelklick: zwischen eigenem Fenster und angedockt wechseln.")
+        h.addWidget(t)
+        h.addStretch(1)
+        h.addWidget(QLabel("Platz:"))
+        self.gruppe = QButtonGroup(self)
+        self.knoepfe = {}
+        for key, text, tip in (("fenster", "⧉ Fenster", "Als eigenes Fenster"), ("oben", "▲ Oben", "Oben andocken"),
+                               ("mitte", "◼ Mitte", "In der Mitte zwischen Bandaktivität und Bedienteil"),
+                               ("unten", "▼ Unten", "Unten andocken")):
+            b = QToolButton()
+            b.setText(text)
+            b.setToolTip(tip)
+            b.setCheckable(True)
+            b.setFocusPolicy(Qt.NoFocus)
+            b.clicked.connect(lambda _=False, k=key: self.app.wasserfall_platz(k, zeigen=True))
+            self.gruppe.addButton(b)
+            h.addWidget(b)
+            self.knoepfe[key] = b
+        zu = QToolButton()
+        zu.setObjectName("zu")
+        zu.setText("✕")
+        zu.setToolTip("Wasserfall ausblenden (wieder öffnen: Ansicht → Wasserfall)")
+        zu.clicked.connect(self.app.wasserfall_aus)
+        h.addSpacing(6)
+        h.addWidget(zu)
+
+    def platz(self, key):
+        b = self.knoepfe.get(key)
+        if b is not None:
+            b.setChecked(True)
+
+
+class StilSchalter(_QWidget):
+    """Schiebeschalter: links Sonne auf hellem Himmel, rechts Mond auf Nachthimmel."""
+    umgeschaltet = pyqtSignal(bool)
+
+    def __init__(self, dunkel=False):
+        super().__init__()
+        self._pos = 1.0 if dunkel else 0.0
+        self._dunkel = dunkel
+        self._ueber = False
+        self.setFixedSize(54, 26)
+        self.setCursor(Qt.PointingHandCursor)
+        self._anim = QPropertyAnimation(self, b"lage", self)
+        self._anim.setDuration(180)
+        self._anim.setEasingCurve(QEasingCurve.InOutCubic)
+        self._tip()
+
+    def _tip(self):
+        self.setToolTip("Auf Hell umschalten" if self._dunkel else "Auf Dunkel (Polar Blau) umschalten")
+
+    def getPos(self):
+        return self._pos
+
+    def setPos(self, v):
+        self._pos = v
+        self.update()
+
+    lage = pyqtProperty(float, getPos, setPos)
+
+    def setzen(self, dunkel, animiert=True):
+        if dunkel == self._dunkel and abs(self._pos - (1.0 if dunkel else 0.0)) < 1e-3:
+            return
+        self._dunkel = dunkel
+        self._tip()
+        ziel = 1.0 if dunkel else 0.0
+        if animiert and self.isVisible():
+            self._anim.stop()
+            self._anim.setStartValue(self._pos)
+            self._anim.setEndValue(ziel)
+            self._anim.start()
+        else:
+            self.setPos(ziel)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.rect().contains(e.pos()):
+            self.setzen(not self._dunkel)
+            self.umgeschaltet.emit(self._dunkel)
+
+    def enterEvent(self, e):
+        self._ueber = True
+        self.update()
+
+    def leaveEvent(self, e):
+        self._ueber = False
+        self.update()
+
+    @staticmethod
+    def _misch(a, b, t):
+        return QColor(int(a.red() + (b.red() - a.red()) * t), int(a.green() + (b.green() - a.green()) * t),
+                      int(a.blue() + (b.blue() - a.blue()) * t))
+
+    def paintEvent(self, e):
+        from PyQt5.QtGui import QPainter, QPainterPath, QPen, QLinearGradient, QRadialGradient
+        t = self._pos
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = _QRectF(1, 1, self.width() - 2, self.height() - 2)
+        rad = r.height() / 2
+        # Himmel: Tag hellblau -> Nacht dunkelblau
+        g = QLinearGradient(r.topLeft(), r.bottomLeft())
+        g.setColorAt(0, self._misch(QColor("#7cc4f8"), QColor("#1b2a5c"), t))
+        g.setColorAt(1, self._misch(QColor("#3b9ae8"), QColor("#0b1435"), t))
+        p.setPen(QPen(self._misch(QColor("#2b7fc4"), QColor("#4f86f7") if self._ueber else QColor("#3b5aa8"), t), 1.2))
+        if self._ueber and t < 0.5:
+            p.setPen(QPen(QColor("#0a5bd3"), 1.6))
+        p.setBrush(g)
+        p.drawRoundedRect(r, rad, rad)
+        # Sterne (Nacht) und Wölkchen (Tag)
+        p.setPen(Qt.NoPen)
+        if t > 0.05:
+            p.setBrush(QColor(255, 255, 255, int(230 * t)))
+            for x, y, d in ((9, 8, 1.6), (15, 15, 1.1), (21, 7, 1.3), (12, 19, 0.9), (25, 13, 0.8)):
+                p.drawEllipse(_QPointF(x, y), d, d)
+        if t < 0.95:
+            p.setBrush(QColor(255, 255, 255, int(220 * (1 - t))))
+            for cx, cy, rr in ((36, 16, 4.2), (41, 14, 5.0), (46, 16.5, 3.6)):
+                p.drawEllipse(_QPointF(cx, cy), rr, rr * 0.8)
+        # Schieber: Sonne links (Tag) oder Mond rechts (Nacht)
+        k = r.height() - 4
+        x = r.left() + 2 + (r.width() - 4 - k) * t
+        kr = _QRectF(x, r.top() + 2, k, k)
+        c = kr.center()
+        p.setBrush(QColor(0, 0, 0, 45))
+        p.drawEllipse(kr.translated(0, 1))
+        if t < 0.5:
+            sg = QRadialGradient(c - _QPointF(3, 3), k)
+            sg.setColorAt(0, QColor("#fff7c2"))
+            sg.setColorAt(0.55, QColor("#fcd34d"))
+            sg.setColorAt(1, QColor("#f59e0b"))
+            p.setBrush(sg)
+            p.setPen(QPen(QColor("#e08a00"), 1))
+            p.drawEllipse(kr)
+        else:
+            mg = QRadialGradient(c - _QPointF(3, 3), k)
+            mg.setColorAt(0, QColor("#ffffff"))
+            mg.setColorAt(1, QColor("#cfd8e8"))
+            p.setBrush(mg)
+            p.setPen(QPen(QColor("#9fb0d0"), 1))
+            p.drawEllipse(kr)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#b4c0d6"))
+            for dx, dy, d in ((-3.2, -2.5, 2.4), (3.0, 1.5, 1.8), (-1.0, 4.0, 1.3)):
+                p.drawEllipse(c + _QPointF(dx, dy), d, d)
+
+
+# ---------------------------------------------------------------------------
+# Trennlinie mit Griff (Wasserfall in der Mitte größer/kleiner ziehen)
+# ---------------------------------------------------------------------------
+from PyQt5.QtWidgets import QSplitter, QSplitterHandle
+
+
+class GriffHandle(QSplitterHandle):
+    def __init__(self, o, parent):
+        super().__init__(o, parent)
+        self.setToolTip("Ziehen: Wasserfall größer oder kleiner")
+        self.setMouseTracking(True)
+        self._ueber = False
+
+    def enterEvent(self, e):
+        self._ueber = True
+        self.update()
+
+    def leaveEvent(self, e):
+        self._ueber = False
+        self.update()
+
+    def paintEvent(self, e):
+        from PyQt5.QtGui import QPainter
+        sp = self.splitter()
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(sp.hover if self._ueber else sp.grund))
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255, 220))
+        cx, cy = self.width() / 2, self.height() / 2
+        for i in range(-3, 4):                     # Griffpunkte in der Mitte
+            p.drawEllipse(int(cx + i * 9 - 2), int(cy - 2), 4, 4)
+
+
+class GriffSplitter(QSplitter):
+    grund, hover = "#b9c3d6", "#2a6bd8"
+
+    def createHandle(self):
+        return GriffHandle(self.orientation(), self)
+
+    def farben(self, grund, hover):
+        self.grund, self.hover = grund, hover
+        for i in range(self.count()):
+            self.handle(i).update()
+
+
+# ---------------------------------------------------------------------------
+# Dunkler Stil (Polarblau)
+# ---------------------------------------------------------------------------
+def stil_setzen(app, dunkel):
+    """Hell = Windows-Stil wie WSJT-X; Dunkel = Polarblau (Fusion mit eigener Palette, Pfeile und Reiter bleiben erhalten)."""
+    if not hasattr(app, "_std_stil"):
+        app._std_stil = app.style().objectName()
+        app._std_pal = QPalette(app.palette())
+    if dunkel:
+        app.setStyle("Fusion")
+        p = QPalette()
+        farben = {QPalette.Window: "#10214f", QPalette.WindowText: "#e8eefc", QPalette.Base: "#0a1640", QPalette.AlternateBase: "#12245a",
+                  QPalette.ToolTipBase: "#12245a", QPalette.ToolTipText: "#e8eefc", QPalette.Text: "#e8eefc", QPalette.Button: "#1d3473",
+                  QPalette.ButtonText: "#e8eefc", QPalette.BrightText: "#ff6b6b", QPalette.Highlight: "#2a6bd8", QPalette.HighlightedText: "#ffffff",
+                  QPalette.Link: "#7cb7ff", QPalette.Light: "#3b5aa8", QPalette.Midlight: "#2a4a96", QPalette.Mid: "#1d3473", QPalette.Dark: "#081233",
+                  QPalette.Shadow: "#000000"}
+        for rolle, f in farben.items():
+            p.setColor(rolle, QColor(f))
+        for rolle in (QPalette.Text, QPalette.ButtonText, QPalette.WindowText):
+            p.setColor(QPalette.Disabled, rolle, QColor("#9fb0d8"))       # ausgegraute Knöpfe bleiben lesbar
+        app.setPalette(p)
+        # Häkchen- und Auswahlkästchen hell mit dunklem Haken, sonst verschwinden sie auf dem dunklen Grund
+        kp = QPalette(p)
+        kp.setColor(QPalette.Base, QColor("#e8eefc"))
+        kp.setColor(QPalette.Text, QColor("#0a1640"))
+        kp.setColor(QPalette.Disabled, QPalette.Base, QColor("#7d8fbf"))
+        for klasse in ("QCheckBox", "QRadioButton"):
+            app.setPalette(kp, klasse)
+    else:
+        app.setStyle(app._std_stil)
+        app.setPalette(app._std_pal)
+        for klasse in ("QCheckBox", "QRadioButton"):
+            app.setPalette(app._std_pal, klasse)
+
+
+def main():
+    QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
+    app = QApplication(sys.argv)
+    app.setApplicationName("WSJT-X DX Expedition")
+    for name in ("qt_de.qm", "wsjtx_de.qm"):
+        t = QTranslator(app)
+        if t.load(os.path.join(HIER, "i18n", name)):
+            app.installTranslator(t)
+    QLocale.setDefault(QLocale(QLocale.German, QLocale.Germany))
+    w = MainWindow()
+    f = QFont()
+    if w.cfg("Font") and f.fromString(w.cfg("Font")):
+        app.setFont(f)
+    stil_setzen(app, w.E.m.get("Dunkel", False))
+    w._knoepfe_stil(w.E.m.get("Dunkel", False))
+    geo = w.E.m.get("Fenster")
+    if geo:
+        try:
+            from PyQt5.QtCore import QByteArray
+            w.restoreGeometry(QByteArray.fromBase64(geo.encode()))
+        except Exception:
+            pass
+    else:
+        w.resize(1334, 880)
+    w.show()
+    rc = app.exec_()
+    w.E.m["Fenster"] = bytes(w.saveGeometry().toBase64()).decode()
+    w.E.speichern()
+    return rc
+
+
+if __name__ == "__main__":
+    sys.excepthook = lambda t, v, tb: log("Unerwarteter Fehler: " + "".join(traceback.format_exception(t, v, tb)))
+    sys.exit(main())

@@ -1,0 +1,231 @@
+WSJT-X DX Expedition – Versionen
+================================
+Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
+Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
+
+v1.1.36  (28.11.2026 12:25)
+  - Info-Fenster ließ sich nicht verschieben (Hand kam, aber nichts bewegte sich): die Texte im
+    Fenster haben den Klick selbst geschluckt. Jetzt lässt es sich an jeder Stelle greifen –
+    Titel, Texte, Rand –, nur nicht an den Knöpfen.
+
+v1.1.35  (28.11.2026 12:15)
+  - Bandaktivität / Rx-Frequenz: Doppelklick übernimmt nichts mehr – dafür „Übernehmen“ im
+    Info-Fenster. Der Knopf übernimmt jetzt alles wie früher der Doppelklick: Rufzeichen,
+    Locator, Rapport, Rx/Tx-Frequenz, Periode (Tx 1st) und den passenden Tx-Schritt.
+    Wer den Doppelklick zurück will: Einstellungen → DX Expedition → Darstellung.
+  - Info-Fenster kommt schon nach 0,4 Sekunden statt 2 Sekunden; einstellbar: sofort, 0,2 /
+    0,4 / 0,7 / 1 / 2 Sekunden (Einstellungen → DX Expedition → Darstellung)
+  - Kein zweites Fenster mehr: der kleine Hinweis mit dem Land an der Fahne erscheint nicht
+    zusätzlich, solange das Info-Fenster eingeschaltet ist
+  - Info-Fenster (Liste und Karte) mit der Maus verschiebbar: irgendwo auf das Fenster klicken
+    und ziehen. Es öffnet sich danach immer an dieser Stelle; Doppelklick auf das Fenster
+    setzt es wieder automatisch neben die Maus.
+
+v1.1.34  (28.11.2026 12:05)
+  - Hilfe → Über: Reiter-Text wurde abgeschnitten („…derungen je Vers…“) – Reiter sind jetzt
+    so breit wie ihr Text
+
+v1.1.33  (28.11.2026 12:00)
+  - Hilfe → Über → „Was ist drin“ vervollständigt: alle Funktionen aus allen Versionen,
+    neu geordnet (u. a. Funkgerät/Hamlib, Wasserfall/Spektrum, Erdkugel, Uhr und Zeit)
+
+v1.1.32  (28.11.2026 11:50)
+  - Karte: neuer Knopf „Gearbeitet“ (ein/aus). Zeigt alle Länder (DXCC-Gebiete) aus dem Logbuch
+    umrandet: gelb = gearbeitet, grün = bestätigt (LoTW, eQSL, QSL-Karte). Pfeil am Knopf:
+    nur Umrandung oder mit Fläche, alle Bänder oder nur das aktuelle Band. Alaska, Hawaii,
+    Sardinien, Balearen, Kanaren, Schottland, Wales, Asiatisches Russland usw. sind eigene
+    Flächen; kleine Inseln ohne Umriss bekommen einen Ring. Maus auf ein Land: Anzahl QSOs,
+    Bänder, erstes QSO. Legende unten links. CB-Funk zählt nicht mit.
+  - Logbuch: Knopf „Drucken …“ – Vorschau und Drucken (A4 quer, Kopfzeile wiederholt sich auf
+    jeder Seite, Seitenzahlen) oder „Als PDF speichern“. Gedruckt wird, was gerade angezeigt
+    wird: Suche, Filter und Sortierung gelten.
+
+v1.1.31  (28.11.2026 11:20)
+  - Hilfe → Über: neues Fenster mit dunklem Kopf (Version grün, Stand gelb) und drei Reitern:
+    „Was ist drin“ (alle Funktionen als Karten nach Bereichen), „Änderungen je Version“
+    (aktuelle Version grün markiert) und „Rechtliches“ (GPL v3, keine Gewährleistung,
+    Verantwortung im Funkbetrieb, Dienste Dritter, Datenschutz)
+
+v1.1.30  (28.11.2026 11:10)
+  - Blaue Markierung in Bandaktivität / Rx-Frequenz wieder wegbekommen: noch einmal auf die
+    markierte Zeile klicken, unter die letzte Zeile ins Leere klicken oder Esc drücken
+    (Esc schließt auch das Info-Fenster) – oder irgendwo anders ins Programm klicken,
+    auch auf eine leere Fläche
+
+v1.1.29  (28.11.2026 11:00)
+  - Info-Fenster in der Liste kam nach dem Wegklicken immer wieder – behoben:
+    es öffnet sich nur, wenn die Maus 2 Sekunden STILL auf einer Zeile steht. Mit ✕
+    geschlossen bleibt es für diese Station zu, bis die Maus einmal aus der Liste heraus war.
+    Ganz abschaltbar: Einstellungen → DX Expedition → Darstellung.
+
+v1.1.28  (28.11.2026 10:55)
+  - Bandaktivität / Rx-Frequenz: Maus 2 Sekunden auf einer Zeile → dasselbe Info-Fenster wie
+    auf der Karte (Land, Entfernung, langer Weg, Antennenrichtung, Tag/Nacht, QRZ.com …),
+    schließen mit ✕. Es ist immer nur ein Info-Fenster offen (Karte oder Liste).
+
+v1.1.27  (28.11.2026 10:48)
+  - Karte: Knopf „Aktualisieren“ neben „PSK Reporter“ – fragt sofort ab. Weil PSK Reporter
+    höchstens alle 5 Minuten gefragt werden möchte, zeigt der Knopf bis dahin die Wartezeit
+    (z. B. „Aktualisieren (3:59)“). Ist der Haken aus, schaltet der Knopf ihn ein.
+
+v1.1.26  (28.11.2026 10:40)
+  - „Satellit (NASA)“ und „Tag & Nacht (NASA)“ sehen jetzt verschieden aus:
+    Satellit = überall Tagbild ohne Nachtschatten und ohne Stadtlichter, die Graulinie
+    nur als feine gelbe Linie. Tag & Nacht = Nachtseite dunkel mit Stadtlichtern.
+
+v1.1.25  (28.11.2026 10:28)
+  - Erdkugel: Klick auf eine Station öffnet das Info-Fenster jetzt zuverlässig –
+    auch beim Klick auf das Schild mit dem Rufzeichen, nicht nur genau auf den Punkt
+  - Haken „Wer hört mich“ heißt jetzt „PSK Reporter“
+
+v1.1.24  (28.11.2026 10:00)
+  - Karte: roter Knopf „Reset“ – nimmt alle gehörten Stationen von der Karte (auch nach einem
+    Neustart kommen sie nicht wieder), schließt Info-Fenster und Linie, stellt die Welt-Ansicht ein.
+    Neu gehörte Stationen erscheinen danach wie gewohnt.
+
+v1.1.23  (27.11.2026 17:10)
+  - Bandwechsel: auch der Wasserfall mit den Rufzeichen des alten Bandes wird geleert
+
+v1.1.22  (27.11.2026 17:08)
+  - Bandwechsel: alles Gehörte verschwindet aus der Anzeige – Bandaktivität und Rx-Frequenz
+    werden geleert, Karte und Stationen zeigen nur noch das neue Band. Gilt auch, wenn das
+    Band am Funkgerät umgeschaltet wird. Nach einem Neustart kommt nur das aktuelle Band zurück.
+    Abschaltbar: Einstellungen → DX Expedition → Darstellung.
+
+v1.1.21  (27.11.2026 17:00)
+  - Fahnen fehlten nach „Löschen“ (oder Bandwechsel mit Löschen) bei Ländern, die schon vorher
+    angezeigt worden waren (Italien, England, Deutschland, Frankreich …) – behoben, die Fahnen
+    werden jetzt bei Bedarf immer neu geladen
+
+v1.1.20  (27.11.2026 16:55)
+  - Keine doppelten Einträge: gleiches Rufzeichen am gleichen Tag auf dem gleichen Band wird
+    nicht noch einmal geloggt (rechts erscheint „steht heute schon im Logbuch“).
+    Beim Nachtragen von Hand kommt eine Rückfrage.
+  - Logbuch: rotes ✕ am Ende jeder Zeile löscht genau dieses eine QSO (mit Rückfrage und Sicherung)
+  - Logbuch: schon vorhandene doppelte Einträge sind beim Rufzeichen orange markiert
+
+v1.1.19  (27.11.2026 16:50)
+  - Logbuch: QSOs löschen – markieren (Strg/Umschalt für mehrere), dann „Löschen …“,
+    Entf-Taste oder rechte Maustaste. Vorher kommt eine Rückfrage mit der Liste, und die
+    Log-Datei wird gesichert (Ordner Log-Sicherungen im Datenordner des Programms).
+    Die Zähler für LoTW/QRZ/DCL/eQSL/Club Log werden angepasst.
+  - Logbuch: Haken „CB-Funk (11 m) ausblenden“ (26,9–27,5 MHz), Band „11m“ wird erkannt
+  - „＋ QSO eintragen“ bietet nur QSOs an, bei denen 73 oder RR73 gesendet oder empfangen wurde
+
+v1.1.18  (27.11.2026 16:45)
+  - Logbuch: grüner Knopf „＋ QSO eintragen“. Oben in der Liste stehen QSOs der letzten
+    24 Stunden mit Rapportaustausch, die noch nicht im Log sind – ein Klick öffnet das
+    Eintragen-Fenster mit Rufzeichen, Rapporten, Beginn/Ende, Band und Frequenz schon ausgefüllt.
+    Außerdem: „QSO mit (DX Call) eintragen …“ und „Leeres QSO eintragen …“.
+  - Bandaktivität / Rx-Frequenz: rechte Maustaste auf eine Zeile mit deinem Rufzeichen →
+    „QSO mit … ins Logbuch eintragen …“ (ebenfalls vorausgefüllt)
+
+v1.1.17  (27.11.2026 16:35)
+  - Automatischer Logbuch-Eintrag, sobald du ODER die Gegenstation 73 bzw. RR73 sendet –
+    ohne Rückfrage, auch ohne Auto-Seq, nie doppelt. Der empfangene Rapport wird mitgeloggt.
+    Im rechten Fenster (Rx-Frequenz) erscheint eine grüne Zeile
+    „✔ Logbuch: Rufzeichen · Band · gesendet / empfangen · Uhrzeit“.
+    Abschaltbar: Einstellungen → DX Expedition → Darstellung.
+
+v1.1.16  (27.11.2026 16:30)
+  - Neuer Reiter „Logbuch“: alle QSOs aus deinem Log (wsjtx_log.adi von WS – wird nur gelesen)
+    mit Fahne, Land, Band, Frequenz, Rapporten, Locator, Entfernung, Name, Kommentar, LoTW.
+    Suche, Filter nach Band, Mode und Jahr, Statistik (QSOs, Rufzeichen, DXCC, Bänder,
+    LoTW bestätigt, weitestes QSO). Neue QSOs erscheinen sofort (auch aus WS).
+    Doppelklick = Rufzeichen übernehmen; rechte Maustaste: QRZ.com, alle QSOs mit … zeigen.
+    Knöpfe Exportieren und Hochladen.
+
+v1.1.15  (27.11.2026 13:40)
+  - Wasserfall in der Mitte: unten wird nichts mehr abgeschnitten
+    (der Reiter „Gesucht & Alarm“ erzwang eine zu große Mindesthöhe – jetzt mit Rollbalken)
+  - Wasserfall unten/oben angedockt: bekommt immer sichtbaren Platz, so viel wie frei ist
+
+v1.1.14  (27.11.2026 13:28)
+  - Spektrum unter dem Wasserfall: geglättete giftgrüne Linie (Kantenglättung),
+    grüner Verlauf darunter, gepunktete Spitzenwert-Linie, feine Rasterlinien
+
+v1.1.13  (27.11.2026 13:20)
+  - Wasserfall: eigene Titelleiste mit Knöpfen „Platz: Fenster / Oben / Mitte / Unten“ –
+    ein Klick dockt ihn dort an, der aktuelle Platz ist giftgrün. ✕ blendet ihn aus.
+    Ziehen an der Titelleiste und Doppelklick (andocken/lösen) gehen weiterhin.
+
+v1.1.12  (27.11.2026 13:15)
+  - Einstellungsfenster immer hellgrau/weiß (auch wenn das Hauptfenster dunkel ist),
+    Reiter als Karteikarten mit giftgrünem Balken, Gruppen-Überschriften grün
+
+v1.1.11  (27.11.2026 13:10)
+  - Einstellungen → DX Expedition → Uhrzeit-Abgleich:
+    „Jetzt prüfen“ fragt einen Zeitserver (PTB Braunschweig, NTP-Pool, Microsoft) und zeigt,
+    wie viel die PC-Uhr vor- oder nachgeht.
+    „Im Programm ausgleichen“: Empfang, Senden und Uhren rechnen mit der richtigen Zeit,
+    ohne Administratorrechte, die Windows-Uhr bleibt unverändert.
+    „Windows-Uhr stellen …“: stellt die Windows-Uhr (Windows fragt nach dem Administratorrecht).
+    „Automatisch abgleichen alle 15/30/60/120 Minuten“ (auch beim Start).
+    „Ohne Internet: aus den empfangenen Signalen (DT) abgleichen“ für Expeditionen.
+  - Die Korrektur steht im Hinweis der Uhr oben rechts.
+
+v1.1.10  (27.11.2026 13:05)
+  - Oben rechts in der Menüleiste: Uhr wie die WSJT-X-Anzeige – Datum, deutsche Zeit
+    (MEZ, im Sommer automatisch MESZ) gelb und UTC grün, jede Sekunde aktuell
+
+v1.1.9  (27.11.2026 13:00)
+  - Karte: Haken „Funkwellen“ – animierte Lichtpulse laufen von jeder Station über den
+    Großkreis zu dir (blau; gesuchte rosa, DX-Expedition rot, Anrufe an dich gelb,
+    „Wer hört mich“ hellblau und von dir weg). Auf der Erdkugel als Bogen über der Erde.
+    Läuft nur, solange der Reiter Karte offen ist.
+
+v1.1.8  (27.11.2026 12:55)
+  - Nach einem Neustart bleibt erhalten, was empfangen wurde (bis 24 Stunden):
+    Karte, Reiter „Stationen“ und die letzten 500 Zeilen der Bandaktivität.
+    Gespeichert jede Minute und beim Beenden in Empfangen.json (eigener Datenordner).
+    Abschaltbar unter Einstellungen → DX Expedition → Darstellung.
+
+v1.1.7  (27.11.2026 12:52)
+  - Karte: Haken „Wer hört mich“ – zeigt von PSK Reporter, wo du gehört wurdest
+    (hellblaue Schilder mit Rufzeichen und SNR, auch auf der Erdkugel). Klick öffnet das
+    Info-Fenster mit „Hat dich gehört“, Entfernung, Antennenrichtung usw.
+    Abfrage höchstens alle 5 Minuten (Bitte von PSK Reporter); Filter „gehört“ und
+    „nur akt. Band“ gelten auch hier.
+
+v1.1.6  (27.11.2026 12:50)
+  - Einstellungen → Funkgerät: „Hamlib aktualisieren“ und „Update rückgängig“ funktionieren
+    (wie WS: neueste libhamlib-4.dll von hamlib.sourceforge.net). Die neue Datei kommt in den
+    Ordner „hamlib“ neben dem Programm, die WS-Installation bleibt unverändert.
+    „In Verwendung“ zeigt die Hamlib-Version und woher sie kommt, „Gesichert“ die vorige.
+  - „Test CAT“ (grün = verbunden, rot = Fehler) und „Test PTT“ funktionieren, mit den Werten im Fenster
+
+v1.1.5  (27.11.2026 12:32)
+  - Reiter oben als Karteikarten (oben rund), der aktive mit giftgrünem Balken
+  - Alle Dateien der Versionen 1.1.1 bis 1.1.4 noch einmal vollständig übertragen
+
+v1.1.4  (27.11.2026 12:25)
+  - Karte „gehört“: zusätzlich 3, 6, 12 und 24 Stunden (Stationen werden bis 24 Stunden aufgehoben)
+  - Schilder auf der Karte zeigen ab einer Stunde „1,5 Std.“, „3 Std.“ usw.
+
+v1.1.3  (27.11.2026 12:22)
+  - Bandaktivität und Rx-Frequenz: Überschriften und graue Spaltenköpfe auf gleicher Höhe
+
+v1.1.2  (27.11.2026 12:18)
+  - Karte und Erdkugel: Klick auf eine Station öffnet ein Info-Fenster (immer nur eines),
+    schließen mit ✕. Inhalt: Empfangen, Gehört, Locator, Frequenz mit Band, Signal,
+    Entfernung (auch langer Weg), Antennenrichtung kurzer und langer Weg, Kontinent und
+    Zonen, Tag/Nacht bei der Station und bei dir, letzte Nachricht.
+    Knöpfe: QRZ.com, Übernehmen, Merken
+  - Mauszeiger über einer Station zeigt nur noch kurz Rufzeichen und Land
+
+v1.1.1  (27.11.2026 12:20)
+  - Fortlaufende Versionsnummer im Titel, unter Hilfe → Über und im Protokoll
+  - Pwr- und NF-Regler: schlank, giftgrün von unten, feste Breite für die dB-Zahlen
+  - Reiter „Gesucht & Alarm“ neben der Karte: gesuchte Rufzeichen (mit * und ?),
+    Länder-Alarm zum Anhaken, DX-Expeditionen, Töne und Sprache
+  - Karte ohne Rand links/rechts, endlos verschiebbar, keine Querstreifen mehr
+  - Großkreis-Linie zur Station beim Überfahren mit der Maus (Karte und Erdkugel)
+  - DX-Expeditionen: eigener Ton (dx_expedition.mp3 im Ordner sounds oder Morse „DX“),
+    Ansage, dunkelrote Markierung, Rechtsklick in der Bandaktivität zum Eintragen
+  - Sprachausgabe von Rufzeichen und Ländern (Windows-Stimme)
+  - Reiter „Stationen“ mit SNR-Filter und False Decodes (Beta)
+  - Einstellungen → DX Expedition
+  - Bandaktivität: Klick markiert die Zeile blau, Doppelklick übernimmt das Rufzeichen
+
+v1.0  (26./27.11.2026)
+  - Erste Fassung: Empfang mit dem WSJT-X-Decoder, PSK Reporter, Karte, Senden über CAT (Hamlib)

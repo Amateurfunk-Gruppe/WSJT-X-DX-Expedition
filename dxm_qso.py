@@ -1,0 +1,605 @@
+# -*- coding: utf-8 -*-
+"""Senden, CAT und QSO-Ablauf für das Hauptfenster (Mixin), nach WSJT-X mainwindow.cpp:
+- Sendetakt (guiUpdate): Tx in der gewählten Periode (Tx gerade/1.), auch bei spätem Start.
+- Auto-Seq (processMessage): Rapport -> R-Rapport -> RR73/RRR -> 73.
+- Antwort auf eigenes CQ nach „CQ: None/First/Max Dist/Max dB/Min dB“ (WS).
+- Doppelklick: Station übernehmen, Periode umdrehen, passenden Tx-Schritt wählen, QuickCall.
+- Wächter (TxWatchdog), Tx aus nach 73 (73TxDisable), automatisch loggen (AutoLog) bzw. Log-Fenster.
+"""
+import os
+import re
+import time
+
+import dxm_zeit
+from datetime import datetime, timezone
+
+from PyQt5.QtCore import QTimer, Qt
+from PyQt5.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QLineEdit, QMessageBox
+
+import dxm_cty
+
+PERIODE = 15.0
+TX_DAUER = 79 * 1920 / 12000.0          # 12,64 s
+RPT_RE = re.compile(r"^[+-]\d\d$")
+RRPT_RE = re.compile(r"^R[+-]\d\d$")
+GRID4_RE = re.compile(r"^[A-R]{2}\d\d$")
+
+
+def _woerter(msg):
+    return msg.replace("<", "").replace(">", "").split()
+
+
+class SendeSteuerung:
+    # ---------- Einrichten ----------
+    def _senden_einrichten(self):
+        import dxm_cat
+        import dxm_senden
+        from dxmonitor import log
+        self.cat = dxm_cat.Cat(self.E.c, log)
+        self.cat.frequenz.connect(self._cat_frequenz)
+        self.cat.status.connect(self._cat_status)
+        self.sender = dxm_senden.Sender(self.E.c, self.cat, log)
+        self.sender.daempfung_db = self.outAttenuation.value() / 10.0
+        self.sender.beginn.connect(self._tx_beginn)
+        self.sender.ende.connect(self._tx_ende)
+        self.sender.fehler.connect(lambda t: (self.status("Senden: " + t, 15000), self._tx_fehler_anzeige(t)))
+        self._von_cat = False
+        self.ntx = 6
+        self._tx_per = None
+        self._tx_msg = ""
+        self._wd_start = time.time()
+        self._wd_aus = False
+        self.qso = None
+        self._anrufer = []                 # Antworten auf mein CQ in der letzten Periode
+        self._geloggt = set()
+        self._gesendet = []                     # (Zeit, Nachricht, Dial, Tx-Frequenz) – für „QSO nachtragen“
+        # Knöpfe
+        for i in range(1, 7):
+            getattr(self, "txb%d" % i).clicked.connect(lambda _=False, n=i: self._jetzt(n))
+            getattr(self, "txrb%d" % i).toggled.connect(lambda an, n=i: an and self._naechste(n))
+        self.autoButton.setCheckable(True)
+        self.autoButton.toggled.connect(self._auto_umgeschaltet)
+        self.tuneButton.setCheckable(True)
+        self.tuneButton.toggled.connect(self._abstimmen)
+        self.stopTxButton.clicked.connect(self.tx_anhalten)
+        self.logQSOButton.setEnabled(True)
+        self.logQSOButton.clicked.connect(lambda: self.qso_loggen(frage=True))
+        self.readFreq.clicked.connect(lambda: (self.cat.neu_verbinden(), self.status("CAT: verbinde neu …")))
+        self.readFreq.setToolTip("CAT-Verbindung zum Funkgerät (grün = verbunden, rot = Fehler). Klick = neu verbinden.")
+        self.outAttenuation.valueChanged.connect(lambda v: setattr(self.sender, "daempfung_db", v / 10.0))
+        for w in (self.TxFreqSpinBox, self.txFirstCheckBox, self.cbAutoSeq):
+            if w is not None:
+                (w.valueChanged if hasattr(w, "valueChanged") else w.toggled).connect(lambda *_: self._benutzer())
+        self.txrb6.setChecked(True)
+        self.tx_timer = QTimer(self)
+        self.tx_timer.timeout.connect(self._tx_takt)
+        self.tx_timer.start(100)
+        if self.cat.aktiv():
+            self.cat.neu_verbinden()
+        else:
+            self._cat_status(False, "Kein Funkgerät eingestellt (Einstellungen → Funkgerät)")
+
+    # ---------- CAT ----------
+    def _cat_frequenz(self, hz):
+        self._von_cat = True
+        try:
+            self.setze_dial(hz)
+        finally:
+            self._von_cat = False
+
+    def _cat_status(self, ok, text):
+        self.readFreq.setText("")
+        self.readFreq.setStyleSheet("QPushButton{background-color:%s; border-radius:3px}" % ("#00ff00" if ok else "#ff0000"))
+        self.readFreq.setToolTip(text + "\nKlick = neu verbinden")
+        if not ok:
+            self.status("CAT: " + text, 10000)
+
+    def cat_dial(self, hz):
+        """Von setze_dial aufgerufen: Frequenz ans Funkgerät geben (nicht, wenn sie vom Gerät kam)."""
+        if getattr(self, "cat", None) and not self._von_cat and self.cat.verbunden:
+            self.cat.setze_frequenz(hz)
+
+    # ---------- Nachrichten ----------
+    def _nachricht(self, n):
+        w = getattr(self, "tx%d" % n)
+        t = w.currentText() if hasattr(w, "currentText") else w.text()
+        return t.strip().upper()
+
+    def _naechste(self, n):
+        self.ntx = n
+        getattr(self, "txrb%d" % n).setChecked(True)
+
+    def _jetzt(self, n):
+        """Knopf „Tx n“: diese Nachricht ab sofort (wie WSJT-X on_txbN_clicked)."""
+        self._benutzer()
+        self._naechste(n)
+        if n in (1, 2):
+            self._qso_beginnen()
+        if self.sender.laeuft() and not self.tuneButton.isChecked():
+            self._tx_neu = True          # laufende Aussendung abbrechen und neu starten
+            self.sender.anhalten()
+        if not self.autoButton.isChecked():
+            self.autoButton.setChecked(True)
+
+    def _benutzer(self):
+        self._wd_start = time.time()
+        if self._wd_aus:
+            self._wd_aus = False
+            self._wd_anzeige()
+
+    def _wd_anzeige(self):
+        wd = int(float(self.cfg("TxWatchdog", 6) or 0))
+        self.watchdog_label.setText(" WD:%dm " % wd if wd else "")
+        self.watchdog_label.setStyleSheet("QLabel{background-color:#ff0000; color:#ffffff}" if self._wd_aus else "")
+
+    # ---------- Tx aktivieren / anhalten / abstimmen ----------
+    def _auto_umgeschaltet(self, an):
+        self._benutzer()
+        if an:
+            self.autoButton.setStyleSheet("QPushButton:checked {color:#000000; background-color:#ff0000; border-style:outset;"
+                                          " border-width:1px; border-radius:5px; border-color:black; min-width:5em; padding:3px;}")
+
+    def tx_anhalten(self):
+        """„Tx anhalten“: sofort aufhören, Tx aus (WSJT-X on_stopTxButton_clicked)."""
+        self._benutzer()
+        self.autoButton.setChecked(False)
+        self.tuneButton.setChecked(False)
+        self._tx_neu = False
+        self.sender.anhalten()
+
+    def _abstimmen(self, an):
+        self._benutzer()
+        if an:
+            if self.sender.laeuft():
+                self.sender.anhalten()
+                QTimer.singleShot(300, lambda: self.tuneButton.isChecked() and self._abstimmen(True))
+                return
+            dauer = float(self.cfg("TuneWatchdogTime", 90) or 90) if self.cfg_bool("TuneWatchdog", True) else 3600
+            self.sender.abstimmen(self.TxFreqSpinBox.value(), dauer)
+            self.tuneButton.setStyleSheet("QPushButton:checked{background-color:#ff0000; color:#ffffff}")
+        else:
+            self.sender.anhalten()
+
+    # ---------- Takt (alle 100 ms, wie guiUpdate) ----------
+    def _tx_takt(self):
+        if self.tuneButton.isChecked():
+            return
+        jetzt = dxm_zeit.jetzt()
+        per = int(jetzt // PERIODE)
+        t = jetzt - per * PERIODE
+        gerade = per % 2 == 0
+        mein_slot = gerade if self.txFirstCheckBox.isChecked() else not gerade
+        wd = int(float(self.cfg("TxWatchdog", 6) or 0))
+        if self.autoButton.isChecked() and wd and jetzt - self._wd_start > wd * 60:
+            self.autoButton.setChecked(False)
+            self._wd_aus = True
+            self._wd_anzeige()
+            self.status("Wächter: Senden nach %d Min. ohne Eingabe gestoppt." % wd, 0)
+            return
+        if not self.autoButton.isChecked() or self.sender.laeuft():
+            return
+        if not mein_slot or self._tx_per == per or t > TX_DAUER:
+            return
+        # Antworten auf mein CQ aus der vorigen Periode auswerten (WS: CQ First/Max Dist/…)
+        if self._anrufer:
+            self._cq_antwort_waehlen()
+        msg = self._nachricht(self.ntx)
+        if not msg:
+            return
+        self._tx_per = per
+        self._tx_msg = msg
+        self.sender.senden(msg, float(self.TxFreqSpinBox.value()), per * PERIODE)
+
+    def _tx_beginn(self, gesendet):
+        self._tx_msg_gesendet = gesendet
+        if not self.tuneButton.isChecked():
+            self._gesendet.append((dxm_zeit.jetzt(), gesendet, self.dial, self.TxFreqSpinBox.value()))
+            self._gesendet = self._gesendet[-2000:]
+        if self.tuneButton.isChecked():
+            text = "Tx: TUNE"
+        else:
+            text = "Tx: " + gesendet
+            zeile = "%s  Tx      %4d ~  %s" % (time.strftime("%H%M%S", time.gmtime()), self.TxFreqSpinBox.value(), gesendet)
+            _, bg, fg = self.highlight({"Tx"})
+            self.decodedTextBrowser2.insertText(zeile, bg, fg)
+        self.tx_status_label.setText(" %s " % text)
+        self.tx_status_label.setStyleSheet("QLabel{color: #000000; background-color: #ffff33}")
+
+    def _tx_ende(self, gesendet, abgebrochen):
+        self.tx_status_label.setText(" " + self.tr("Receiving") + " ")
+        self.tx_status_label.setStyleSheet("QLabel{color: #000000; background-color: #00ff00}")
+        if self.tuneButton.isChecked():
+            self.tuneButton.setChecked(False)
+            return
+        if getattr(self, "_tx_neu", False):
+            self._tx_neu = False
+            self._tx_per = None                 # gleich mit der neuen Nachricht weiter
+            return
+        if abgebrochen:
+            return
+        w = _woerter(gesendet)
+        letzte = w[-1] if w else ""
+        # nach 73 bzw. RR73: loggen (AutoLog / PromptToLog) und Tx aus (73TxDisable)
+        if letzte in ("73", "RR73") and len(w) >= 2 and w[0] != "CQ":
+            if not self.qso and len(w) >= 2 and w[0] == self.dxCallEntry.text().strip().upper():
+                self._qso_beginnen()
+            if self.qso and self.qso["call"] not in self._geloggt:
+                frage = False if self.E.m.get("Log73", True) else (self.cfg_bool("PromptToLog") and not self.cfg_bool("AutoLog"))
+                self.qso_loggen(frage=frage)
+            if letzte == "73" and self.cfg_bool("73TxDisable", True):
+                self.autoButton.setChecked(False)
+                self._naechste(6)
+
+    def _tx_fehler_anzeige(self, text):
+        self.tx_status_label.setText(" Tx-Fehler ")
+        self.tx_status_label.setStyleSheet("QLabel{color:#ffffff; background-color:#ff0000}")
+        self.tx_status_label.setToolTip(text)
+
+    # ---------- QSO-Daten ----------
+    def _qso_beginnen(self):
+        call = self.dxCallEntry.text().strip().upper()
+        if not call:
+            return
+        if not self.qso or self.qso["call"] != call:
+            jetzt = datetime.now(timezone.utc)
+            self.qso = {"call": call, "grid": self.dxGridEntry.text().strip().upper(), "on": jetzt,
+                        "rst_sent": self.report(), "rst_rcvd": "", "dial": self.dial, "tx": self.TxFreqSpinBox.value()}
+            self._geloggt.discard(call)
+
+    # ---------- Auto-Seq ----------
+    def auto_seq(self, d):
+        """Für jede neue Dekodierung aufrufen (wie processMessage bei Auto-Seq)."""
+        my = self.my_call
+        if not my:
+            return
+        w = _woerter(d["msg"])
+        if len(w) < 2 or w[0] != my:
+            return
+        his = w[1]
+        rest = w[2] if len(w) > 2 else ""
+        dx = self.dxCallEntry.text().strip().upper()
+        # empfangenen Rapport immer merken (auch ohne Auto-Seq), fürs Logbuch
+        if his == dx and (RPT_RE.match(rest) or RRPT_RE.match(rest)):
+            if self.qso is None or self.qso["call"] != his:
+                self._qso_beginnen()
+            if self.qso:
+                self.qso["rst_rcvd"] = rest[1:] if RRPT_RE.match(rest) else rest
+        # Gegenstation wünscht 73 (RR73 oder 73): sofort ins Logbuch – auch ohne Auto-Seq
+        if his == dx and rest in ("RR73", "73") and self.E.m.get("Log73", True):
+            if self.qso is None or self.qso["call"] != his:
+                self._qso_beginnen()
+            if self.qso and his not in self._geloggt:
+                self.qso_loggen(frage=False)
+        auto = self.cbAutoSeq.isChecked()
+        if not auto:
+            return
+        if his != dx:
+            # jemand antwortet auf mein CQ
+            if self.ntx == 6 and (rest == "" or GRID4_RE.match(rest) or RPT_RE.match(rest)) and self.autoButton.isChecked():
+                self._anrufer.append(d)
+            return
+        self._wd_start = time.time() if self.autoButton.isChecked() else self._wd_start
+        if self.qso is None or self.qso["call"] != his:
+            self._qso_beginnen()
+        if rest in ("RR73", "RRR"):
+            self.qso["rst_rcvd"] = self.qso.get("rst_rcvd", "")
+            self._naechste(5)
+        elif rest == "73":
+            if self.qso and his not in self._geloggt and self.ntx in (4, 5):
+                self.qso_loggen(frage=self.cfg_bool("PromptToLog") and not self.cfg_bool("AutoLog"))
+            if self.ntx == 4:
+                self.autoButton.setChecked(False)
+                self._naechste(6)
+        elif RRPT_RE.match(rest):
+            self.qso["rst_rcvd"] = rest[1:]
+            self._naechste(4)
+        elif RPT_RE.match(rest):
+            self.qso["rst_rcvd"] = rest
+            self._naechste(3)
+        elif (rest == "" or GRID4_RE.match(rest)) and self.ntx in (1, 6):
+            self.rptSpinBox.setValue(int(d["snr"]))
+            self.genStdMsgs()
+            self._naechste(2)
+
+    def _cq_antwort_waehlen(self):
+        wahl = self.respondComboBox.currentIndex()      # 0 None, 1 First, 2 Max Dist, 3 Max dB, 4 Min dB
+        liste, self._anrufer = self._anrufer, []
+        if wahl == 0 or not liste or self.ntx != 6:
+            return
+        a = dxm_cty.grid_to_ll(self.my_grid)
+
+        def entfernung(d):
+            w = _woerter(d["msg"])
+            g = w[2] if len(w) > 2 and GRID4_RE.match(w[2]) else ""
+            p = dxm_cty.grid_to_ll(g) if g else None
+            if not p:
+                lk = self.cty.lookup(w[1])
+                p = (lk["e"]["lat"], lk["e"]["lon"]) if lk else None
+            return dxm_cty.dist_az(a, p)[0] if a and p else 0
+
+        if wahl == 2:
+            d = max(liste, key=entfernung)
+        elif wahl == 3:
+            d = max(liste, key=lambda d: d["snr"])
+        elif wahl == 4:
+            d = min(liste, key=lambda d: d["snr"])
+        else:
+            d = liste[0]
+        w = _woerter(d["msg"])
+        rest = w[2] if len(w) > 2 else ""
+        self.dxCallEntry.setText(w[1])
+        self.dxGridEntry.setText(rest if GRID4_RE.match(rest) else "")
+        self.rptSpinBox.setValue(int(d["snr"]))
+        self.RxFreqSpinBox.setValue(int(d["df"]))
+        self.genStdMsgs()
+        self.qso = None
+        self._qso_beginnen()
+        if RPT_RE.match(rest):
+            self.qso["rst_rcvd"] = rest
+            self._naechste(3)
+        else:
+            self._naechste(2)
+
+    # ---------- Doppelklick (QuickCall) ----------
+    def nach_doppelklick(self, zeile, msg):
+        """Nach dem Übernehmen der Station: Periode umdrehen und Tx-Schritt wie WSJT-X wählen."""
+        self._benutzer()
+        m = re.match(r"^(\d\d)(\d\d)(\d\d)", zeile.strip())
+        if m:
+            sek = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+            seine_gerade = int(sek // PERIODE) % 2 == 0
+            self.txFirstCheckBox.setChecked(not seine_gerade)
+        w = _woerter(msg)
+        n = 1
+        if len(w) >= 3 and w[0] == self.my_call:
+            r = w[2]
+            if RRPT_RE.match(r):
+                n = 4
+            elif RPT_RE.match(r):
+                n = 3
+            elif r in ("RRR", "RR73"):
+                n = 5
+            elif GRID4_RE.match(r):
+                n = 2
+        self.qso = None
+        self._qso_beginnen()
+        if n >= 3 and len(w) >= 3:
+            self.qso["rst_rcvd"] = w[2].lstrip("R") if w[2] not in ("RRR", "RR73") else ""
+        self._naechste(n)
+        if self.cfg_bool("QuickCall"):
+            self.autoButton.setChecked(True)
+
+    # ---------- Loggen ----------
+    def qso_loggen(self, frage=False):
+        q = self.qso or {}
+        call = (q.get("call") or self.dxCallEntry.text()).strip().upper()
+        if not call:
+            self.status("Kein DX-Rufzeichen zum Loggen.")
+            return
+        jetzt = datetime.now(timezone.utc)
+        on = q.get("on") or jetzt
+        dial = q.get("dial") or self.dial
+        tx = q.get("tx") or self.TxFreqSpinBox.value()
+        f_mhz = (dial if self.cfg_bool("LogDialFrequency") else dial + tx) / 1e6
+        from dxmonitor import band_of
+        rec = {"CALL": call, "GRIDSQUARE": q.get("grid") or self.dxGridEntry.text().strip().upper(), "MODE": "FT8",
+               "RST_SENT": q.get("rst_sent") or self.report(), "RST_RCVD": q.get("rst_rcvd", ""),
+               "QSO_DATE": on.strftime("%Y%m%d"), "TIME_ON": on.strftime("%H%M%S"),
+               "QSO_DATE_OFF": jetzt.strftime("%Y%m%d"), "TIME_OFF": jetzt.strftime("%H%M%S"),
+               "BAND": band_of(int(dial)).lower(), "FREQ": "%.6f" % f_mhz,
+               "STATION_CALLSIGN": self.my_call, "MY_GRIDSQUARE": self.my_grid,
+               "TX_PWR": self.cfg("TxPower", ""), "COMMENT": "", "NAME": ""}
+        if frage:
+            dlg = LogDialog(self, rec)
+            if dlg.exec_() != QDialog.Accepted:
+                return
+            rec = dlg.werte()
+        if self.schon_im_log(rec):
+            self._geloggt.add(call)
+            self.status("%s steht heute auf %s schon im Logbuch – nicht doppelt eingetragen." % (call, rec.get("BAND", "")), 10000)
+            self._log_zeile(rec, doppelt=True)
+            return
+        if self._adif_schreiben(rec):
+            self._geloggt.add(call)
+            self.status("QSO mit %s geloggt." % call, 8000)
+            self._log_zeile(rec)
+
+    # ---------- QSO aus dem Empfangenen zusammensetzen (zum Nachtragen ins Logbuch) ----------
+    def qso_rekonstruieren(self, call, bis=None):
+        """Aus Bandaktivität (auch nach Neustart) und Gesendetem: Rapporte, Locator, Beginn/Ende, Band."""
+        from dxmonitor import band_of
+        my = self.my_call
+        call = call.upper()
+        ereignisse = []                                     # (Zeit, Richtung, Wort, Dial, Freq)
+        for d in getattr(self, "_archiv", []):
+            w = _woerter(d.get("msg", ""))
+            if len(w) >= 2 and w[0] == my and w[1] == call:            # er an mich
+                ereignisse.append((d["ts"] / 1000.0, "rx", w[2] if len(w) > 2 else "", d.get("dial") or self.dial, d.get("df", 0)))
+            elif len(w) >= 2 and w[0] == call and w[1] == my:          # ich an ihn (eigenes Signal mitgehört)
+                ereignisse.append((d["ts"] / 1000.0, "tx", w[2] if len(w) > 2 else "", d.get("dial") or self.dial, d.get("df", 0)))
+        for t, msg, dial, f in self._gesendet:
+            w = _woerter(msg)
+            if len(w) >= 2 and w[0] == call and w[1] == my:
+                ereignisse.append((t, "tx", w[2] if len(w) > 2 else "", dial, f))
+        if bis:
+            ereignisse = [e for e in ereignisse if e[0] <= bis + 60]
+        if not ereignisse:
+            return None
+        ereignisse.sort()
+        # nur das letzte zusammenhängende QSO (Lücke > 15 Minuten trennt)
+        block = [ereignisse[-1]]
+        for e in reversed(ereignisse[:-1]):
+            if block[0][0] - e[0] > 900:
+                break
+            block.insert(0, e)
+        rec = {"CALL": call, "MODE": "FT8", "RST_SENT": "", "RST_RCVD": "", "GRIDSQUARE": ""}
+        tx_f = None
+        for t, wer, wort, dial, f in block:
+            if wer == "rx":
+                if RRPT_RE.match(wort):
+                    rec["RST_RCVD"] = wort[1:]
+                elif RPT_RE.match(wort):
+                    rec["RST_RCVD"] = wort
+                elif GRID4_RE.match(wort) and wort != "RR73":
+                    rec["GRIDSQUARE"] = wort
+            else:
+                tx_f = (dial, f)
+                if RRPT_RE.match(wort):
+                    rec["RST_SENT"] = wort[1:]
+                elif RPT_RE.match(wort):
+                    rec["RST_SENT"] = wort
+        anfang, ende = time.gmtime(block[0][0]), time.gmtime(block[-1][0])
+        dial = block[-1][3]
+        f_mhz = ((tx_f[0] + tx_f[1]) if tx_f else (dial + block[-1][4])) / 1e6
+        if self.cfg_bool("LogDialFrequency"):
+            f_mhz = dial / 1e6
+        rec.update({"QSO_DATE": time.strftime("%Y%m%d", anfang), "TIME_ON": time.strftime("%H%M%S", anfang),
+                    "QSO_DATE_OFF": time.strftime("%Y%m%d", ende), "TIME_OFF": time.strftime("%H%M%S", ende),
+                    "BAND": band_of(int(dial)).lower(), "FREQ": "%.6f" % f_mhz,
+                    "STATION_CALLSIGN": my, "MY_GRIDSQUARE": self.my_grid, "TX_PWR": self.cfg("TxPower", ""),
+                    "NAME": "", "COMMENT": ""})
+        if not rec["GRIDSQUARE"] and self.dxCallEntry.text().strip().upper() == call:
+            rec["GRIDSQUARE"] = self.dxGridEntry.text().strip().upper()
+        rec["_vollstaendig"] = bool(rec["RST_SENT"] and rec["RST_RCVD"])
+        # als QSO zählt es erst, wenn 73 bzw. RR73 gesendet oder empfangen wurde
+        rec["_73"] = any(e[2] in ("RR73", "73") for e in block)
+        rec["_ende"] = block[-1][0]
+        return rec
+
+    def offene_qsos(self, stunden=24):
+        """QSO-Partner der letzten Stunden, mit denen 73/RR73 gewechselt wurde und die noch nicht im Log stehen."""
+        my = self.my_call
+        grenze = time.time() - stunden * 3600
+        partner = []
+        for d in getattr(self, "_archiv", []):
+            w = _woerter(d.get("msg", ""))
+            if d["ts"] / 1000.0 >= grenze and len(w) >= 3 and w[0] == my and w[1] not in partner \
+                    and (RPT_RE.match(w[2]) or RRPT_RE.match(w[2]) or w[2] in ("RR73", "RRR", "73")):
+                partner.append(w[1])
+        im_log = set()
+        lb = getattr(self, "logbuch", None)
+        if lb is not None:
+            if not lb.geladen:
+                lb.laden()
+            im_log = {(q["call"], q["datum"]) for q in lb.qsos}
+        ergebnis = []
+        for c in partner:
+            rec = self.qso_rekonstruieren(c)
+            if rec and rec["_73"] and (c, rec["QSO_DATE"]) not in im_log and c not in self._geloggt:
+                ergebnis.append(rec)
+        ergebnis.sort(key=lambda r: r["_ende"], reverse=True)
+        return ergebnis
+
+    def qso_nachtragen(self, call=None, rec=None):
+        """Logbuch-Fenster öffnen (vorausgefüllt) und das QSO eintragen."""
+        if rec is None and call:
+            rec = self.qso_rekonstruieren(call)
+        if rec is None:
+            from dxmonitor import band_of
+            jetzt = time.gmtime()
+            rec = {"CALL": (call or "").upper(), "GRIDSQUARE": "", "MODE": "FT8", "RST_SENT": "", "RST_RCVD": "",
+                   "QSO_DATE": time.strftime("%Y%m%d", jetzt), "TIME_ON": time.strftime("%H%M%S", jetzt),
+                   "TIME_OFF": time.strftime("%H%M%S", jetzt), "BAND": band_of(int(self.dial)).lower(),
+                   "FREQ": "%.6f" % ((self.dial + self.TxFreqSpinBox.value()) / 1e6),
+                   "STATION_CALLSIGN": self.my_call, "MY_GRIDSQUARE": self.my_grid,
+                   "TX_PWR": self.cfg("TxPower", ""), "NAME": "", "COMMENT": ""}
+        rec = {k: v for k, v in rec.items() if not k.startswith("_")}
+        dlg = LogDialog(self, rec)
+        dlg.setWindowTitle("QSO ins Logbuch eintragen")
+        if dlg.exec_() != QDialog.Accepted:
+            return False
+        rec = dlg.werte()
+        if not rec.get("CALL"):
+            return False
+        rec["CALL"] = rec["CALL"].upper()
+        if self.schon_im_log(rec):
+            from PyQt5.QtWidgets import QMessageBox
+            if QMessageBox.question(self, "Schon im Logbuch",
+                                    "%s steht am %s auf %s schon im Logbuch.\n\nTrotzdem ein zweites Mal eintragen?"
+                                    % (rec["CALL"], rec.get("QSO_DATE", ""), rec.get("BAND", "")),
+                                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                return False
+        if self._adif_schreiben(rec):
+            self._geloggt.add(rec["CALL"])
+            self.status("QSO mit %s ins Logbuch eingetragen." % rec["CALL"], 8000)
+            self._log_zeile(rec)
+            return True
+        return False
+
+    def schon_im_log(self, rec):
+        """Gleiches Rufzeichen am gleichen Tag auf dem gleichen Band schon im Log?"""
+        lb = getattr(self, "logbuch", None)
+        if lb is None:
+            return False
+        if not lb.geladen:
+            lb.laden()
+        call, datum, band = rec.get("CALL", "").upper(), rec.get("QSO_DATE", ""), rec.get("BAND", "").lower()
+        return any(q["call"] == call and q["datum"] == datum and (not band or not q["band"] or q["band"] == band)
+                   for q in lb.qsos)
+
+    def _log_zeile(self, rec, doppelt=False):
+        """Im rechten Fenster (Rx-Frequenz) eine grüne Zeile: das QSO steht im Logbuch."""
+        try:
+            from PyQt5.QtGui import QColor
+            if doppelt:
+                text = "  ✔ %s steht heute auf %s schon im Logbuch – nicht doppelt eingetragen" % (rec["CALL"], rec.get("BAND", ""))
+                self.decodedTextBrowser2.insertText(text, QColor("#15803d"), QColor("#ffffff"))
+                self.decodedTextBrowser2.ensureCursorVisible()
+                return
+            text = "  ✔ Logbuch: %s · %s · gesendet %s / empfangen %s · %s:%s UTC" % (
+                rec["CALL"], rec.get("BAND", ""), rec.get("RST_SENT", "") or "–", rec.get("RST_RCVD", "") or "–",
+                rec.get("TIME_OFF", "")[:2], rec.get("TIME_OFF", "")[2:4])
+            self.decodedTextBrowser2.insertText(text, QColor("#16a34a"), QColor("#ffffff"))
+            self.decodedTextBrowser2.ensureCursorVisible()
+        except Exception as e:
+            self.status("Logzeile: %s" % e)
+
+    def _adif_schreiben(self, rec):
+        pfad = getattr(self, "log_pfad", "") or ""
+        if not pfad:
+            QMessageBox.warning(self, "Loggen", "Kein Log-Pfad bekannt (wsjtx_log.adi).")
+            return False
+        neu = not os.path.isfile(pfad)
+        felder = "".join("<%s:%d>%s " % (k.lower(), len(str(v)), v) for k, v in rec.items() if str(v) != "")
+        try:
+            os.makedirs(os.path.dirname(pfad), exist_ok=True)
+            with open(pfad, "a", encoding="utf-8", newline="\n") as f:
+                if neu:
+                    f.write("WSJT-X ADIF Export<eoh>\n")
+                f.write(felder + "<eor>\n")
+        except OSError as e:
+            QMessageBox.warning(self, "Loggen", "Konnte nicht ins Log schreiben: %s" % e)
+            return False
+        self.logbook.add(rec["CALL"], rec.get("GRIDSQUARE", ""), rec.get("BAND", ""), "FT8")
+        return True
+
+
+class LogDialog(QDialog):
+    """Kleines „QSO loggen“-Fenster (wie WSJT-X LogQSO)."""
+    FELDER = [("CALL", "Rufzeichen"), ("GRIDSQUARE", "Locator"), ("QSO_DATE", "Datum (UTC)"), ("TIME_ON", "Beginn (UTC)"),
+              ("TIME_OFF", "Ende (UTC)"), ("BAND", "Band"), ("FREQ", "Frequenz (MHz)"), ("MODE", "Betriebsart"),
+              ("RST_SENT", "Rapport gesendet"), ("RST_RCVD", "Rapport empfangen"), ("TX_PWR", "Leistung"),
+              ("NAME", "Name"), ("COMMENT", "Kommentar")]
+
+    def __init__(self, parent, rec):
+        super().__init__(parent)
+        self.setWindowTitle("QSO loggen")
+        self.rec = dict(rec)
+        lay = QFormLayout(self)
+        self.felder = {}
+        for k, text in self.FELDER:
+            e = QLineEdit(str(rec.get(k, "")))
+            self.felder[k] = e
+            lay.addRow(text + ":", e)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText("Loggen")
+        bb.button(QDialogButtonBox.Cancel).setText("Abbrechen")
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addRow(bb)
+
+    def werte(self):
+        for k, e in self.felder.items():
+            self.rec[k] = e.text().strip()
+        self.rec["QSO_DATE_OFF"] = self.rec.get("QSO_DATE_OFF") or self.rec["QSO_DATE"]
+        return self.rec

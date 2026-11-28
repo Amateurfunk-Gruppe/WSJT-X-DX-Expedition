@@ -1,0 +1,81 @@
+# WSJT-X DX Expedition
+
+FT8-Programm für Windows mit Weltkarte, Alarm und Logbuch – gebaut auf dem Quelltext von WSJT-X.
+Entwickelt von Dietmar, DN9REH.
+
+> **Beta:** Das Programm ist noch jung und bisher nur an einer Station (ICOM IC-7300) im Einsatz.
+> Bitte mit Fehlern rechnen und beim Senden die Station im Blick behalten.
+
+## Was drin ist
+
+**Empfang und Senden**
+- FT8-Decoder und Modulator aus dem Original-Quelltext von WSJT-X, eigener Empfang über die Soundkarte
+- Funkgerät-Steuerung über CAT (Hamlib), Test CAT / Test PTT, Hamlib aktualisieren
+- Auto-Seq, CQ-Antwort, Watchdog, Empfangsmeldungen an PSK Reporter
+- Fahne und Land neben jedem Rufzeichen, Info-Fenster zu jeder Zeile mit „Übernehmen“
+
+**Karte und Erdkugel**
+- Tag & Nacht (NASA, mit Stadtlichtern), Satellit, OpenStreetMap, eingebaute Karte ohne Internet
+- Karten herunterladen für die Nutzung ohne Internet
+- Gehörte Stationen mit Rufzeichen, Info-Fenster (Entfernung, langer Weg, Antennenrichtung, Sonne)
+- Großkreis-Linie, Graulinie, animierte Funkwellen
+- PSK Reporter: wo das eigene Signal gehört wurde
+- „Gearbeitet“: alle Länder aus dem Logbuch umrandet – gelb gearbeitet, grün bestätigt, auch je Band
+
+**Alarm**
+- Gesuchte Rufzeichen (mit * und ?) und Länder, DX-Expeditionen-Liste mit eigenem Ton
+- Sprachausgabe von Rufzeichen und Ländern (Windows-Stimme)
+
+**Logbuch**
+- Automatischer Eintrag bei 73 / RR73, keine doppelten Einträge am selben Tag
+- Suche, Filter, Statistik, QSOs nachtragen und löschen (mit Sicherung)
+- Drucken oder als PDF speichern
+- Export (ADI, ADX, Cabrillo, CSV), Upload zu LoTW, QRZ.com, DCL, eQSL, Club Log
+
+**Außerdem**
+- Uhr mit MEZ/MESZ und UTC, Uhrzeit-Abgleich (Zeitserver oder über die DT-Werte der Signale)
+- Wasserfall frei oder angedockt, Hell/Dunkel
+- Empfangenes bleibt über einen Neustart erhalten (24 Stunden)
+
+Alle Änderungen je Version: [Versionen.txt](Versionen.txt)
+
+## Voraussetzungen
+
+- Windows 10 oder 11
+- [Python 3](https://www.python.org/downloads/) (bei der Installation „Add Python to PATH“ anhaken)
+- WSJT-X oder WS installiert (für Hamlib/CAT; beim ersten Start werden Rufzeichen,
+  Locator und Funkgerät aus deren Einstellungen übernommen – dort wird nichts verändert)
+- Funkgerät mit CAT und Soundkarte bzw. USB-Audio, wie bei WSJT-X
+
+## Installation
+
+1. Rechts oben auf **Code → Download ZIP** klicken und die ZIP-Datei in einen eigenen Ordner entpacken
+2. Einmalig **Installieren.bat** doppelklicken (installiert PyQt5 und numpy)
+3. **WSJT-X DX Expedition starten.bat** doppelklicken
+
+Die eigenen Einstellungen liegen in `%APPDATA%`, nicht im Programmordner.
+Ein Update ist also einfach: neue Dateien über die alten kopieren.
+
+## Wichtige Hinweise
+
+- **Funkbetrieb:** Verantwortlich für jede Aussendung ist der Inhaber des Rufzeichens.
+  Das Programm sperrt keine Bänder – Frequenzen, Leistung und Betriebsarten der eigenen
+  Zulassungsklasse sind selbst einzuhalten (AFuG, AFuV).
+- **Kein offizielles WSJT-X-Produkt:** Fragen und Fehler bitte hier unter *Issues* melden,
+  nicht beim WSJT-X-Team.
+- **PSK Reporter:** Beim Spotting werden Rufzeichen, Locator, Frequenz und Zeit öffentlich übertragen.
+
+## Lizenz und Danksagung
+
+Freie Software unter der **GNU General Public License v3** – siehe [LICENSE](LICENSE). Ohne jede Gewährleistung.
+
+- WSJT-X: Joe Taylor K1JT, Steve Franke K9AN, Bill Somerville G4WJS und weitere Autoren (GPL v3)
+- FFTW (GPL), Hamlib (LGPL/GPL), Qt / PyQt5
+- Länderdaten: cty.dat von Jim Reisert AD1C (country-files.com)
+- Ländergrenzen: Natural Earth (gemeinfrei)
+- Karten: NASA GIBS / Worldview, OpenStreetMap-Mitwirkende (ODbL)
+- PSK Reporter: Philip Gladstone N1DQ
+
+Der Quelltext des Decoders liegt in [decoder/Quelltext](decoder/Quelltext), siehe [decoder/LIESMICH.txt](decoder/LIESMICH.txt).
+
+73 de DN9REH

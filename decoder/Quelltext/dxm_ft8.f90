@@ -1,0 +1,149 @@
+module dxm_out
+  use ft8_decode
+  use dxm_flags
+  implicit none
+  integer, parameter :: MAXOUT=400
+  character(len=40) :: printed(MAXOUT)
+  integer :: nprinted = 0
+contains
+  subroutine dxm_callback(this,sync,snr,dt,freq,decoded,nap,qual)
+    class(ft8_decoder), intent(inout) :: this
+    real, intent(in) :: sync
+    integer, intent(in) :: snr
+    real, intent(in) :: dt
+    real, intent(in) :: freq
+    character(len=37), intent(in) :: decoded
+    integer, intent(in) :: nap
+    real, intent(in) :: qual
+    character(len=40) :: key
+    integer :: j
+    if(.false.) print*, sync, snr
+    write(key,'(i1,a1,a37)') dxm_kind, ':', decoded
+    do j=1,nprinted
+       if(printed(j).eq.key) return
+    enddo
+    if(nprinted.lt.MAXOUT) then
+       nprinted=nprinted+1
+       printed(nprinted)=key
+    endif
+    write(*,1000) dxm_kind, dxm_snr, dt, nint(freq), dxm_nsync, nap, qual, trim(decoded)
+1000 format(i1,'|',f6.1,'|',f5.2,'|',i5,'|',i3,'|',i2,'|',f5.2,'|',a)
+    flush(6)
+  end subroutine dxm_callback
+end module dxm_out
+
+program dxm_ft8
+! DX-Monitor FT8-Decoder
+! Der Decoder ist der aus WSJT-X (lib/ft8_decode.f90, lib/ft8/ft8b.f90). Einzige Aenderung:
+! Decodes, die WSJT-X als "wahrscheinlich falsch" wegwirft, werden markiert und ausgegeben.
+!
+! Aufruf:  dxm_ft8 datei.wav [RxHz] [Rufzeichen] [Tiefe] [FminHz] [FmaxHz]
+! Ausgabe je Decode eine Zeile:  Art|SNR|DT|Hz|nsync|AP|Qualitaet|Nachricht
+!   Art 0 = normaler Decode, 1 = False Decode (Sync/SNR), 2 = False Decode (Sonderformat)
+  use ft8_decode
+  use dxm_flags
+  use dxm_out
+  implicit none
+  integer, parameter :: NPTS=15*12000
+  integer*2 iwave(NPTS), id2a(NPTS)
+  type(ft8_decoder) :: dec
+  character(len=512) :: fname, arg
+  character(len=12) :: mycall12, hiscall12
+  character(len=6) :: hisgrid
+  integer :: nfqso, ndepth, nfa, nfb, nutc, nargs, ios, i, k, nzh(3)
+  integer :: nsamp, nrate, nchan, nbits, nlen, nread
+  character(len=4) :: ckid
+  integer(kind=4) :: csize, riffsize
+  integer(kind=2) :: fmt_tag, chans, bits, balign
+  integer(kind=4) :: srate, brate
+  logical :: newdat, ltry_a8, found
+  logical(kind=1) :: ldiskdat
+
+  nargs = command_argument_count()
+  if(nargs.lt.1) then
+     write(*,'(a)') 'Aufruf: dxm_ft8 datei.wav [RxHz] [Rufzeichen] [Tiefe 1-3] [FminHz] [FmaxHz]'
+     stop 1
+  endif
+  call get_command_argument(1, fname)
+  nfqso=1500; mycall12=' '; ndepth=3; nfa=200; nfb=4000
+  if(nargs.ge.2) then; call get_command_argument(2,arg); read(arg,*,iostat=ios) nfqso; endif
+  if(nargs.ge.3) then; call get_command_argument(3,arg); mycall12=arg(1:12); endif
+  if(nargs.ge.4) then; call get_command_argument(4,arg); read(arg,*,iostat=ios) ndepth; endif
+  if(nargs.ge.5) then; call get_command_argument(5,arg); read(arg,*,iostat=ios) nfa; endif
+  if(nargs.ge.6) then; call get_command_argument(6,arg); read(arg,*,iostat=ios) nfb; endif
+  if(mycall12.eq.'-') mycall12=' '
+  ndepth=max(1,min(3,ndepth))
+
+! ---------- WAV lesen (RIFF, 16 Bit PCM, mono, 12000 Hz wie von WSJT-X gespeichert)
+  open(10, file=trim(fname), status='old', access='stream', form='unformatted', iostat=ios)
+  if(ios.ne.0) then
+     write(*,'(a)') 'FEHLER|Datei nicht lesbar: '//trim(fname)
+     stop 2
+  endif
+  read(10,iostat=ios) ckid, riffsize
+  if(ios.ne.0 .or. ckid.ne.'RIFF') then
+     write(*,'(a)') 'FEHLER|keine WAV-Datei'
+     stop 2
+  endif
+  read(10) ckid
+  nrate=0; nchan=0; nbits=0; found=.false.
+  do
+     read(10,iostat=ios) ckid, csize
+     if(ios.ne.0) exit
+     if(ckid.eq.'fmt ') then
+        read(10) fmt_tag, chans, srate, brate, balign, bits
+        nrate=srate; nchan=chans; nbits=bits
+        if(csize.gt.16) call skip(10, csize-16)
+     else if(ckid.eq.'data') then
+        found=.true.
+        exit
+     else
+        call skip(10, csize)
+     endif
+  enddo
+  if(.not.found .or. nbits.ne.16 .or. nchan.ne.1 .or. nrate.ne.12000) then
+     write(*,'(a,3i7)') 'FEHLER|WAV-Format nicht unterstuetzt (Rate/Kanaele/Bits):', nrate, nchan, nbits
+     stop 2
+  endif
+  nsamp=min(NPTS, csize/2)
+  iwave=0
+  read(10,iostat=ios) iwave(1:nsamp)
+  close(10)
+
+! ---------- UTC aus dem Dateinamen (yymmdd_hhmmss.wav)
+  nutc=0
+  k=index(fname,'.wav',back=.true.)
+  if(k.eq.0) k=index(fname,'.WAV',back=.true.)
+  if(k.gt.6) read(fname(k-6:k-1),*,iostat=ios) nutc
+  if(ios.ne.0) nutc=0
+
+! ---------- Wie jt9 beim Lesen von Dateien: Fruehdecodierung bei 41 und 47 Symbolen, dann voll (50)
+  hiscall12=' '; hisgrid=' '
+  ltry_a8=.false.; ldiskdat=.true.
+  nprinted=0
+  nzh=(/41,47,50/)
+  do i=1,3
+     nlen=nzh(i)*3456
+     id2a=0
+     id2a(1:min(nlen,NPTS))=iwave(1:min(nlen,NPTS))
+     newdat=.true.
+     call dec%decode(dxm_callback,id2a,0,nfqso,nfqso,newdat,nutc,nfa,nfb,  &
+          nzh(i),ndepth,0.0,0,.false.,.true.,ltry_a8,.false.,75,         &
+          mycall12,hiscall12,hisgrid,ldiskdat)
+  enddo
+  write(*,'(a)') 'ENDE'
+
+contains
+
+  subroutine skip(lun, n)
+    integer, intent(in) :: lun, n
+    character(len=1) :: c
+    integer :: j
+    do j=1,n
+       read(lun) c
+    enddo
+  end subroutine skip
+
+
+
+end program dxm_ft8

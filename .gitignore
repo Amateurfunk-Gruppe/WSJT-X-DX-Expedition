@@ -1,0 +1,28 @@
+# Nur Programmdateien gehen zu GitHub - alles andere bleibt im Ordner.
+/*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/Versionen.txt
+!/*.py
+!/*.pyw
+!/*.json
+!/cty.dat
+!/flags.zip
+!/Installieren.bat
+!/WSJT-X DX Expedition starten.bat
+!/decoder/
+!/flags/
+!/i18n/
+!/sounds/
+!/ui/
+!/widgets/
+
+# alte Dateien aus der Zeit vor der DX Expedition
+/DX-Monitor*
+# nie hochladen
+__pycache__/
+*.pyc
+*.adi
+*.ini
+/decoder/Quelltext/*.txt

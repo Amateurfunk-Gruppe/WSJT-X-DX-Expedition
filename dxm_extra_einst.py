@@ -1,0 +1,506 @@
+# -*- coding: utf-8 -*-
+"""Reiter „DX Expedition“ im Einstellungsfenster: die Einstellungen der ersten Version
+(Filter, gesuchte Rufzeichen/Länder, Ansagen, False Decodes, Karte, Darstellung).
+Gespeichert wird nur in den eigenen Einstellungen – WS.ini bleibt unberührt."""
+import os
+import threading
+import time
+
+from PyQt5.QtCore import Qt, QTimer
+
+from PyQt5.QtWidgets import (QCheckBox, QSlider, QGridLayout, QTableWidget, QTableWidgetItem, QHeaderView,
+                             QFileDialog, QAbstractItemView, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+                             QScrollArea, QSpinBox, QVBoxLayout, QWidget)
+
+HIER = os.path.dirname(os.path.abspath(__file__))
+TOENE = {"TonMich": ("Ich werde gerufen", "Ich-werde-gerufen.mp3"),
+         "TonLand": ("Gesuchtes Land gefunden", "Gesuchtes-Land-gefunden_1.mp3"),
+         "TonCall": ("Gesuchtes Rufzeichen gefunden", "Gesuchtes-Rufzeichen-gefunden_1.mp3")}
+TOENE_ALLE = dict(TOENE, TonDXE=("DX-Expedition gehört", "DX-Expedition.wav"))
+KONTINENTE = [("", "Alle"), ("EU", "Europa"), ("AF", "Afrika"), ("AS", "Asien"), ("NA", "Nordamerika"),
+              ("SA", "Südamerika"), ("OC", "Ozeanien"), ("AN", "Antarktis")]
+
+
+def ton_abspielen(datei, danach=None):
+    """MP3/WAV über Windows (MCI) abspielen, ohne die Oberfläche aufzuhalten.
+    danach: wird nach dem Ton aufgerufen (z. B. die Sprachausgabe), damit sich nichts überlagert."""
+    pfad = os.path.join(HIER, "sounds", datei)
+    if os.name != "nt" or not os.path.isfile(pfad):
+        if danach:
+            danach()
+        return
+
+    def lauf():
+        import ctypes
+        mci = ctypes.windll.winmm.mciSendStringW
+        alias = "dxe%d" % threading.get_ident()
+        mci('open "%s" type mpegvideo alias %s' % (pfad, alias), None, 0, None)
+        mci("play %s wait" % alias, None, 0, None)
+        mci("close %s" % alias, None, 0, None)
+        if danach:
+            danach()
+
+    threading.Thread(target=lauf, daemon=True).start()
+
+
+def dxe_ton_erzeugen(pfad):
+    """Eigenen Hinweiston erzeugen: zweimal „DX“ in Morse (-.. -..-), 750 Hz, etwa 22 WpM."""
+    import math
+    import struct
+    import wave
+    rate, ton, dit = 22050, 750.0, 0.055
+    folge = "-.. -..-   -.. -..-"
+    proben = []
+
+    def stueck(dauer, an):
+        n = int(rate * dauer)
+        rampe = int(rate * 0.005)
+        for i in range(n):
+            h = min(1.0, i / rampe, (n - 1 - i) / rampe) if an else 0.0
+            proben.append(int(26000 * h * math.sin(2 * math.pi * ton * i / rate)) if an else 0)
+
+    for z in folge:
+        if z == ".":
+            stueck(dit, True)
+        elif z == "-":
+            stueck(3 * dit, True)
+        else:
+            stueck(2 * dit, False)
+            continue
+        stueck(dit, False)
+    os.makedirs(os.path.dirname(pfad), exist_ok=True)
+    with wave.open(pfad, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(struct.pack("<%dh" % len(proben), *proben))
+
+
+def dxe_mp3():
+    """sounds/dx_expedition.mp3 (Groß-/Kleinschreibung egal), falls vorhanden – hat Vorrang vor dem Morse-Ton."""
+    ordner = os.path.join(HIER, "sounds")
+    try:
+        for n in os.listdir(ordner):
+            if n.lower().replace("-", "_") == "dx_expedition.mp3":
+                return os.path.join(ordner, n)
+    except OSError:
+        pass
+    return ""
+
+
+def ton_datei(art, m):
+    """Datei für eine Ansage. Bei der DX-Expedition: eigene Datei des Benutzers oder unser Morse-„DX“."""
+    if art != "TonDXE":
+        return TOENE_ALLE[art][1]
+    eigen = m.get("TonDXEDatei", "")
+    if eigen and os.path.isfile(eigen):
+        return eigen
+    mp3 = dxe_mp3()
+    if mp3:
+        return mp3
+    pfad = os.path.join(HIER, "sounds", "DX-Expedition.wav")
+    if not os.path.isfile(pfad):
+        try:
+            dxe_ton_erzeugen(pfad)
+        except Exception:
+            pfad = os.path.join(os.environ.get("LOCALAPPDATA", HIER), "WSJT-X DX Expedition", "DX-Expedition.wav")
+            if not os.path.isfile(pfad):
+                dxe_ton_erzeugen(pfad)
+    return pfad
+
+
+def liste(text):
+    return [t.strip().upper() for t in text.replace(";", ",").replace("\n", ",").split(",") if t.strip()]
+
+
+class Reiter(QScrollArea):
+    def __init__(self, app):
+        super().__init__()
+        self.app = app
+        m = app.E.m
+        self.setWidgetResizable(True)
+        innen = QWidget()
+        lay = QVBoxLayout(innen)
+
+        # --- Stationen / Filter ---
+        g = QGroupBox("Stationen-Tabelle und Karte: Filter")
+        f = QFormLayout(g)
+        self.snr = QComboBox()
+        import dxm_stationen as S
+        for key, name, _, _, tip in S.SNR_STUFEN:
+            self.snr.addItem("%s (%s)" % (name, tip), key)
+        self.snr.setCurrentIndex(max(0, self.snr.findData(m.get("StationenSNR", "all"))))
+        f.addRow("SNR-Stufe:", self.snr)
+        z = QHBoxLayout()
+        self.dmin, self.dmax = QSpinBox(), QSpinBox()
+        for sp, k, d in ((self.dmin, "DistMin", 0), (self.dmax, "DistMax", 0)):
+            sp.setRange(0, 20000)
+            sp.setSingleStep(500)
+            sp.setSuffix(" km")
+            sp.setValue(int(m.get(k, d) or 0))
+            sp.setSpecialValueText("—")
+        z.addWidget(QLabel("von"))
+        z.addWidget(self.dmin)
+        z.addWidget(QLabel("bis"))
+        z.addWidget(self.dmax)
+        z.addStretch(1)
+        f.addRow("Entfernung:", z)
+        self.kont = QComboBox()
+        for k, n in KONTINENTE:
+            self.kont.addItem(n, k)
+        self.kont.setCurrentIndex(max(0, self.kont.findData(m.get("Kontinent", ""))))
+        f.addRow("Kontinent:", self.kont)
+        self.cq = QCheckBox("nur Stationen, die CQ rufen")
+        self.cq.setChecked(bool(m.get("StationenCQ", False)))
+        self.band = QCheckBox("nur das aktuelle Band")
+        self.band.setChecked(bool(m.get("StationenBand", True)))
+        f.addRow("", self.cq)
+        f.addRow("", self.band)
+        self.ign = QLineEdit(", ".join(m.get("Ignorieren", [])))
+        self.ign.setPlaceholderText("Rufzeichen mit Komma getrennt (auch über den Knopf „Ignorieren“)")
+        f.addRow("Ignorieren:", self.ign)
+        lay.addWidget(g)
+
+        # --- DX-Expeditionen ---
+        g = QGroupBox("DX-Expeditionen: Ton, Ansage, Farbe")
+        v = QVBoxLayout(g)
+        v.addWidget(QLabel("Die Rufzeichen der DX-Expeditionen trägst du im Reiter „Gesucht & Alarm“ neben der Karte ein "
+                           "(oder mit der rechten Maustaste in der Bandaktivität). Hier stellst du Ton, Ansage und Farbe ein."))
+        f = QFormLayout()
+        zz = QHBoxLayout()
+        self.dxe_ton = QCheckBox("Ton abspielen")
+        self.dxe_ton.setChecked(bool(m.get("TonDXE", True)))
+        self.dxe_datei = QComboBox()
+        self.dxe_datei.addItem("dx_expedition.mp3 (Ordner sounds)" if dxe_mp3() else "„DX“ in Morse (eingebaut)", "")
+        eigen = m.get("TonDXEDatei", "")
+        if eigen:
+            self.dxe_datei.addItem(os.path.basename(eigen), eigen)
+            self.dxe_datei.setCurrentIndex(1)
+        waehlen = QPushButton("Eigene Datei …")
+        waehlen.clicked.connect(self._dxe_datei_waehlen)
+        hoeren = QPushButton("Anhören")
+        hoeren.clicked.connect(lambda: ton_abspielen(ton_datei("TonDXE", {"TonDXEDatei": self.dxe_datei.currentData()})))
+        for w in (self.dxe_ton, self.dxe_datei, waehlen, hoeren):
+            zz.addWidget(w)
+        zz.addStretch(1)
+        f.addRow("Ton:", zz)
+        self.dxe_spr = QCheckBox("Sprachausgabe: „DX-Expedition. Victor Kilo Neun …, Weihnachtsinsel“")
+        self.dxe_spr.setChecked(bool(m.get("Spr_TonDXE", True)))
+        f.addRow("Ansage:", self.dxe_spr)
+        self.dxe_farbe = QCheckBox("In Bandaktivität, Karte, Stationen und Wasserfall dunkelrot hervorheben")
+        self.dxe_farbe.setChecked(bool(m.get("DXEFarbe", True)))
+        f.addRow("Farbe:", self.dxe_farbe)
+        v.addLayout(f)
+        lay.addWidget(g)
+
+        # --- Gesucht + Ansagen ---
+        g = QGroupBox("Ansagen (Töne)")
+        f = QFormLayout(g)
+        f.addRow(QLabel("Gesuchte Rufzeichen und Länder: Reiter „Gesucht & Alarm“ neben der Karte."))
+        self.toene = {}
+        for k, (text, datei) in TOENE.items():
+            zz = QHBoxLayout()
+            cb = QCheckBox(text)
+            cb.setChecked(bool(m.get(k, True)))
+            test = QPushButton("Anhören")
+            test.clicked.connect(lambda _=False, d=datei: ton_abspielen(d))
+            zz.addWidget(cb)
+            zz.addWidget(test)
+            zz.addStretch(1)
+            self.toene[k] = cb
+            f.addRow("Ansage:" if k == "TonMich" else "", zz)
+        self.nur_cq = QCheckBox("Alarm nur, wenn die Station CQ ruft")
+        self.nur_cq.setChecked(bool(m.get("TonNurCQ", False)))
+        f.addRow("", self.nur_cq)
+        lay.addWidget(g)
+
+        # --- Sprachausgabe ---
+        g = QGroupBox("Sprachausgabe: Rufzeichen und Länder vorlesen (Windows-Stimme)")
+        f = QFormLayout(g)
+        self.spr_an = QCheckBox("Sprachausgabe einschalten")
+        self.spr_an.setChecked(bool(m.get("SprAn", False)))
+        f.addRow(self.spr_an)
+        raster = QGridLayout()
+        self.spr_was = {}
+        for i, (k, text, std) in enumerate((("TonMich", "Ich werde gerufen", True),
+                                            ("TonCall", "Gesuchtes Rufzeichen", True),
+                                            ("TonLand", "Gesuchtes Land", True),
+                                            ("NeuLand", "Neues Land (zum ersten Mal seit Programmstart)", False),
+                                            ("AlleCQ", "Jede Station, die CQ ruft (kann viel werden)", False))):
+            cb = QCheckBox(text)
+            cb.setChecked(bool(m.get("Spr_" + k, std)))
+            self.spr_was[k] = cb
+            raster.addWidget(cb, i // 2, i % 2)
+        f.addRow("Ansagen bei:", raster)
+        zz = QHBoxLayout()
+        self.spr_land = QCheckBox("Land")
+        self.spr_land.setChecked(bool(m.get("SprLand", True)))
+        self.spr_snr = QCheckBox("Signal (SNR)")
+        self.spr_snr.setChecked(bool(m.get("SprSNR", False)))
+        self.spr_km = QCheckBox("Entfernung")
+        self.spr_km.setChecked(bool(m.get("SprKm", False)))
+        zz.addWidget(QLabel("Rufzeichen, dazu:"))
+        for w in (self.spr_land, self.spr_snr, self.spr_km):
+            zz.addWidget(w)
+        zz.addStretch(1)
+        f.addRow("Inhalt:", zz)
+        self.spr_art = QComboBox()
+        self.spr_art.addItem("Buchstabe für Buchstabe (De, Enn, Neun, Err, E, Ha)", "buchstaben")
+        self.spr_art.addItem("Buchstabiertafel (Delta November Neun Romeo Echo Hotel)", "icao")
+        self.spr_art.setCurrentIndex(max(0, self.spr_art.findData(m.get("SprBuchstabieren", "buchstaben"))))
+        f.addRow("Rufzeichen sprechen:", self.spr_art)
+        self.spr_stimme = QComboBox()
+        sp = getattr(app, "sprecher", None)
+        self.spr_stimme.addItem("Automatisch (deutsche Stimme)", "")
+        for name, kultur in (sp.stimmen if sp else []):
+            self.spr_stimme.addItem("%s (%s)" % (name, kultur), name)
+        self.spr_stimme.setCurrentIndex(max(0, self.spr_stimme.findData(m.get("SprStimme", ""))))
+        f.addRow("Stimme:", self.spr_stimme)
+        zz = QHBoxLayout()
+        self.spr_tempo = QSlider(Qt.Horizontal)
+        self.spr_tempo.setRange(-5, 5)
+        self.spr_tempo.setValue(int(m.get("SprTempo", 0)))
+        self.spr_laut = QSlider(Qt.Horizontal)
+        self.spr_laut.setRange(10, 100)
+        self.spr_laut.setValue(int(m.get("SprLaut", 100)))
+        zz.addWidget(QLabel("Tempo"))
+        zz.addWidget(self.spr_tempo, 1)
+        zz.addSpacing(16)
+        zz.addWidget(QLabel("Lautstärke"))
+        zz.addWidget(self.spr_laut, 1)
+        probe = QPushButton("Probe")
+        probe.clicked.connect(self._probe)
+        zz.addSpacing(16)
+        zz.addWidget(probe)
+        f.addRow("Klang:", zz)
+        if sp is not None and sp.fehler:
+            f.addRow("", QLabel(sp.fehler))
+        lay.addWidget(g)
+
+        # --- Beta ---
+        g = QGroupBox("Beta (zum Ausprobieren, jederzeit abschaltbar)")
+        f = QFormLayout(g)
+        self.falsch = QCheckBox("False Decodes zeigen (lila, kursiv) – was WSJT-X als wahrscheinlich falsch verwirft")
+        self.falsch.setChecked(bool(m.get("FalseDecodes", False)))
+        f.addRow(self.falsch)
+        self.landneben = QCheckBox("Land neben dem Rufzeichen, z. B. DN9REH [Germany]")
+        self.landneben.setChecked(bool(m.get("LandNebenCall", True)))
+        f.addRow(self.landneben)
+        lay.addWidget(g)
+
+        # --- Uhrzeit ---
+        import dxm_zeit
+        g = QGroupBox("Uhrzeit-Abgleich (für FT8 muss die Uhr auf etwa 1 Sekunde stimmen)")
+        f = QFormLayout(g)
+        self.zeit_text = QLabel()
+        self.zeit_text.setWordWrap(True)
+        f.addRow("Stand:", self.zeit_text)
+        self.zeit_server = QComboBox()
+        self.zeit_server.setEditable(True)
+        for sv, name in zip(dxm_zeit.SERVER, ("PTB Braunschweig 1", "PTB Braunschweig 2", "NTP-Pool Deutschland", "Microsoft")):
+            self.zeit_server.addItem(sv)
+            self.zeit_server.setItemData(self.zeit_server.count() - 1, name, Qt.ToolTipRole)
+        self.zeit_server.setCurrentText(m.get("ZeitServer") or dxm_zeit.SERVER[0])
+        f.addRow("Zeitserver:", self.zeit_server)
+        zz = QHBoxLayout()
+        pr = QPushButton("Jetzt prüfen")
+        pr.clicked.connect(self._zeit_pruefen)
+        aus = QPushButton("Im Programm ausgleichen")
+        aus.setToolTip("Empfang, Senden und Uhr im Programm rechnen mit der richtigen Zeit.\n"
+                       "Die Windows-Uhr bleibt unverändert, keine Administratorrechte nötig.")
+        aus.clicked.connect(lambda: (self.app.zeit.im_programm_ausgleichen(), self.zeit_neu()))
+        win = QPushButton("Windows-Uhr stellen …")
+        win.setToolTip("Stellt die Uhr von Windows selbst. Windows fragt dabei nach dem Administratorrecht.")
+        win.clicked.connect(self._windows_stellen)
+        nul = QPushButton("Korrektur zurücksetzen")
+        nul.clicked.connect(lambda: (self.app.zeit.zuruecksetzen(), self.zeit_neu()))
+        for b in (pr, aus, win, nul):
+            zz.addWidget(b)
+        zz.addStretch(1)
+        f.addRow("", zz)
+        zz = QHBoxLayout()
+        self.zeit_auto = QCheckBox("Automatisch abgleichen alle")
+        self.zeit_auto.setChecked(bool(m.get("ZeitAuto", False)))
+        self.zeit_min = QComboBox()
+        for mi in (15, 30, 60, 120):
+            self.zeit_min.addItem("%d Minuten" % mi, mi)
+        self.zeit_min.setCurrentIndex(max(0, self.zeit_min.findData(int(m.get("ZeitMinuten", 30)))))
+        zz.addWidget(self.zeit_auto)
+        zz.addWidget(self.zeit_min)
+        zz.addWidget(QLabel("(Zeitserver, im Programm ausgleichen – auch beim Start)"))
+        zz.addStretch(1)
+        f.addRow("", zz)
+        self.zeit_dt = QCheckBox("Ohne Internet: aus den empfangenen Signalen (DT) abgleichen")
+        self.zeit_dt.setToolTip("Liegen die starken Stationen im Mittel deutlich neben DT 0, geht die eigene Uhr falsch.\n"
+                                "Das Programm stellt dann in kleinen Schritten nach – ideal für DX-Expeditionen ohne Internet.")
+        self.zeit_dt.setChecked(bool(m.get("ZeitDT", False)))
+        f.addRow("", self.zeit_dt)
+        lay.addWidget(g)
+        self.zeit_neu()
+
+        # --- Karte ---
+        g = QGroupBox("Karte")
+        f = QFormLayout(g)
+        self.stil = QComboBox()
+        import dxm_kacheln as K
+        for key, name, _, _ in K.STILE[:3]:
+            self.stil.addItem(name, key)
+        self.stil.addItem("Erdkugel (NASA)", "globus")
+        self.stil.addItem(K.STILE[3][1], "builtin")
+        self.stil.setCurrentIndex(max(0, self.stil.findData(m.get("KarteStil", "night"))))
+        f.addRow("Kartenart:", self.stil)
+        self.grau = QCheckBox("Graulinie (Tag/Nacht)")
+        self.grau.setChecked(bool(m.get("KarteGrau", True)))
+        self.zeiten = QCheckBox("Zeiten an den Schildern („jetzt“, „3 Min.“)")
+        self.zeiten.setChecked(bool(m.get("KarteZeiten", True)))
+        self.namen = QCheckBox("Rufzeichen und Fahnen auf der Karte")
+        self.namen.setChecked(bool(m.get("KarteNamen", True)))
+        self.alter = QComboBox()
+        from dxm_karte import ALTER_MINUTEN, alter_name
+        for mi in ALTER_MINUTEN:
+            self.alter.addItem(alter_name(mi, True), mi)
+        self.alter.setCurrentIndex(max(0, self.alter.findData(int(m.get("KarteAlter", 15)))))
+        for w in (self.grau, self.zeiten, self.namen):
+            f.addRow(w)
+        f.addRow("Stationen zeigen, gehört in den letzten:", self.alter)
+        lay.addWidget(g)
+
+        # --- Darstellung ---
+        g = QGroupBox("Darstellung")
+        f = QFormLayout(g)
+        self.dunkel = QCheckBox("Dunkel (Polar Blau)")
+        self.dunkel.setChecked(bool(m.get("Dunkel", False)))
+        f.addRow(self.dunkel)
+        self.archiv = QCheckBox("Empfangenes nach einem Neustart wiederherstellen (Karte, Stationen, Bandaktivität – bis 24 Std.)")
+        self.archiv.setChecked(bool(m.get("ArchivAn", True)))
+        f.addRow(self.archiv)
+        self.zeileninfo = QCheckBox("Bandaktivität / Rx-Frequenz: Info-Fenster, wenn die Maus auf einer Zeile steht – nach")
+        self.zeileninfo.setChecked(bool(m.get("ZeilenInfo", True)))
+        self.zeileninfo_ms = QComboBox()
+        for ms, t in ((0, "sofort"), (200, "0,2 Sekunden"), (400, "0,4 Sekunden"), (700, "0,7 Sekunden"),
+                      (1000, "1 Sekunde"), (2000, "2 Sekunden")):
+            self.zeileninfo_ms.addItem(t, ms)
+        self.zeileninfo_ms.setCurrentIndex(max(0, self.zeileninfo_ms.findData(int(m.get("ZeilenInfoMs", 400)))))
+        zz = QHBoxLayout()
+        zz.addWidget(self.zeileninfo)
+        zz.addWidget(self.zeileninfo_ms)
+        zz.addStretch(1)
+        f.addRow(zz)
+        self.doppel = QCheckBox("Doppelklick auf eine Zeile übernimmt die Station (wie WSJT-X) – sonst Knopf „Übernehmen“ im Info-Fenster")
+        self.doppel.setChecked(bool(m.get("DoppelklickUebernehmen", False)))
+        f.addRow(self.doppel)
+        self.bandweg = QCheckBox("Beim Wechsel auf ein anderes Band alles Gehörte aus der Anzeige nehmen")
+        self.bandweg.setChecked(bool(m.get("BandWechselLoeschen", True)))
+        f.addRow(self.bandweg)
+        self.log73 = QCheckBox("Automatisch ins Logbuch, sobald ich oder die Gegenstation 73 / RR73 sendet (ohne Rückfrage)")
+        self.log73.setChecked(bool(m.get("Log73", True)))
+        f.addRow(self.log73)
+        self.sprache = QComboBox()
+        self.sprache.addItem("Deutsch", "de")
+        self.sprache.addItem("English", "en")
+        self.sprache.setCurrentIndex(max(0, self.sprache.findData(m.get("Sprache", "de"))))
+        f.addRow("Sprache (nach Neustart):", self.sprache)
+        lay.addWidget(g)
+        lay.addStretch(1)
+        self.setWidget(innen)
+
+    def zeit_neu(self):
+        import dxm_zeit
+        z = getattr(self.app, "zeit", None)
+        k = dxm_zeit.korrektur
+        txt = z.text if z else ""
+        txt += "<br>Korrektur im Programm: <b>%s s</b>" % dxm_zeit.zahl(k) if abs(k) >= 0.005 else "<br>Korrektur im Programm: keine"
+        self.zeit_text.setText(txt)
+
+    def _zeit_pruefen(self):
+        self.app.E.m["ZeitServer"] = self.zeit_server.currentText().strip()
+        self.zeit_text.setText("Frage %s …" % self.app.E.m["ZeitServer"])
+        self.app.zeit.pruefen()
+
+    def _windows_stellen(self):
+        import os
+        import dxm_zeit
+        from PyQt5.QtWidgets import QMessageBox
+        z = self.app.zeit
+        if os.name != "nt":
+            QMessageBox.information(self, "Uhrzeit", "Das geht nur unter Windows.")
+            return
+        if z.letzte_abw is None or time.time() - z.letzte_zeit > 600:
+            QMessageBox.information(self, "Uhrzeit", "Bitte zuerst „Jetzt prüfen“ drücken.")
+            return
+        abw = z.letzte_abw
+        if QMessageBox.question(self, "Windows-Uhr stellen",
+                                "Die Windows-Uhr um %s Sekunden verstellen?\n\nWindows fragt gleich nach dem Administratorrecht."
+                                % dxm_zeit.zahl(abw)) != QMessageBox.Yes:
+            return
+        if dxm_zeit.windows_uhr_stellen(abw):
+            z.zuruecksetzen()                          # Windows-Uhr stimmt jetzt – keine doppelte Korrektur
+            QTimer.singleShot(5000, z.pruefen)         # danach noch einmal prüfen
+            self.zeit_text.setText("Windows-Uhr wird gestellt … in ein paar Sekunden wird neu geprüft.")
+        else:
+            QMessageBox.warning(self, "Uhrzeit", "Die Windows-Uhr wurde nicht gestellt (abgelehnt oder nicht möglich).")
+
+    def _dxe_datei_waehlen(self):
+        pfad, _ = QFileDialog.getOpenFileName(self, "Ton für DX-Expedition", os.path.join(HIER, "sounds"),
+                                              "Töne (*.mp3 *.wav);;Alle Dateien (*)")
+        if pfad:
+            i = self.dxe_datei.findData(pfad)
+            if i < 0:
+                self.dxe_datei.addItem(os.path.basename(pfad), pfad)
+                i = self.dxe_datei.count() - 1
+            self.dxe_datei.setCurrentIndex(i)
+
+    def _probe(self):
+        import dxm_sprache
+        sp = getattr(self.app, "sprecher", None)
+        if sp is None:
+            return
+        sp.einstellen(self.spr_stimme.currentData() or None, self.spr_tempo.value(), self.spr_laut.value())
+        rz = dxm_sprache.rufzeichen_sprechen("JA1XYZ", self.spr_art.currentData())
+        text = "Gesuchtes Land. Japan. " + rz if self.spr_land.isChecked() else "Gesuchtes Land. " + rz
+        if self.spr_snr.isChecked():
+            text += ". Signal minus 12"
+        if self.spr_km.isChecked():
+            text += ". 9240 Kilometer"
+        sp.sagen(text)
+
+    def uebernehmen(self):
+        m = self.app.E.m
+        m["TonDXE"], m["TonDXEDatei"] = self.dxe_ton.isChecked(), self.dxe_datei.currentData() or ""
+        m["Spr_TonDXE"], m["DXEFarbe"] = self.dxe_spr.isChecked(), self.dxe_farbe.isChecked()
+        m["SprAn"] = self.spr_an.isChecked()
+        for k, cb in self.spr_was.items():
+            m["Spr_" + k] = cb.isChecked()
+        m["SprLand"], m["SprSNR"], m["SprKm"] = self.spr_land.isChecked(), self.spr_snr.isChecked(), self.spr_km.isChecked()
+        m["SprBuchstabieren"] = self.spr_art.currentData()
+        m["SprStimme"] = self.spr_stimme.currentData()
+        m["SprTempo"], m["SprLaut"] = self.spr_tempo.value(), self.spr_laut.value()
+        if getattr(self.app, "sprecher", None):
+            self.app.sprache_einstellen()
+        m["StationenSNR"] = self.snr.currentData()
+        m["DistMin"], m["DistMax"] = self.dmin.value(), self.dmax.value()
+        m["Kontinent"] = self.kont.currentData()
+        m["StationenCQ"], m["StationenBand"] = self.cq.isChecked(), self.band.isChecked()
+        m["Ignorieren"] = liste(self.ign.text())
+        for k, cb in self.toene.items():
+            m[k] = cb.isChecked()
+        m["TonNurCQ"] = self.nur_cq.isChecked()
+        m["FalseDecodes"] = self.falsch.isChecked()
+        m["LandNebenCall"] = self.landneben.isChecked()
+        m["KarteStil"] = self.stil.currentData()
+        m["KarteGrau"], m["KarteZeiten"], m["KarteNamen"] = self.grau.isChecked(), self.zeiten.isChecked(), self.namen.isChecked()
+        m["KarteAlter"] = self.alter.currentData()
+        m["Sprache"] = self.sprache.currentData()
+        m["ArchivAn"] = self.archiv.isChecked()
+        m["Log73"] = self.log73.isChecked()
+        m["BandWechselLoeschen"] = self.bandweg.isChecked()
+        m["ZeilenInfo"] = self.zeileninfo.isChecked()
+        m["ZeilenInfoMs"] = self.zeileninfo_ms.currentData()
+        m["DoppelklickUebernehmen"] = self.doppel.isChecked()
+        m["ZeitServer"] = self.zeit_server.currentText().strip()
+        m["ZeitAuto"], m["ZeitMinuten"] = self.zeit_auto.isChecked(), self.zeit_min.currentData()
+        m["ZeitDT"] = self.zeit_dt.isChecked()
+        if getattr(self.app, "zeit", None):
+            self.app.zeit.einstellen()
+        dunkel = self.dunkel.isChecked()
+        self.app.extras_anwenden(dunkel)
