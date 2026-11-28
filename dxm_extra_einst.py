@@ -374,13 +374,13 @@ class Reiter(QScrollArea):
         self.archiv = QCheckBox("Empfangenes nach einem Neustart wiederherstellen (Karte, Stationen, Bandaktivität – bis 24 Std.)")
         self.archiv.setChecked(bool(m.get("ArchivAn", True)))
         f.addRow(self.archiv)
-        self.zeileninfo = QCheckBox("Bandaktivität / Rx-Frequenz: Info-Fenster, wenn die Maus auf einer Zeile steht – nach")
+        self.zeileninfo = QCheckBox("Bandaktivität / Rx-Frequenz: Klick auf eine Zeile öffnet das Info-Fenster – beim Darüberfahren:")
         self.zeileninfo.setChecked(bool(m.get("ZeilenInfo", True)))
         self.zeileninfo_ms = QComboBox()
-        for ms, t in ((0, "sofort"), (200, "0,2 Sekunden"), (400, "0,4 Sekunden"), (700, "0,7 Sekunden"),
-                      (1000, "1 Sekunde"), (2000, "2 Sekunden")):
+        for ms, t in ((-1, "nichts (nur Klick)"), (0, "sofort"), (400, "nach 0,4 Sekunden"), (1000, "nach 1 Sekunde"),
+                      (2000, "nach 2 Sekunden")):
             self.zeileninfo_ms.addItem(t, ms)
-        self.zeileninfo_ms.setCurrentIndex(max(0, self.zeileninfo_ms.findData(int(m.get("ZeilenInfoMs", 400)))))
+        self.zeileninfo_ms.setCurrentIndex(max(0, self.zeileninfo_ms.findData(int(m.get("ZeilenHoverMs", -1)))))
         zz = QHBoxLayout()
         zz.addWidget(self.zeileninfo)
         zz.addWidget(self.zeileninfo_ms)
@@ -389,6 +389,21 @@ class Reiter(QScrollArea):
         self.doppel = QCheckBox("Doppelklick auf eine Zeile übernimmt die Station (wie WSJT-X) – sonst Knopf „Übernehmen“ im Info-Fenster")
         self.doppel.setChecked(bool(m.get("DoppelklickUebernehmen", False)))
         f.addRow(self.doppel)
+        self.cq_zusatz = QComboBox()
+        self.cq_zusatz.setEditable(True)
+        for t in ("", "QRP", "DX", "POTA", "SOTA", "EU", "NA", "TEST"):
+            self.cq_zusatz.addItem(t)
+        self.cq_zusatz.setCurrentText(str(m.get("CQZusatz", "")))
+        self.cq_zusatz.setToolTip("Wird in den CQ eingefügt, z. B. „CQ QRP DN9REH JN59“.\n"
+                                  "Erlaubt sind 1–4 Buchstaben (QRP, DX, POTA …) oder 3 Ziffern.\n"
+                                  "Leer = normaler CQ.")
+        self.cq_zusatz.setMaximumWidth(110)
+        zc = QHBoxLayout()
+        zc.addWidget(QLabel("CQ-Zusatz:"))
+        zc.addWidget(self.cq_zusatz)
+        zc.addWidget(QLabel("z. B. QRP → „CQ QRP DN9REH JN59“"))
+        zc.addStretch(1)
+        f.addRow(zc)
         self.bandweg = QCheckBox("Beim Wechsel auf ein anderes Band alles Gehörte aus der Anzeige nehmen")
         self.bandweg.setChecked(bool(m.get("BandWechselLoeschen", True)))
         f.addRow(self.bandweg)
@@ -495,8 +510,13 @@ class Reiter(QScrollArea):
         m["Log73"] = self.log73.isChecked()
         m["BandWechselLoeschen"] = self.bandweg.isChecked()
         m["ZeilenInfo"] = self.zeileninfo.isChecked()
-        m["ZeilenInfoMs"] = self.zeileninfo_ms.currentData()
+        m["ZeilenHoverMs"] = self.zeileninfo_ms.currentData()
         m["DoppelklickUebernehmen"] = self.doppel.isChecked()
+        import re as _re
+        z = self.cq_zusatz.currentText().strip().upper()
+        m["CQZusatz"] = z if _re.fullmatch(r"[A-Z]{1,4}|\d{3}", z) else ""
+        if getattr(self.app, "genStdMsgs", None):
+            self.app.genStdMsgs(schritt=False)
         m["ZeitServer"] = self.zeit_server.currentText().strip()
         m["ZeitAuto"], m["ZeitMinuten"] = self.zeit_auto.isChecked(), self.zeit_min.currentData()
         m["ZeitDT"] = self.zeit_dt.isChecked()

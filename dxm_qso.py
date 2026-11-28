@@ -106,6 +106,17 @@ class SendeSteuerung:
         return t.strip().upper()
 
     def _naechste(self, n):
+        if n != getattr(self, "ntx", None):
+            import sys as _s
+            try:
+                wer = _s._getframe(1).f_code.co_name
+            except Exception:
+                wer = "?"
+            try:
+                from dxmonitor import log
+                log("Auto-Seq: nächste Nachricht Tx%d (%s), DX %s" % (n, wer, self.dxCallEntry.text().strip()))
+            except Exception:
+                pass
         self.ntx = n
         getattr(self, "txrb%d" % n).setChecked(True)
 
@@ -190,6 +201,11 @@ class SendeSteuerung:
             return
         self._tx_per = per
         self._tx_msg = msg
+        try:
+            from dxmonitor import log
+            log("Tx%d: %s (Rapport-Feld %d, Auto %s)" % (self.ntx, msg, self.rptSpinBox.value(), self.rapport_auto()))
+        except Exception:
+            pass
         self.sender.senden(msg, float(self.TxFreqSpinBox.value()), per * PERIODE)
 
     def _rapport_auffrischen(self, jetzt):
@@ -332,6 +348,11 @@ class SendeSteuerung:
     def _cq_antwort_waehlen(self):
         wahl = self.respondComboBox.currentIndex()      # 0 None, 1 First, 2 Max Dist, 3 Max dB, 4 Min dB
         liste, self._anrufer = self._anrufer, []
+        try:
+            from dxmonitor import log
+            log("CQ-Antwort: %d Anrufer %s, Auswahl %d, Tx%d" % (len(liste), [d["msg"] for d in liste], wahl, self.ntx))
+        except Exception:
+            pass
         if wahl == 0 or not liste or self.ntx != 6:
             return
         a = dxm_cty.grid_to_ll(self.my_grid)

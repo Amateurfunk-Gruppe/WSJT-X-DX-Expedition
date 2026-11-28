@@ -3,6 +3,39 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.1.47  (28.11.2026 14:30)
+  - Karte: Stationen im QSO bekommen kein Schild mehr, nur noch einen kleinen blassen Punkt
+    (unter den anderen). Die durchsichtigen Schilder lagen übereinander und machten die Karte
+    unlesbar. Maus auf den Punkt: „im QSO mit …“; Klick: Info-Fenster.
+    „nur CQ“ an: diese Punkte verschwinden ganz.
+
+v1.1.46  (28.11.2026 14:20)
+  - Kartenleiste: Die Knöpfe Alle zeigen, Welt, Als Bild, Herunterladen und Reset standen in der
+    zweiten Zeile ganz rechts außen und waren je nach Fensterbreite kaum zu finden. Jetzt stehen
+    sie direkt neben „Gearbeitet“, dahinter die Anzahl der Stationen.
+
+v1.1.45  (28.11.2026 14:10)
+  - Karte und Erdkugel: CQ-Rufe erkennbar, damit man kein laufendes QSO stört.
+    CQ: grüner Ring um den Punkt und ein grünes „CQ“ vorne im Schild – frei zum Anrufen.
+    Im QSO: Punkt und Schild blass, dazu „↔ Gegenstation“ (z. B. „VK6ABC ↔ DK8NE“).
+    Nach 73/RR73 gilt die Station wieder als frei. Wer dich ruft, ist nie blass.
+  - Neuer Haken „nur CQ“: zeigt nur Stationen, die gerade CQ rufen (und wer dich ruft).
+  - Kartenleiste zweizeilig, damit keine Beschriftung mehr abgeschnitten wird.
+
+v1.1.44  (28.11.2026 13:55)
+  - Bandaktivität / Rx-Frequenz: Das Info-Fenster kommt nicht mehr beim Darüberfahren mit der
+    Maus. Ein Klick auf eine Zeile öffnet es (mit „Übernehmen“), ein zweiter Klick auf dieselbe
+    Zeile oder Esc schließt es. Sonst passiert beim Bewegen der Maus nichts.
+    (Wer es doch beim Darüberfahren will: Einstellungen → DX Expedition → Darstellung.)
+  - Protokoll: jede Aussendung (Tx-Nummer, Text, Rapport), jeder Wechsel der nächsten Nachricht
+    und jede CQ-Antwort-Auswahl werden mitgeschrieben – zur Fehlersuche beim Rapport -15.
+
+v1.1.43  (28.11.2026 13:45)
+  - CQ-Zusatz: Einstellungen → DX Expedition → Darstellung → „CQ-Zusatz“ (QRP, DX, POTA, SOTA,
+    EU, NA, TEST oder eigener Text). Tx6 wird dann z. B. „CQ QRP DN9REH JN59“ – eine normale
+    FT8-Nachricht, die jedes FT8-Programm versteht. Erlaubt sind 1–4 Buchstaben oder 3 Ziffern;
+    Ungültiges wird ignoriert. Leer = normaler CQ.
+
 v1.1.42  (28.11.2026 13:35)
   - Neben dem Feld „Rapport“: Haken „Auto“ (an = Vorgabe). An: der Rapport ist immer das SNR,
     mit dem die Gegenstation zuletzt gehört wurde; das Feld ist grau und zeigt nur an.

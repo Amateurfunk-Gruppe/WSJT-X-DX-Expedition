@@ -59,22 +59,41 @@ def blase(p, x, y, s, karte, hover_rects=None):
     band = BAND_FARBE.get(s["band"], "#9db4e6")
     treffer = kat in KAT_FARBE
     p.setRenderHint(QPainter.Antialiasing)
-    r = 8 if treffer else (6 if s["cq"] else 5)
+    # CQ oder im QSO? Wer gerade mit jemandem funkt, wird blass gezeichnet – nicht dazwischenrufen.
+    cq = bool(s.get("cq")) and not s.get("empf")
+    partner = qso_partner(s)
+    beschaeftigt = bool(partner) and kat != "me" and not s.get("empf")
+    p.setOpacity(0.5 if beschaeftigt else 1.0)
+    r = 8 if treffer else (6 if cq else (4 if beschaeftigt else 5))
+    if cq:                                       # CQ: grüner Ring – diese Station ruft, frei zum Anrufen
+        p.setPen(QPen(QColor("#16a34a"), 3))
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(QPointF(x, y), r + 4, r + 4)
     p.setPen(QPen(QColor(KAT_FARBE[kat]) if treffer else QColor(0, 0, 0, 170), 3 if treffer else 1.2))
     p.setBrush(QColor(band))
     p.drawEllipse(QPointF(x, y), r, r)
     zeit = karte.cbZeiten.isChecked()
     namen = karte.cbNamen.isChecked()
+    if beschaeftigt:
+        # im QSO: nur ein kleiner blasser Punkt, kein Schild – sonst überdecken sich die Schilder.
+        # Rufzeichen und Gegenstation zeigt der Hinweis bzw. das Info-Fenster.
+        p.setOpacity(1.0)
+        return None
     if not (namen or zeit or treffer):
         return None
     teile = []
     if namen or treffer:
         teile.append(s["call"])
+        if beschaeftigt:
+            teile.append("↔ " + partner)
     if s.get("empf") and s.get("snr") is not None:
         teile.append("%+d dB" % s["snr"])
     if zeit:
         teile.append(alter_text(s["t"]))
     text = " · ".join(teile)
+    if cq:
+        teile.insert(0, "CQ")
+        text = " · ".join(teile)
     bg = QColor(KAT_FARBE[kat]) if treffer else QColor(band)
     fg = QColor("#ffffff") if kat == "dxe" else QColor("#111111") if treffer else (QColor("#10200a") if band in HELLE_BAENDER else QColor("#ffffff"))
     f = QFont("Segoe UI", 8, QFont.Bold)
@@ -91,9 +110,33 @@ def blase(p, x, y, s, karte, hover_rects=None):
     if pm:
         p.drawPixmap(int(tx), int(rect.center().y() - pm.height() / 2), pm)
         tx += pm.width() + 4
+    if cq:                                       # „CQ“ als grünes Kästchen vorne im Schild
+        cqb = fm.horizontalAdvance("CQ") + 8
+        teil = text[len("CQ · "):]
+        kasten = QRectF(tx - 2, rect.top() + 2, cqb, rect.height() - 4)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#16a34a"))
+        p.drawRoundedRect(kasten, 3, 3)
+        p.setPen(QColor("#ffffff"))
+        p.drawText(kasten, Qt.AlignCenter, "CQ")
+        tx += cqb + 3
+        text = teil
     p.setPen(fg)
     p.drawText(QRectF(tx, rect.top(), rect.right() - tx, rect.height()), Qt.AlignVCenter | Qt.AlignLeft, text)
+    p.setOpacity(1.0)
     return rect
+
+
+def qso_partner(s):
+    """Gegenstation, wenn die letzte Nachricht an jemanden ging („DK8NE R9FFH JO32“ → DK8NE), sonst ''.
+    Nach 73/RR73 ist das QSO vorbei – dann nicht mehr beschäftigt."""
+    w = (s.get("msg") or "").split()
+    if not w or w[0] in ("CQ", "QRZ", "DE") or s.get("cq"):
+        return ""
+    if any(x in ("73", "RR73") for x in w):
+        return ""
+    ziel = w[0].strip("<>")
+    return "" if ziel in ("...", "", s.get("call")) else ziel
 
 
 def eigene_blase(p, x, y, text):
@@ -118,14 +161,14 @@ class StationItem(QGraphicsItem):
         super().__init__()
         self.karte, self.s = karte, s
         self.setFlag(QGraphicsItem.ItemIgnoresTransformations)
-        self.setZValue(25 if karte.kategorie(s) in KAT_FARBE else 20)
+        self.setZValue(25 if karte.kategorie(s) in KAT_FARBE else (15 if qso_partner(s) else 20))
         self.setData(0, s["call"])
         self.setData(1, s["grid"])
         self.setToolTip(karte.tooltip(s))
         self.setAcceptHoverEvents(True)
 
     def boundingRect(self):
-        return QRectF(-12, -40, 260, 54)
+        return QRectF(-16, -40, 330, 58)
 
     def shape(self):
         pfad = QPainterPath()
@@ -542,6 +585,11 @@ class Karte(QWidget):
         self.pskNeu.clicked.connect(self._psk_jetzt)
         self.pskNeu.setFixedWidth(self.pskNeu.fontMetrics().horizontalAdvance("Aktualisieren (4:59)") + 24)
         self._gearbeitet_knopf(m)
+        self.cbNurCQ = QCheckBox("nur CQ")
+        self.cbNurCQ.setToolTip("Nur Stationen zeigen, die gerade CQ rufen (grüner Ring, „CQ“ im Schild).\n"
+                                "Stationen, die dich rufen, bleiben immer sichtbar.\n"
+                                "Ohne Haken: Stationen im QSO sind blass und zeigen „↔ Gegenstation“.")
+        self.cbNurCQ.setChecked(bool(m.get("KarteNurCQ", False)))
         self.cbNurBand = QCheckBox("nur akt. Band")
         self.cbNurBand.setToolTip("Nur Stationen auf dem aktuellen Band zeigen")
         self.cbNurBand.setChecked(m.get("KarteBand", True))
@@ -568,13 +616,24 @@ class Karte(QWidget):
         self.reset.clicked.connect(self.zuruecksetzen)
         self.info = QLabel("")
         self.alter.setToolTip("Stationen zeigen, die in dieser Zeit gehört wurden")
-        for w in (QLabel("Karte:"), self.auswahl, self.cbNamen, self.cbZeiten, self.cbGray, self.cbNurBand, self.cbWer, self.pskNeu, self.cbWellen, self.gearb,
-                  QLabel("gehört:"), self.alter):
+        # zwei Zeilen, damit nichts abgeschnitten wird: oben Kartenart und was gezeigt wird, unten Knöpfe
+        for w in (QLabel("Karte:"), self.auswahl, self.cbNamen, self.cbZeiten, self.cbGray, self.cbNurBand, self.cbNurCQ,
+                  self.cbWellen, QLabel("gehört:"), self.alter):
             leiste.addWidget(w)
         leiste.addStretch(1)
-        for w in (self.info, self.dl, self.bild, self.alle, self.welt, self.reset):
-            leiste.addWidget(w)
         lay.addLayout(leiste)
+        # zweite Zeile: alle Knöpfe links beieinander, die Anzahl Stationen dahinter
+        leiste2 = QHBoxLayout()
+        leiste2.setContentsMargins(4, 0, 4, 0)
+        for w in (self.cbWer, self.pskNeu, self.gearb):
+            leiste2.addWidget(w)
+        leiste2.addSpacing(16)
+        for w in (self.alle, self.welt, self.bild, self.dl, self.reset):
+            leiste2.addWidget(w)
+        leiste2.addSpacing(12)
+        leiste2.addWidget(self.info)
+        leiste2.addStretch(1)
+        lay.addLayout(leiste2)
         from dxm_globus import Globus
         self.globus = Globus(self)
         self.stapel = QStackedWidget()
@@ -590,7 +649,7 @@ class Karte(QWidget):
                             "QPushButton:hover{background:#f0f0f0}")
             b.move(10, 10 + i * 27)
             b.clicked.connect(lambda _=False, f=f: self.zoom_schritt(f))
-        for cb in (self.cbGray, self.cbNamen, self.cbNurBand, self.cbZeiten):
+        for cb in (self.cbGray, self.cbNamen, self.cbNurBand, self.cbZeiten, self.cbNurCQ):
             cb.toggled.connect(self._optionen)
         self.alter.currentIndexChanged.connect(self._optionen)
         from dxm_werhoert import WerHoert
@@ -758,6 +817,7 @@ class Karte(QWidget):
     def _optionen(self, *_):
         m = self.app.E.m
         m["KarteGrau"], m["KarteNamen"], m["KarteBand"] = self.cbGray.isChecked(), self.cbNamen.isChecked(), self.cbNurBand.isChecked()
+        m["KarteNurCQ"] = self.cbNurCQ.isChecked()
         m["KarteZeiten"] = self.cbZeiten.isChecked()
         m["KarteAlter"] = self.alter.currentData()
         self.kacheln.update()
@@ -904,11 +964,17 @@ class Karte(QWidget):
         band = self._band()
         return [s for s in list(self.stationen.values()) + self._empf_sichtbar()
                 if s["t"] >= grenze and (not self.cbNurBand.isChecked() or s["band"] == band) and self.pos(s)
-                and s["call"] not in self.app.E.m.get("Ignorieren", [])]
+                and s["call"] not in self.app.E.m.get("Ignorieren", []) and self._cq_filter(s)]
+
+    def _cq_filter(self, s):
+        if not self.cbNurCQ.isChecked() or s.get("empf") or s.get("cq"):
+            return True
+        return self.kategorie(s) == "me"
 
     def tooltip(self, s):
         land = self.app.cty.name(s["lk"]["e"], self.app.lang) if s["lk"] else ""
-        return "%s%s\nKlick: Infos · Doppelklick: übernehmen" % (s["call"], "  ·  " + land if land else "")
+        zustand = "ruft CQ" if s.get("cq") else ("im QSO mit " + qso_partner(s) if qso_partner(s) else "")
+        return "%s%s%s\nKlick: Infos" % (s["call"], "  ·  " + land if land else "", "\n" + zustand if zustand else "")
 
     def flagge(self, s):
         code = self.app.cty.flag(s["lk"]["e"]) if s["lk"] else ""
@@ -955,6 +1021,8 @@ class Karte(QWidget):
         for alt in self.items.pop(call, []):
             self.scene.removeItem(alt)
         if self.cbNurBand.isChecked() and s["band"] != self._band():
+            return
+        if not self._cq_filter(s):
             return
         if call in self.app.E.m.get("Ignorieren", []):
             return

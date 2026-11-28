@@ -102,10 +102,11 @@ class DisplayText(QTextBrowser):
         # erst wenn die Maus kurz still auf einer Zeile steht (Einstellungen → DX Expedition → Darstellung)
         if self._info_pos is None or (e.pos() - self._info_pos).manhattanLength() > 3:
             self._info_pos = e.pos()
-            ms = int(self.app.E.m.get("ZeilenInfoMs", 400)) if self.app else 400
-            if ms <= 0:
+            # Darüberfahren öffnet nichts mehr (Wunsch: nervt) – außer es ist ausdrücklich eingestellt
+            ms = int(self.app.E.m.get("ZeilenHoverMs", -1)) if self.app else -1
+            if ms == 0:
                 self._info_zeigen()
-            else:
+            elif ms > 0:
                 self._info_uhr.start(ms)
 
     def leaveEvent(self, e):
@@ -306,6 +307,16 @@ class DisplayText(QTextBrowser):
         super().mousePressEvent(e)
         if e.button() == Qt.LeftButton:
             self._zeile_markieren(e.pos())
+            # Klick auf eine Zeile: Info-Fenster mit „Übernehmen“; Klick auf die markierte Zeile: zu
+            pp = getattr(self.app, "zeilenPopup", None) if self.app else None
+            if pp is None:
+                return
+            if self.extraSelections():
+                self._info_pos = e.pos()
+                pp.gesperrt = None
+                self._info_zeigen()
+            elif pp.isVisible():
+                pp.schliessen()
 
     def _zeile_markieren(self, pos):
         """Einfacher Klick: angeklickte Zeile über die ganze Breite farbig hervorheben."""

@@ -893,7 +893,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
                     w.setCurrentText(m)
                 else:
                     w.setText(m)
-        self.tx6.setText("CQ %s %s" % (my, g4))
+        zusatz = str(self.E.m.get("CQZusatz", "") or "").strip().upper()
+        self.tx6.setText(("CQ %s %s %s" % (zusatz, my, g4)) if zusatz else ("CQ %s %s" % (my, g4)))
         if not schritt:
             return
         self.txrb6.setChecked(not dx)
