@@ -3,6 +3,12 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.1.40  (28.11.2026 13:15)
+  - Rapport: Antwortet die Gegenstation mit einem Rapport (z. B. „DN9REH R9JAA -12“), wird
+    jetzt wie in WSJT-X das SNR, mit dem du sie gerade hörst, als eigener Rapport gesendet
+    („R-07“) – nicht mehr der Wert, der noch im Feld stand (-15). Zusammen mit „Übernehmen“
+    (seit 1.1.35 mit Rapport) und CQ-Antwort kommt der Rapport jetzt immer aus dem echten Signal.
+
 v1.1.39  (28.11.2026 13:05)
   - Uhr oben rechts: kein schwarzer Kasten mehr, Hintergrund wie die Menüleiste. Die Schrift
     passt sich an: hell = Datum dunkelgrau, MEZ/MESZ bernstein, UTC dunkelgrün;

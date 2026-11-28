@@ -295,6 +295,10 @@ class SendeSteuerung:
             self._naechste(4)
         elif RPT_RE.match(rest):
             self.qso["rst_rcvd"] = rest
+            # Wie WSJT-X: unser Rapport („R-xx“) ist das SNR, mit dem wir ihn gerade hören –
+            # nicht der Wert, der noch im Feld „Rapport“ stand (oft -15).
+            self.rptSpinBox.setValue(int(d["snr"]))
+            self.genStdMsgs()
             self._naechste(3)
         elif (rest == "" or GRID4_RE.match(rest)) and self.ntx in (1, 6):
             self.rptSpinBox.setValue(int(d["snr"]))
