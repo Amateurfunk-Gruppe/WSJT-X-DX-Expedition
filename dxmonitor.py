@@ -1240,15 +1240,18 @@ class MainWindow(QMainWindow, SendeSteuerung):
         # Zusätzlich die Gegenstation aus „DX Call“ – aber nur, solange mit ihr gerade ein QSO läuft
         # (Tx eingeschaltet oder QSO noch nicht im Log). Sonst tauchte jede einmal angeklickte oder
         # schon gearbeitete Station immer wieder rechts auf.
-        if abs(d["df"] - self.rx_freq) <= 10 or to_me or self._qso_partner_zeile(d["msg"]):
+        # Einstellung „RxNurMich“ (Vorgabe an): nur wer mich ruft und meine Gegenstation – nicht jeder,
+        # der zufällig auf der Rx-Frequenz CQ ruft. Aus: wie WSJT-X (zusätzlich alles bei Rx ±10 Hz).
+        bei_rx = abs(d["df"] - self.rx_freq) <= 10 and not self.E.m.get("RxNurMich", True)
+        if bei_rx or to_me or self._qso_partner_zeile(d["msg"]):
             self.decodedTextBrowser2.displayDecodedText(line, d, band, self.mode)
 
     def _qso_partner_zeile(self, msg):
         dx = self.dxCallEntry.text().strip().upper()
         if not dx or dx not in msg.replace("<", " ").replace(">", " ").split():
             return False
-        if self.autoButton.isChecked():
-            return True
+        if self.autoButton.isChecked() and getattr(self, "ntx", 6) != 6:
+            return True                      # ich rufe sie bzw. bin mit ihr im QSO (bei CQ zählt DX Call nicht)
         q = getattr(self, "qso", None)
         return bool(q and q.get("call") == dx and dx not in getattr(self, "_geloggt", ()))
 

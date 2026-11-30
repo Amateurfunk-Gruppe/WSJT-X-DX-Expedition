@@ -3,6 +3,15 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.10  (30.11.2026 18:00)
+  - Rx-Frequenz (rechtes Fenster): zeigt jetzt nur noch, wer DICH ruft, und die Station, die du
+    gerade rufst bzw. mit der du im QSO bist – dazu deine eigenen Aussendungen. Bisher standen dort
+    wie in WSJT-X auch alle Stationen, die zufällig auf deiner Rx-Frequenz (±10 Hz) CQ riefen.
+  - Beim CQ-Rufen zählt ein altes Rufzeichen, das noch in „DX Call“ steht, nicht mehr als
+    Gegenstation – dessen CQ-Rufe erscheinen rechts nicht mehr.
+  - Wer es wie in WSJT-X haben will: Einstellungen → DX Expedition → Haken „Rx-Frequenz (rechts):
+    nur Stationen, die mich rufen …“ herausnehmen.
+
 v1.3.9  (30.11.2026 17:45)
   - Installieren.bat holt jetzt auch die Sprachausgabe Piper mit der Stimme Thorsten (mittel), wenn
     sie noch nicht da ist: piper.exe von GitHub (rhasspy/piper, ca. 22 MB) und die Stimme von

@@ -622,6 +622,7 @@
 "Rufzeichen und Fahnen auf der Karte": "Callsigns and flags on the map",
 "Rufzeichen und Locator unten in DX Call / DX Grid eintragen": "Enter callsign and locator below in DX Call / DX Grid",
 "Rufzeichen, dazu:": "Callsign, plus:",
+"Rx-Frequenz (rechts): nur Stationen, die mich rufen, und meine Gegenstation (aus = wie WSJT-X, zusätzlich alles auf der Rx-Frequenz ±10 Hz)": "Rx Frequency (right): only stations calling me and my QSO partner (off = like WSJT-X, also everything on the Rx frequency ±10 Hz)",
 "Rückgängig hat nicht geklappt:\n\n%s": "Undo did not work:\n\n%s",
 "S-Meter": "S-meter",
 "S-Meter (Funkgerät)": "S-meter (radio)",

@@ -418,6 +418,10 @@ class Reiter(QScrollArea):
         self.bandweg = QCheckBox("Beim Wechsel auf ein anderes Band alles Gehörte aus der Anzeige nehmen")
         self.bandweg.setChecked(bool(m.get("BandWechselLoeschen", True)))
         f.addRow(self.bandweg)
+        self.rxnurmich = QCheckBox("Rx-Frequenz (rechts): nur Stationen, die mich rufen, und meine Gegenstation "
+                                   "(aus = wie WSJT-X, zusätzlich alles auf der Rx-Frequenz ±10 Hz)")
+        self.rxnurmich.setChecked(bool(m.get("RxNurMich", True)))
+        f.addRow(self.rxnurmich)
         self.log73 = QCheckBox("Automatisch ins Logbuch, sobald ich oder die Gegenstation 73 / RR73 sendet (ohne Rückfrage)")
         self.log73.setChecked(bool(m.get("Log73", True)))
         f.addRow(self.log73)
@@ -566,6 +570,7 @@ class Reiter(QScrollArea):
             QTimer.singleShot(300, lambda c=neu_sprache: self.app.sprache(c))
         m["ArchivAn"] = self.archiv.isChecked()
         m["Log73"] = self.log73.isChecked()
+        m["RxNurMich"] = self.rxnurmich.isChecked()
         m["SendeGrenze"] = self.sendegrenze.currentData()
         m["ALCWaechter"] = self.alcw.currentData()
         if getattr(self.app, "cbAutoALC", None) is not None:
