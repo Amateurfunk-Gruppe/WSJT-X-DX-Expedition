@@ -19,9 +19,11 @@ FUNKTIONEN = [
         "FT8 mit eigenem Decoder aus dem WSJT-X-Quelltext, die übrigen mit dem Original-Decoder jt9 / wsprd der WS- bzw. WSJT-X-Installation",
         "Sendesignale aller Betriebsarten wie WSJT-X (dxm_tx), Periode und Untermodus wählbar, Standardfrequenzen je Band",
         "Funkgerät-Steuerung über CAT (Hamlib, wie WS)",
+        "Hound-Betrieb (Knopf H, FT8): Fox ruft man über 1000 Hz, R-Rapport geht auf der Fox-Frequenz zurück, Sammelnachrichten der Fox werden gelesen, RR73 = geloggt",
+        "Funkgerät schonen: Sende-Anteil der letzten 10 Minuten unten rechts, ab Grenze automatisch CQ-Pausen; ALC-Wächter mit Hinweis oder Pwr automatisch zurück",
         "Auto-Seq, CQ-Antwort (Erster, größte Entfernung, stärkstes/schwächstes Signal), Watchdog",
         "Rapport „Auto“: immer das zuletzt gehörte SNR der Gegenstation – oder von Hand",
-        "CQ-Pause unter Auto Seq: nach jedem CQ 1–5 eigene Perioden nur hören (Funkgerät schonen), Anrufe werden sofort beantwortet",
+        "Kasten „Automatik“: Auto-Seq, Antwort auf CQ (erster, größte Entfernung, stärkstes/schwächstes Signal) und CQ-Pause: nach jedem CQ 1–5 eigene Perioden nur hören (Funkgerät schonen), Anrufe werden sofort beantwortet",
         "CQ-Zusatz einstellbar, z. B. „CQ QRP DN9REH JN59“ oder „CQ DX …“",
         "Pwr-Regler (NF-Pegel für die ALC) und NF-Regler für den Eingang: schlank, giftgrün von unten, feste Breite für die dB-Zahlen",
         "Empfangsmeldungen an PSK Reporter (Spotting wie WSJT-X)",
@@ -38,6 +40,7 @@ FUNKTIONEN = [
         "„Übernehmen“ im Info-Fenster übernimmt die Station komplett (Rufzeichen, Locator, Rapport, Frequenz, Periode)",
         "Info-Fenster mit der Maus verschiebbar – es bleibt dann an dieser Stelle (Doppelklick darauf: wieder automatisch)",
         "Rechte Maustaste: QRZ.com, als DX-Expedition eintragen oder entfernen, QSO ins Logbuch eintragen",
+        "Einzelne Zeilen in Bandaktivität / Rx-Frequenz löschen: Rechtsklick „Diese Zeile löschen“ oder Zeile anklicken und Entf",
         "DX-Expeditionen dunkelrot hervorgehoben, Schrift in Hell und Dunkel lesbar",
     ]),
     ("Wasserfall und Spektrum", [
@@ -89,6 +92,7 @@ FUNKTIONEN = [
     ("Sonstiges", [
         "Empfangenes bleibt über einen Neustart erhalten (24 Stunden)",
         "Hell/Dunkel-Schalter; Einstellungsfenster immer hellgrau",
+        "Aktivierte Häkchen grün mit weißem Haken – in Hell und Dunkel",
         "Oberfläche Deutsch oder Englisch (Menü Sprache, gilt nach dem Neustart)",
         "Update von GitHub: beim Start (abschaltbar) oder Hilfe → Nach Update suchen; Fenster mit den Änderungen und „Jetzt aktualisieren und neu starten“, alte Dateien werden gesichert",
         "Einstellungen → DX Expedition: Sprache, DX-Ton, Uhrzeit, Darstellung (Archiv, 73-Logbuch, Bandwechsel, Info-Fenster)",

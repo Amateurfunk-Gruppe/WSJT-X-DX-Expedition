@@ -518,7 +518,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.cbAutoSeq.setChecked(True)
         self.cbCQonly.setText("CQ/73")
         self.respondComboBox.clear()
-        self.respondComboBox.addItems(["CQ: None", "CQ: First", "CQ: Max Dist", "CQ: Max dB", "CQ: Min dB"])
+        self.respondComboBox.addItems(["keine", "erster Anrufer", "größte Entfernung", "stärkstes Signal", "schwächstes Signal"])
         self.respondComboBox.setCurrentIndex(int(self.E.m.get("RespondCQ") or 0))
         self.respondComboBox.currentIndexChanged.connect(lambda i: self.E.m.__setitem__("RespondCQ", str(i)))
         self.label.setText("Pwr")
@@ -539,8 +539,6 @@ class MainWindow(QMainWindow, SendeSteuerung):
             if i >= 0 and hasattr(pl, "insertWidget"):
                 pl.insertWidget(i + 1, self.ft2Button)
                 break
-        self.houndButton.setEnabled(False)
-        self.houndButton.setToolTip("Hound-Betrieb (Fox/Hound) kommt später")
         self.ft8Button.setStyleSheet("QPushButton {background-color: #00ff00; color: #000000; border: 1px solid #32414B; border-radius: 5px; padding: 3px; outline: none;}")
         # Farben der Knöpfe wie in WS 3.2.1
         knopf = "QPushButton:checked {color: #000000; background-color: %s; border-style: outset; border-width: 1px; border-radius: 5px; border-color: black; min-width: 5em; padding: 3px;}"
@@ -821,6 +819,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         info = dxm_modi.info(mode)
         self.mode = mode
         self.E.m["Mode"] = mode
+        if mode != "FT8" and getattr(self, "hound_an", lambda: False)():
+            self.houndButton.setChecked(False)              # Hound gibt es nur in FT8
         # Periode: zuletzt gewählte je Betriebsart, sonst Vorgabe
         try:
             tr = float(self.E.m.get("TR_" + mode) or info["periode"])
@@ -1280,6 +1280,22 @@ class MainWindow(QMainWindow, SendeSteuerung):
         a = self.__dict__.setdefault("_archiv", [])
         a.append({k: d[k] for k in ("ts", "snr", "dt", "df", "msg", "mode", "dial", "low_confidence", "ap") if k in d}
                  | {"band": band, "dial": d.get("dial") or self.dial})
+
+    def archiv_zeile_vergessen(self, line):
+        """Einzeln gelöschte Zeile auch aus dem Empfangsarchiv nehmen, sonst käme sie nach dem Neustart wieder."""
+        line = line.replace("\ufffc\u2009", "").replace("\ufffc", "").replace("\u2009", "").replace("\xa0", " ")
+        line = re.sub(r"\s*\[[^\]]*\]", "", line)
+        m = re.match(r"^(\d{6})\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+\S\s+(.*)$", line.strip())
+        if not m:
+            return
+        hms, df = m.group(1), int(m.group(4))
+        msg = " ".join(re.split(r"\s{2,}", m.group(5).strip())[0].split())
+        vorher = len(getattr(self, "_archiv", []))
+        self._archiv = [x for x in getattr(self, "_archiv", [])
+                        if not (time.strftime("%H%M%S", time.gmtime(x["ts"] / 1000.0)) == hms and int(x.get("df", -1)) == df
+                                and " ".join(str(x.get("msg", "")).split()) == msg)]
+        if len(self._archiv) != vorher:
+            log("Zeile gelöscht: %s %s" % (hms, msg))
 
     def archiv_speichern(self):
         if not self.E.m.get("ArchivAn", True):
@@ -1957,6 +1973,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         ausnahmen = set(BAND_BTN) | {"ft8Button", "DX_Call_Button", "readFreq"}
         self._ecke_stil(dunkel)
         self._griffe_stil(dunkel)
+        if hasattr(self, "_automatik_stil"):
+            self._automatik_stil(dunkel)
         for name in ("lookupButton", "addButton", "ignoreButton"):      # nie abgeschnitten, in beiden Stilen
             b = getattr(self, name, None)
             if b is not None:
@@ -2326,6 +2344,42 @@ class GriffSplitter(QSplitter):
 # ---------------------------------------------------------------------------
 # Dunkler Stil (Polarblau)
 # ---------------------------------------------------------------------------
+def _haken_bild():
+    """Weißer Haken als PNG (für das grüne Häkchenkästchen), einmal pro Start erzeugt."""
+    import tempfile
+    from PyQt5.QtGui import QImage, QPainter, QPen
+    from PyQt5.QtCore import QPointF
+    pfad = os.path.join(tempfile.gettempdir(), "dxm_haken_weiss.png")
+    img = QImage(28, 28, QImage.Format_ARGB32)
+    img.fill(Qt.transparent)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor("#ffffff"), 4.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.drawPolyline(QPointF(6, 14.5), QPointF(11.5, 20), QPointF(22, 8))
+    p.end()
+    img.save(pfad)
+    return pfad.replace("\\", "/")
+
+
+def haken_stil(app, dunkel):
+    """Aktivierte Häkchen grün mit weißem Haken – in Hell und Dunkel."""
+    if not hasattr(app, "_haken_png"):
+        try:
+            app._haken_png = _haken_bild()
+        except Exception:
+            app._haken_png = ""
+        app._grund_qss = app.styleSheet()
+    rand, grund, aus = ("#8aa0d8", "#e8eefc", "#7d8fbf") if dunkel else ("#7a8699", "#ffffff", "#e5e7eb")
+    bild = ("image: url(%s);" % app._haken_png) if app._haken_png else ""
+    app.setStyleSheet(app._grund_qss + """
+QCheckBox::indicator { width: 13px; height: 13px; border: 1px solid %s; border-radius: 3px; background: %s; }
+QCheckBox::indicator:hover { border: 1px solid #16a34a; }
+QCheckBox::indicator:checked { background: #16a34a; border: 1px solid #0f6b31; %s }
+QCheckBox::indicator:disabled { background: %s; }
+QCheckBox::indicator:checked:disabled { background: #6b9f7e; border: 1px solid #5b7f68; }
+""" % (rand, grund, bild, aus))
+
+
 def stil_setzen(app, dunkel):
     """Hell = Windows-Stil wie WSJT-X; Dunkel = Polarblau (Fusion mit eigener Palette, Pfeile und Reiter bleiben erhalten)."""
     if not hasattr(app, "_std_stil"):
@@ -2356,6 +2410,7 @@ def stil_setzen(app, dunkel):
         app.setPalette(app._std_pal)
         for klasse in ("QCheckBox", "QRadioButton"):
             app.setPalette(app._std_pal, klasse)
+    haken_stil(app, dunkel)
 
 
 def main():

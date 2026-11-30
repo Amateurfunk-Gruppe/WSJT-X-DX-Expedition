@@ -14,7 +14,7 @@ import dxm_zeit
 from datetime import datetime, timezone
 
 from PyQt5.QtCore import QTimer, Qt
-from PyQt5.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QLineEdit, QMessageBox
+from PyQt5.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QLineEdit, QMainWindow, QMessageBox
 
 import dxm_cty
 
@@ -84,6 +84,19 @@ class SendeSteuerung:
                 (w.valueChanged if hasattr(w, "valueChanged") else w.toggled).connect(lambda *_: self._benutzer())
         self.txrb6.setChecked(True)
         self._cq_pause_einrichten()
+        self._hound_einrichten()
+        import dxm_schutz
+        self.schutz = dxm_schutz.SendeSchutz(self)
+        self.cat.messwerte.connect(self.schutz.alc)
+        from PyQt5.QtWidgets import QLabel
+        self.sendeAnteil = QLabel("")
+        self.sendeAnteil.setToolTip("Sende-Anteil der letzten 10 Minuten. Grenze und Verhalten:\n"
+                                    "Einstellungen → DX Expedition → „Funkgerät schonen“.")
+        try:
+            QMainWindow.statusBar(self).addPermanentWidget(self.sendeAnteil)
+        except Exception:
+            pass
+        self._anteil_t = 0
         self.tx_timer = QTimer(self)
         self.tx_timer.timeout.connect(self._tx_takt)
         self.tx_timer.start(100)
@@ -92,15 +105,124 @@ class SendeSteuerung:
         else:
             self._cat_status(False, "Kein Funkgerät eingestellt (Einstellungen → Funkgerät)")
 
+    # ---------- Hound (FT8 DXpedition-Betrieb, Fox/Hound wie WSJT-X) ----------
+    def _hound_einrichten(self):
+        """Knopf „H“: Hound-Betrieb. Regeln wie im WSJT-X „FT8 DXpedition Mode User Guide“:
+        – Hound ruft die Fox auf 1000–4000 Hz (unter 1000 Hz nimmt die Fox keine Anrufe),
+        – Hound sendet in der 2. Periode (Tx gerade/1. aus), die Fox in der 1.,
+        – ruft die Fox mit Rapport (auch in Sammelnachrichten „A RR73; B <FOX> -08“), geht „R-xx“ auf der
+          Frequenz zurück, auf der die Fox gerufen hat,
+        – RR73 der Fox: QSO fertig, ins Logbuch, Tx aus, Tx-Frequenz wieder auf die Anruf-Frequenz."""
+        b = self.houndButton
+        b.setEnabled(True)
+        b.setCheckable(True)
+        b.setToolTip("Hound-Betrieb für DX-Expeditionen im Fox/Hound-Verfahren (nur FT8).\n"
+                     "Rufzeichen der Fox übernehmen, Tx-Frequenz über 1000 Hz, „Enable Tx“ – den Rest macht das Programm.\n"
+                     "SuperFox-Signale kann das Programm noch nicht dekodieren.")
+        b.setStyleSheet("QPushButton:checked {color:#000000; background-color:#ff9900; border:1px solid #000000;"
+                        " border-radius:5px; padding:3px; font-weight:bold;}")
+        b.setChecked(bool(self.E.m.get("Hound", False)) and getattr(self, "mode", "FT8") == "FT8")
+        b.toggled.connect(self._hound_umgeschaltet)
+        self._hound_ruf_f = None
+        if b.isChecked():
+            self._hound_umgeschaltet(True)
+
+    def hound_an(self):
+        b = getattr(self, "houndButton", None)
+        return bool(b is not None and b.isChecked())
+
+    def _hound_umgeschaltet(self, an):
+        self.E.m["Hound"] = bool(an)
+        try:
+            from dxmonitor import log
+            log("Hound-Betrieb %s" % ("an" if an else "aus"))
+        except Exception:
+            pass
+        if an:
+            if getattr(self, "mode", "FT8") != "FT8" and hasattr(self, "modus_setzen"):
+                self.modus_setzen("FT8")
+            self.txFirstCheckBox.setChecked(False)          # Hound sendet immer in der 2. Periode
+            self.txFirstCheckBox.setEnabled(False)
+            self.cbHoldTxFreq.setChecked(True)
+            self._hound_frequenz()
+            self._naechste(1 if self.dxCallEntry.text().strip() else 6)
+            self.status("Hound-Betrieb: Fox übernehmen, Tx über 1000 Hz, Enable Tx. Gesendet wird in der 2. Periode.", 15000)
+        else:
+            self.txFirstCheckBox.setEnabled(True)
+            if self._hound_ruf_f:
+                self.TxFreqSpinBox.setValue(self._hound_ruf_f)
+            self._hound_ruf_f = None
+        try:
+            self.mode_label.setText("FT8 H" if an else getattr(self, "mode", "FT8"))
+        except Exception:
+            pass
+
+    def _hound_frequenz(self):
+        """Anruf nur oberhalb von 1000 Hz – sonst zufällig 1000…2500 Hz wählen (wie WSJT-X)."""
+        if self.TxFreqSpinBox.value() < 1000:
+            import random
+            self.TxFreqSpinBox.setValue(random.randrange(1000, 2500, 10))
+
+    def _auto_hound(self, d):
+        """Auto-Seq im Hound-Betrieb – liest auch Sammelnachrichten der Fox („A RR73; B <FOX> -08“)."""
+        my = self.my_call
+        dx = self.dxCallEntry.text().strip().upper()
+        for teil in d["msg"].split(";"):
+            w = _woerter(teil)
+            if len(w) < 2 or w[0] != my:
+                continue
+            if len(w) == 2 and w[1] in ("RR73", "RRR", "73"):
+                self._hound_fertig(d)                       # Sammelnachricht: „DN9REH RR73“
+                return
+            # „<...>“: der Decoder kennt den Hash der Fox noch nicht – in der Sammelnachricht an MICH ist es die Fox
+            if len(w) >= 3 and (not dx or w[1] == dx or w[1] == "..."):
+                rest = w[2]
+                if RPT_RE.match(rest) or RRPT_RE.match(rest):
+                    if not dx:
+                        if w[1] == "...":
+                            continue
+                        self.dxCallEntry.setText(w[1])
+                    self._qso_beginnen()
+                    self.qso["rst_rcvd"] = rest.lstrip("R") if RRPT_RE.match(rest) else rest
+                    # dieses Signal IST die Fox – ihr SNR gilt für unseren Rapport
+                    self.__dict__.setdefault("_snr_von", {})[self.dxCallEntry.text().strip().upper()] = \
+                        (d["ts"] / 1000.0, int(d["snr"]))
+                    self.rapport_setzen(d["snr"])
+                    self.genStdMsgs(schritt=False)
+                    if self.ntx != 3 or not self._hound_ruf_f:
+                        self._hound_ruf_f = self._hound_ruf_f or self.TxFreqSpinBox.value()
+                    self.TxFreqSpinBox.setValue(int(d["df"]))      # R-xx dort, wo die Fox gerufen hat
+                    self._wd_start = time.time()
+                    self._naechste(3)
+                    return
+                if rest in ("RR73", "RRR", "73"):
+                    self._hound_fertig(d)
+                    return
+
+    def _hound_fertig(self, d):
+        dx = self.dxCallEntry.text().strip().upper()
+        if not dx:
+            return
+        if self.qso is None or self.qso.get("call") != dx:
+            self._qso_beginnen()
+        if self.qso and dx not in self._geloggt:
+            self.qso_loggen(frage=False)
+        if self._hound_ruf_f:
+            self.TxFreqSpinBox.setValue(self._hound_ruf_f)
+        self._hound_ruf_f = None
+        self.autoButton.setChecked(False)
+        self._naechste(1)
+        self.status("Hound: %s hat bestätigt (RR73) – QSO im Logbuch." % dx, 15000)
+
     # ---------- CQ-Pause: Funkgerät schonen ----------
     def _cq_pause_einrichten(self):
-        """Unter „Auto Seq“: CQ nur in jeder 2./3./… eigenen Periode senden. Dazwischen wird nur gehört –
-        das Funkgerät kühlt ab. Antwortet jemand, geht es in der nächsten eigenen Periode sofort weiter."""
-        from PyQt5.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLabel, QLayout, QSizePolicy, QSpacerItem
+        """Rechte Spalte unter „Tx-Freq. halten“: Kasten „Automatik“ mit Auto-Seq, Antwort auf CQ und CQ-Pause.
+        CQ-Pause: nach jedem CQ so viele eigene Perioden nur hören – das Funkgerät kühlt ab. Antwortet
+        jemand, geht es in der nächsten eigenen Periode sofort weiter."""
+        from PyQt5.QtWidgets import QComboBox, QFormLayout, QGroupBox, QLabel, QVBoxLayout
         self._cq_wart = 0
         self.cqPause = QComboBox()
-        for n, text in ((0, "CQ-Pause: keine"), (1, "CQ-Pause: 1 Periode"), (2, "CQ-Pause: 2 Perioden"),
-                        (3, "CQ-Pause: 3 Perioden"), (5, "CQ-Pause: 5 Perioden")):
+        for n, text in ((0, "keine"), (1, "1 Periode"), (2, "2 Perioden"), (3, "3 Perioden"), (5, "5 Perioden")):
             self.cqPause.addItem(text, n)
         self.cqPause.setCurrentIndex(max(0, self.cqPause.findData(int(self.E.m.get("CQPause", 0) or 0))))
         self.cqPause.setToolTip("Nach jedem CQ so viele eigene Sendeperioden nur hören, nicht senden –\n"
@@ -109,40 +231,61 @@ class SendeSteuerung:
         self.cqPause.currentIndexChanged.connect(
             lambda _: (self.E.m.__setitem__("CQPause", self.cqPause.currentData()), setattr(self, "_cq_wart", 0),
                        self._cq_pause_anzeige()))
+        # „Antwort auf CQ“: gleiche Reihenfolge wie WSJT-X (gespeichert wird die Nummer), Text ohne „CQ:“
+        alt = self.respondComboBox.currentIndex()
+        self.respondComboBox.blockSignals(True)
+        for i, t in enumerate(("keine", "erster Anrufer", "größte Entfernung", "stärkstes Signal", "schwächstes Signal")):
+            if i < self.respondComboBox.count():
+                self.respondComboBox.setItemText(i, t)
+        self.respondComboBox.setCurrentIndex(alt)
+        self.respondComboBox.blockSignals(False)
+        self.respondComboBox.setToolTip("Wer auf dein CQ antwortet, wird automatisch gearbeitet – bei mehreren:\n"
+                                        "der erste, der am weitesten entfernte, der stärkste oder der schwächste.")
         self.cqPauseInfo = QLabel("")
         self.cqPauseInfo.setToolTip("Sendepause nach dem CQ: so viele eigene Perioden wird noch gehört")
-        zeile = QHBoxLayout()
-        zeile.setContentsMargins(0, 0, 0, 0)
-        # beide Auswahlfelder gleich breit und rechtsbündig – sauber untereinander
-        breite = max(self.respondComboBox.sizeHint().width(), self.cqPause.sizeHint().width())
-        self.respondComboBox.setFixedWidth(breite)
-        self.cqPause.setFixedWidth(breite)
-        self.cqPauseInfo.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.cqPauseInfo.setStyleSheet("QLabel{color:#d97706; font-weight:bold}")
-        zeile.addWidget(self.cqPauseInfo, 1)
-        zeile.addWidget(self.cqPause)
-        for pl in self.findChildren(QGridLayout):
-            for i in range(pl.count()):
-                it = pl.itemAt(i)
-                if it is not None and it.layout() is not None and it.layout().indexOf(self.cbAutoSeq) >= 0:
-                    r, c, rs, cs = pl.getItemPosition(i)
-                    ziel = r + rs + 1            # unter der (meist ausgeblendeten) DXpedition-Zeile
-                    # Abstandhalter darunter eine Zeile tiefer schieben
-                    for j in range(pl.count() - 1, -1, -1):
-                        x = pl.itemAt(j)
-                        if x.spacerItem() is not None and pl.getItemPosition(j)[0] >= ziel:
-                            pr = pl.getItemPosition(j)
-                            pl.takeAt(j)
-                            pl.addItem(QSpacerItem(0, 0, QSizePolicy.Minimum, QSizePolicy.Expanding), pr[0] + 1, pr[1])
-                    pl.addLayout(zeile, ziel, c, 1, cs)
-                    return
-        self.cbAutoSeq.parentWidget().layout().addLayout(zeile)
+        self.cqPauseInfo.hide()
+        box = QGroupBox("Automatik")
+        self.automatikBox = box
+        f = QFormLayout(box)
+        f.setContentsMargins(10, 8, 10, 8)
+        f.setVerticalSpacing(7)
+        f.setHorizontalSpacing(8)
+        f.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        f.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        self.cbAutoSeq.setText("Auto-Seq")
+        self.cbAutoSeq.setToolTip("Auto-Seq: das Programm liest, was ankommt, und schickt selbst die passende nächste Nachricht")
+        f.addRow(self.cbAutoSeq)
+        f.addRow("Antwort auf CQ:", self.respondComboBox)
+        f.addRow("CQ-Pause:", self.cqPause)
+        f.addRow("", self.cqPauseInfo)
+        self.respondComboBox.setMinimumWidth(0)
+        self.respondComboBox.setMaximumWidth(16777215)
+        # in die rechte Spalte direkt unter „Tx-Freq. halten“
+        from PyQt5.QtWidgets import QBoxLayout
+        for bl in self.findChildren(QBoxLayout):
+            i = bl.indexOf(self.cbHoldTxFreq)
+            if i >= 0:
+                bl.insertWidget(i + 1, box)
+                break
+        self._automatik_stil(bool(self.E.m.get("Dunkel")))
+
+    def _automatik_stil(self, dunkel):
+        box = getattr(self, "automatikBox", None)
+        if box is None:
+            return
+        rand, titel = ("#3b5aa8", "#93c5fd") if dunkel else ("#b8c2d0", "#1d4ed8")
+        box.setStyleSheet("QGroupBox{border:1px solid %s; border-radius:6px; margin-top:9px; padding-top:4px;}"
+                          "QGroupBox::title{subcontrol-origin:margin; left:10px; padding:0 4px; color:%s; font-weight:bold;}"
+                          % (rand, titel))
 
     def _cq_pause_anzeige(self):
         if not getattr(self, "cqPauseInfo", None):
             return
         n = getattr(self, "_cq_wart", 0)
-        self.cqPauseInfo.setText(("Pause: noch %d" % n) if n and self.ntx == 6 and self.autoButton.isChecked() else "")
+        zeigen = bool(n and self.ntx == 6 and self.autoButton.isChecked())
+        self.cqPauseInfo.setText(("Sendepause: noch %d" % n) if zeigen else "")
+        self.cqPauseInfo.setVisible(zeigen)
 
     # ---------- CAT ----------
     def _cat_frequenz(self, hz):
@@ -192,7 +335,8 @@ class SendeSteuerung:
         except Exception:
             pass
         self.cat.messwerte.connect(self.smeter.setzen)
-        self.cat.meter_an = self.E.m.get("SMeterPlatz", "fenster") != "aus"
+        self.cat.meter_an = (self.E.m.get("SMeterPlatz", "fenster") != "aus"
+                             or self.E.m.get("ALCWaechter", "hinweis") != "aus")
 
     def _smeter_menue(self, pos):
         from PyQt5.QtWidgets import QMenu
@@ -231,7 +375,7 @@ class SendeSteuerung:
             return
         import dxm_cat
         platz = self.E.m.get("SMeterPlatz", "fenster")              # fenster / dx / aus
-        self.cat.meter_an = platz != "aus"
+        self.cat.meter_an = platz != "aus" or self.E.m.get("ALCWaechter", "hinweis") != "aus"
         kann = self.cat.verbunden and bool(self.cat.kann & dxm_cat.RIG_LEVEL_STRENGTH)
         sichtbar = kann and platz != "aus" and bool(self.E.m.get("SMeterSichtbar", True))
         self.smeterAktion.setEnabled(kann)
@@ -356,7 +500,32 @@ class SendeSteuerung:
             self.sender.anhalten()
 
     # ---------- Takt (alle 100 ms, wie guiUpdate) ----------
+    def _warum(self, text):
+        """Tx ist an, es wird aber gerade nicht gesendet: den Grund sichtbar machen."""
+        try:
+            from dxmonitor import log
+            if text != getattr(self, "_warum_alt", None):
+                log("Kein Senden: " + text)
+        except Exception:
+            pass
+        self._warum_alt = text
+        if getattr(self, "cqPauseInfo", None):
+            self.cqPauseInfo.setText(text)
+            self.cqPauseInfo.setVisible(True)
+        self.status(text, 14000)
+
+    def _anteil_anzeige(self):
+        if not getattr(self, "schutz", None):
+            return
+        a, g = self.schutz.anteil(), self.schutz.grenze()
+        farbe = "#dc2626" if g and a >= g else ("#d97706" if g and a >= g * 0.8 else "#16a34a")
+        self.sendeAnteil.setText(" Tx 10 Min: %d %% " % a)
+        self.sendeAnteil.setStyleSheet("QLabel{color:#ffffff; background:%s; border-radius:3px; padding:0 4px}" % farbe)
+
     def _tx_takt(self):
+        if time.time() - getattr(self, "_anteil_t", 0) > 1.0:
+            self._anteil_t = time.time()
+            self._anteil_anzeige()
         if self.tuneButton.isChecked():
             return
         jetzt = dxm_zeit.jetzt()
@@ -403,6 +572,20 @@ class SendeSteuerung:
             if self.cfg_bool("73TxDisable", True):
                 self.autoButton.setChecked(False)
                 return
+        if self.hound_an():
+            if not self.dxCallEntry.text().strip():
+                self._warum("Hound: erst die Fox übernehmen (DX Call fehlt)")
+                return
+            if self.ntx == 6:
+                self._naechste(1)                        # Hound ruft kein CQ – die Fox wird gerufen
+            if self.ntx == 1:
+                self._hound_frequenz()
+        # Funkgerät schonen: Sende-Anteil über der Grenze → beim CQ-Rufen aussetzen (im QSO nie)
+        if self.ntx == 6 and getattr(self, "mode", "FT8") not in ("WSPR", "FST4W") and \
+                getattr(self, "schutz", None) and self.schutz.bremsen():
+            self._tx_per = per
+            self._warum("Pause: Sende-Anteil %d %%" % self.schutz.anteil())
+            return
         # CQ-Pause: nach einem CQ einige eigene Perioden nur hören (Funkgerät schonen)
         if self.ntx == 6 and getattr(self, "mode", "FT8") not in ("WSPR", "FST4W") and getattr(self, "_cq_wart", 0) > 0:
             self._cq_wart -= 1
@@ -451,6 +634,8 @@ class SendeSteuerung:
 
     def _tx_beginn(self, gesendet):
         self._tx_msg_gesendet = gesendet
+        if getattr(self, "schutz", None) and not self.tuneButton.isChecked():
+            self.schutz.tx_start()
         if not self.tuneButton.isChecked():
             self._gesendet.append((dxm_zeit.jetzt(), gesendet, self.dial, self.TxFreqSpinBox.value()))
             self._gesendet = self._gesendet[-2000:]
@@ -465,6 +650,8 @@ class SendeSteuerung:
         self.tx_status_label.setStyleSheet("QLabel{color: #000000; background-color: #ffff33}")
 
     def _tx_ende(self, gesendet, abgebrochen):
+        if getattr(self, "schutz", None):
+            self.schutz.tx_ende()
         self.tx_status_label.setText(" " + self.tr("Receiving") + " ")
         self.tx_status_label.setStyleSheet("QLabel{color: #000000; background-color: #00ff00}")
         if self.tuneButton.isChecked():
@@ -513,6 +700,10 @@ class SendeSteuerung:
         """Für jede neue Dekodierung aufrufen (wie processMessage bei Auto-Seq)."""
         my = self.my_call
         if not my:
+            return
+        if self.hound_an() and getattr(self, "mode", "FT8") == "FT8":
+            if self.cbAutoSeq.isChecked() or my in d["msg"]:
+                self._auto_hound(d)
             return
         w = _woerter(d["msg"])
         if len(w) < 2 or w[0] != my:
@@ -626,7 +817,7 @@ class SendeSteuerung:
         if m:
             sek = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
             seine_gerade = int(sek // float(getattr(self, "TRperiod", PERIODE) or PERIODE)) % 2 == 0
-            self.txFirstCheckBox.setChecked(not seine_gerade)
+            self.txFirstCheckBox.setChecked(False if self.hound_an() else not seine_gerade)
         w = _woerter(msg)
         n = 1
         if len(w) >= 3 and w[0] == self.my_call:

@@ -164,8 +164,43 @@ class DisplayText(QTextBrowser):
             return w[0]
         return ""
 
+    def zeile_loeschen(self, block=None):
+        """Eine einzelne Zeile entfernen (Rechtsklick „Diese Zeile löschen“ oder Entf auf der markierten Zeile)."""
+        if block is None:
+            alt = self.extraSelections()
+            if not alt:
+                return
+            block = alt[0].cursor.block()
+        if not block.isValid():
+            return
+        text = block.text()
+        doc = self.document()
+        cur = QTextCursor(doc)
+        if block.blockNumber() > 0:
+            cur.setPosition(block.position() - 1)                         # Zeilenumbruch davor mit weg
+            cur.setPosition(block.position() + block.length() - 1, QTextCursor.KeepAnchor)
+        else:
+            cur.setPosition(block.position())
+            ende = block.position() + block.length()
+            cur.setPosition(min(ende, doc.characterCount() - 1), QTextCursor.KeepAnchor)
+        cur.removeSelectedText()
+        self.setExtraSelections([])
+        pp = getattr(self.app, "zeilenPopup", None) if self.app else None
+        if pp is not None and pp.isVisible():
+            pp.schliessen()
+        if self.app is not None and hasattr(self.app, "archiv_zeile_vergessen"):
+            self.app.archiv_zeile_vergessen(text)
+
     def _ctx(self, pos):
         menu = self.createStandardContextMenu(pos)
+        blk = self.cursorForPosition(pos).block()
+        if blk.isValid() and blk.text().strip():
+            erste = menu.actions()[0] if menu.actions() else None
+            a = QAction("Diese Zeile löschen", menu)
+            a.setShortcut("Del")
+            a.triggered.connect(lambda _=False, b=blk: self.zeile_loeschen(b))
+            menu.insertAction(erste, a)
+            menu.insertSeparator(erste)
         call = self.zeilen_call(pos)
         partner = self.zeilen_partner(pos)
         if partner and hasattr(self.app, "qso_nachtragen"):
@@ -295,6 +330,9 @@ class DisplayText(QTextBrowser):
         return False
 
     def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Delete, Qt.Key_Backspace) and self.extraSelections():
+            self.zeile_loeschen()                    # Entf: markierte Zeile löschen
+            return
         if e.key() == Qt.Key_Escape:                 # Esc: Markierung weg, Info-Fenster zu
             self.setExtraSelections([])
             pp = getattr(self.app, "zeilenPopup", None) if self.app else None

@@ -3,6 +3,65 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.2  (30.11.2026 15:45)
+  - Installieren.bat für Rechner ohne Python: Bisher brach die Installation mit „Python wurde nicht
+    gefunden … Microsoft Store“ ab (Windows hat dafür nur einen Platzhalter). Jetzt sucht sie ein
+    echtes Python (py, python, die üblichen Installationsordner). Gibt es keins, wird es
+    automatisch mit installiert: Python 3.12.10 von python.org, für den angemeldeten Benutzer,
+    ohne Administratorrechte, ohne Rückfrage. Danach wie bisher PyQt5 und numpy.
+  - „WSJT-X DX Expedition starten“ findet auch ein frisch installiertes Python, ohne dass Windows
+    neu gestartet werden muss, und meldet sich, wenn gar kein Python da ist.
+
+v1.3.1  (30.11.2026 15:30)
+  - „Es geht nicht mehr auf Sendung“: Ist Tx aktiviert, es wird aber nicht gesendet, steht der Grund
+    jetzt im Kasten Automatik und in der Statusleiste (und im Protokoll) – z. B. „Pause: Sende-Anteil
+    62 %“ oder „Hound: erst die Fox übernehmen“.
+  - Hound-Betrieb mit „Tx 6“ (CQ) ausgewählt: Bisher wurde dann gar nichts gesendet. Jetzt wird
+    automatisch auf Tx 1 (Fox rufen) gewechselt.
+  - Sende-Anteil: Wurde das Ende einer Aussendung nie gemeldet, zählte die Zeit endlos weiter und
+    bremste das CQ-Rufen dauerhaft. Jetzt wird eine solche Aussendung nach 3 Minuten verworfen.
+
+v1.3.0  (30.11.2026 15:15)
+  - Hound-Betrieb für DX-Expeditionen (Fox/Hound, nur FT8): Der Knopf „H“ links bei den
+    Betriebsarten ist jetzt aktiv und leuchtet orange, oben steht „FT8 H“. Ablauf wie im WSJT-X
+    „FT8 DXpedition Mode User Guide“:
+      * Fox übernehmen (Info-Fenster „Übernehmen“), Enable Tx – gerufen wird nur oberhalb von
+        1000 Hz (liegt Tx darunter, wird zufällig 1000–2500 Hz gewählt), immer in der 2. Periode
+        („Tx gerade/1.“ ist im Hound-Betrieb aus und gesperrt), CQ wird nie gesendet.
+      * Ruft die Fox mit Rapport – auch in Sammelnachrichten wie „W9XYZ RR73; DN9REH <VP6A> -12“
+        und auch, wenn der Decoder die Fox nur als „<...>“ zeigt –, geht „R-xx“ mit dem echten SNR
+        der Fox auf der Frequenz zurück, auf der die Fox gerufen hat.
+      * Kommt „DN9REH RR73“ (einzeln oder in der Sammelnachricht): QSO ins Logbuch, Tx aus,
+        Tx-Frequenz wieder auf die eigene Anruf-Frequenz.
+      * Wechsel auf eine andere Betriebsart schaltet Hound aus. SuperFox-Signale kann das Programm
+        noch nicht dekodieren (dafür fehlt der SuperFox-Decoder).
+  - Funkgerät schonen – Sende-Anteil: unten rechts „Tx 10 Min: 38 %“ (grün, ab 80 % der Grenze
+    orange, darüber rot). Über der Grenze (Vorgabe 50 %) setzt das Programm beim CQ-Rufen von
+    selbst aus („Pause: Sende-Anteil 62 %“ im Kasten Automatik). Ein laufendes QSO wird immer zu
+    Ende gemacht, Anrufe auf dein CQ werden beantwortet. Einstellbar: aus, 30 … 70 %
+    (Einstellungen → DX Expedition).
+  - Funkgerät schonen – ALC-Wächter: liest beim Senden die ALC über CAT (z. B. IC-7300). Liegt sie im
+    Mittel einer Aussendung über der grünen ALC-Zone: Hinweis in der Statusleiste – oder
+    (einstellbar) der Pwr-Regler wird je Aussendung um 1 dB zurückgenommen, bis die ALC ruhig ist.
+    Hochgedreht wird nie von selbst. Ohne CAT-ALC passiert nichts.
+  - Geprüft mit nachgebildeten QSOs: Hound mit Sammelnachrichten und mit normalen Nachrichten,
+    Sende-Anteil-Bremse beim CQ, ALC zu hoch (Hinweis / automatisch). Die normalen QSO-Abläufe
+    laufen unverändert.
+
+v1.2.15  (30.11.2026 14:30)
+  - Bedienteil aufgeräumt (Vorschlag 1): rechts unter „Tx-Freq. halten“ ein Kasten „Automatik“ mit
+    Auto-Seq, „Antwort auf CQ:“ und „CQ-Pause:“, beschriftet und bündig untereinander. Die
+    Antwort auf CQ heißt jetzt verständlich: keine, erster Anrufer, größte Entfernung, stärkstes
+    Signal, schwächstes Signal (die Einstellung bleibt erhalten). Während der CQ-Pause steht im
+    Kasten „Sendepause: noch 2“ in Orange.
+  - Aktivierte Häkchen überall grün mit weißem Haken – in Hell und Dunkel.
+
+v1.2.14  (30.11.2026 14:10)
+  - Einzelne Einträge in Bandaktivität und Rx-Frequenz löschen: Rechtsklick auf die Zeile →
+    „Diese Zeile löschen“ (ganz oben im Menü), oder die Zeile anklicken (blau markiert) und Entf
+    drücken. Die Zeile wird auch aus dem Empfangsarchiv genommen und kommt nach einem Neustart
+    nicht wieder. „Erase“ löscht wie bisher alles.
+
 v1.2.13  (30.11.2026 14:00)
   - Ablauf (Auto-Seq) noch einmal komplett durchgespielt, mit nachgebildeten QSOs: auf CQ antworten,
     selbst CQ rufen und beantwortet werden, Anrufer mit Locator oder gleich mit Rapport, Gegenstation

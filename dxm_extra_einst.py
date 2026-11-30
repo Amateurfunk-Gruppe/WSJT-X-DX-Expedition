@@ -417,6 +417,23 @@ class Reiter(QScrollArea):
         self.smeter.setCurrentIndex(max(0, self.smeter.findData(m.get("SMeterPlatz", "fenster"))))
         self.smeter.setToolTip("S-Meter vom Funkgerät über CAT (z. B. IC-7300). Beim Senden: ALC, Leistung, SWR.")
         f.addRow("S-Meter (Funkgerät):", self.smeter)
+        # Funkgerät schonen
+        self.sendegrenze = QComboBox()
+        for n, t in ((0, "aus"), (30, "30 %"), (40, "40 %"), (50, "50 %"), (60, "60 %"), (70, "70 %")):
+            self.sendegrenze.addItem(t, n)
+        self.sendegrenze.setCurrentIndex(max(0, self.sendegrenze.findData(int(m.get("SendeGrenze", 50) or 0))))
+        self.sendegrenze.setToolTip("Wird in den letzten 10 Minuten mehr als dieser Anteil gesendet, legt das Programm\n"
+                                    "beim CQ-Rufen von selbst Pausen ein. Ein laufendes QSO wird immer zu Ende gemacht.")
+        f.addRow("Sende-Anteil höchstens:", self.sendegrenze)
+        self.alcw = QComboBox()
+        for code, t in (("hinweis", "Hinweis, wenn die ALC zu hoch ist"), ("auto", "Pwr automatisch um 1 dB zurücknehmen"),
+                        ("aus", "aus")):
+            self.alcw.addItem(t, code)
+        self.alcw.setCurrentIndex(max(0, self.alcw.findData(m.get("ALCWaechter", "hinweis"))))
+        self.alcw.setToolTip("Braucht CAT mit ALC-Anzeige (z. B. IC-7300). Liegt die ALC beim Senden über der grünen\n"
+                             "Zone, kommt ein Hinweis – oder der Pwr-Regler wird je Aussendung um 1 dB zurückgenommen.\n"
+                             "Hochgedreht wird nie von selbst.")
+        f.addRow("ALC-Wächter:", self.alcw)
         self.sprache = QComboBox()
         self.sprache.addItem("Deutsch", "de")
         self.sprache.addItem("English", "en")
@@ -519,6 +536,8 @@ class Reiter(QScrollArea):
             QTimer.singleShot(300, lambda c=neu_sprache: self.app.sprache(c))
         m["ArchivAn"] = self.archiv.isChecked()
         m["Log73"] = self.log73.isChecked()
+        m["SendeGrenze"] = self.sendegrenze.currentData()
+        m["ALCWaechter"] = self.alcw.currentData()
         m["SMeterPlatz"] = self.smeter.currentData()
         if m["SMeterPlatz"] != "aus":
             m["SMeterSichtbar"] = True
