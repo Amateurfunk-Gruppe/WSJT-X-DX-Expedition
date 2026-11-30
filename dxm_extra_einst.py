@@ -410,11 +410,18 @@ class Reiter(QScrollArea):
         self.log73 = QCheckBox("Automatisch ins Logbuch, sobald ich oder die Gegenstation 73 / RR73 sendet (ohne Rückfrage)")
         self.log73.setChecked(bool(m.get("Log73", True)))
         f.addRow(self.log73)
+        self.smeter = QComboBox()
+        for code, text in (("fenster", "schwebendes Fenster"), ("dx", "unter DX Call (statt Datum/Uhrzeit)"),
+                           ("aus", "aus")):
+            self.smeter.addItem(text, code)
+        self.smeter.setCurrentIndex(max(0, self.smeter.findData(m.get("SMeterPlatz", "fenster"))))
+        self.smeter.setToolTip("S-Meter vom Funkgerät über CAT (z. B. IC-7300). Beim Senden: ALC, Leistung, SWR.")
+        f.addRow("S-Meter (Funkgerät):", self.smeter)
         self.sprache = QComboBox()
         self.sprache.addItem("Deutsch", "de")
         self.sprache.addItem("English", "en")
         self.sprache.setCurrentIndex(max(0, self.sprache.findData(m.get("Sprache", "de"))))
-        f.addRow("Sprache (nach Neustart):", self.sprache)
+        f.addRow("Sprache (Programm startet neu):", self.sprache)
         lay.addWidget(g)
         lay.addStretch(1)
         self.setWidget(innen)
@@ -505,9 +512,20 @@ class Reiter(QScrollArea):
         m["KarteStil"] = self.stil.currentData()
         m["KarteGrau"], m["KarteZeiten"], m["KarteNamen"] = self.grau.isChecked(), self.zeiten.isChecked(), self.namen.isChecked()
         m["KarteAlter"] = self.alter.currentData()
-        m["Sprache"] = self.sprache.currentData()
+        neu_sprache = self.sprache.currentData()
+        if neu_sprache != m.get("Sprache", "de") and hasattr(self.app, "sprache"):
+            # nach dem Schließen der Einstellungen umstellen und neu starten
+            from PyQt5.QtCore import QTimer
+            QTimer.singleShot(300, lambda c=neu_sprache: self.app.sprache(c))
         m["ArchivAn"] = self.archiv.isChecked()
         m["Log73"] = self.log73.isChecked()
+        m["SMeterPlatz"] = self.smeter.currentData()
+        if m["SMeterPlatz"] != "aus":
+            m["SMeterSichtbar"] = True
+            if hasattr(self.app, "smeterAktion"):
+                self.app.smeterAktion.setChecked(True)
+        if hasattr(self.app, "smeter_zeigen"):
+            self.app.smeter_zeigen()
         m["BandWechselLoeschen"] = self.bandweg.isChecked()
         m["ZeilenInfo"] = self.zeileninfo.isChecked()
         m["ZeilenHoverMs"] = self.zeileninfo_ms.currentData()

@@ -348,6 +348,8 @@ def wochentag(i):
 def sprache_aus_datei(pfad):
     try:
         with open(pfad, encoding="utf-8") as f:
-            return json.load(f).get("Sprache", "de")
+            d = json.load(f)
+        # die eigenen Einstellungen stehen im Abschnitt „DXMonitor“ (E.m)
+        return (d.get("DXMonitor") or {}).get("Sprache") or d.get("Sprache") or "de"
     except Exception:
         return "de"

@@ -1,0 +1,273 @@
+# -*- coding: utf-8 -*-
+"""S-Meter wie bei ÄTHERWACHT: Zeigerinstrument, von unten warm beleuchtet.
+
+Die Werte kommen über CAT (Hamlib) direkt vom Funkgerät – beim IC-7300 das echte,
+geeichte S-Meter („STRENGTH“ in dB über/unter S9). Beim Senden zeigt das Instrument
+die ALC (mit Hinweis, ob sie im grünen Bereich ist), dazu Leistung und SWR.
+
+Rote Nadel = aktueller Wert, blasse Nadel = Spitzenwert (hält 2 Sekunden).
+Klick auf das Instrument: zwischen warm (Bernstein) und hell (wie IC-7300) wechseln.
+"""
+import math
+import time
+
+from PyQt5.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
+from PyQt5.QtWidgets import QSizePolicy, QWidget
+
+S9_ANTEIL = 0.60          # S9 sitzt bei 60 % des Bogens, darüber +10 … +60 dB
+WINKEL_A, WINKEL_B = 132.0, 48.0      # Bogen von links (132°) nach rechts (48°)
+
+THEMEN = {
+    "warm": {"name": "warm (Bernstein)", "rand": "#2a1a08", "hell": "#fff1c4", "mitte": "#f4b860", "dunkel": "#b5651d",
+             "tinte": "#1b1206", "rot": "#b3261e", "haube": "#120c06", "text": "#ffe8b0"},
+    "hell": {"name": "hell (wie IC-7300)", "rand": "#1f2937", "hell": "#ffffff", "mitte": "#eef2f7", "dunkel": "#c9d3df",
+             "tinte": "#111827", "rot": "#c81e1e", "haube": "#0b1220", "text": "#e5e7eb"},
+}
+
+
+def s_text(db):
+    """dB über S9 → „S7“ bzw. „S9+20“."""
+    if db is None:
+        return "–"
+    if db >= 0:
+        return "S9" if db < 5 else "S9+%d" % int(round(db / 10.0) * 10)
+    s = 9 + int(math.floor(db / 6.0 + 0.5))
+    return "S%d" % max(0, s)
+
+
+def anteil(db):
+    """dB über S9 → Stellung 0 … 1 auf dem Bogen."""
+    if db is None:
+        return 0.0
+    if db <= 0:
+        return max(0.0, (db + 54.0) / 54.0) * S9_ANTEIL
+    return S9_ANTEIL + min(60.0, db) / 60.0 * (1.0 - S9_ANTEIL)
+
+
+class SMeter(QWidget):
+    geklickt = pyqtSignal()
+    menue = pyqtSignal(object)          # Rechtsklick: globale Position
+
+    def __init__(self, parent=None, thema="warm"):
+        super().__init__(parent)
+        self.thema = thema if thema in THEMEN else "warm"
+        self.setMinimumSize(260, 128)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("S-Meter vom Funkgerät (CAT). Beim Senden: ALC, Leistung und SWR.\n"
+                        "Klick: Beleuchtung wechseln (warm / hell). Rechtsklick: Menü.")
+        self.db = None            # Empfang: dB über S9
+        self.tx = None            # Senden: dict alc/swr/po
+        self.ziel = 0.0
+        self.stand = 0.0
+        self.spitze = 0.0
+        self.spitze_t = 0.0
+        self.letzt = 0.0
+        self.schwebend = False          # im rahmenlosen Fenster: ziehen = verschieben, Ecke = Größe
+        self._druck = None
+        self.setMouseTracking(True)
+        self.takt = QTimer(self)
+        self.takt.timeout.connect(self._schritt)
+        self.takt.start(40)
+
+    def sizeHint(self):
+        from PyQt5.QtCore import QSize
+        return QSize(420, 150)
+
+    # ---------- Werte ----------
+    def setzen(self, w):
+        self.letzt = time.time()
+        if w.get("tx"):
+            self.tx = w
+            alc = w.get("alc")
+            self.ziel = max(0.0, min(1.0, alc)) if alc is not None else 0.0
+        else:
+            self.tx = None
+            self.db = w.get("s")
+            self.ziel = anteil(self.db)
+
+    def _schritt(self):
+        if self.letzt and time.time() - self.letzt > 3:          # nichts mehr vom Gerät
+            self.ziel, self.db, self.tx = 0.0, None, None
+        d = self.ziel - self.stand
+        self.stand += d * (0.55 if d > 0 else 0.18)               # schnell hoch, langsam zurück
+        if self.stand >= self.spitze or time.time() - self.spitze_t > 2.0:
+            if self.stand >= self.spitze:
+                self.spitze, self.spitze_t = self.stand, time.time()
+            else:
+                self.spitze = max(self.stand, self.spitze - 0.02)
+        if abs(d) > 0.001 or self.spitze > self.stand + 0.001:
+            self.update()
+
+    ECKE = 18
+
+    def _in_ecke(self, pos):
+        return self.schwebend and pos.x() > self.width() - self.ECKE and pos.y() > self.height() - self.ECKE
+
+    def mousePressEvent(self, e):
+        if e.button() != Qt.LeftButton:
+            return
+        self._druck = (e.globalPos(), self.window().geometry(), self._in_ecke(e.pos()), False)
+
+    def mouseMoveEvent(self, e):
+        if self._druck is None:
+            self.setCursor(Qt.SizeFDiagCursor if self._in_ecke(e.pos()) else Qt.PointingHandCursor)
+            return
+        start, geo, ecke, bewegt = self._druck
+        d = e.globalPos() - start
+        if not bewegt and d.manhattanLength() < 5:
+            return
+        self._druck = (start, geo, ecke, True)
+        if not self.schwebend:
+            return
+        w = self.window()
+        if ecke:
+            breite = max(220, geo.width() + d.x())
+            w.resize(breite, max(100, int(breite * 0.43) if e.modifiers() & Qt.ShiftModifier else geo.height() + d.y()))
+        else:
+            w.move(geo.topLeft() + d)
+
+    def mouseReleaseEvent(self, e):
+        druck, self._druck = self._druck, None
+        if druck and not druck[3] and e.button() == Qt.LeftButton:
+            self.thema = "hell" if self.thema == "warm" else "warm"
+            self.geklickt.emit()
+            self.update()
+
+    def contextMenuEvent(self, e):
+        self.menue.emit(e.globalPos())
+
+    # ---------- Zeichnen ----------
+    def paintEvent(self, _):
+        T = THEMEN[self.thema]
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        W, H = self.width(), self.height()
+        r = QRectF(1, 1, W - 2, H - 2)
+        rahmen = QPainterPath()
+        rahmen.addRoundedRect(r, 9, 9)
+        p.fillPath(rahmen, QColor(T["rand"]))
+        innen = r.adjusted(4, 4, -4, -4)
+        g = QRadialGradient(QPointF(innen.center().x(), innen.bottom() + innen.height() * 0.15), innen.width() * 0.62)
+        g.setColorAt(0.0, QColor(T["hell"]))
+        g.setColorAt(0.45, QColor(T["mitte"]))
+        g.setColorAt(1.0, QColor(T["dunkel"]))
+        flaeche = QPainterPath()
+        flaeche.addRoundedRect(innen, 7, 7)
+        p.fillPath(flaeche, QBrush(g))
+        p.setClipPath(flaeche)
+
+        # Bogen: Drehpunkt unter dem Instrument
+        cx = innen.center().x()
+        rad = min(innen.width() * 0.62, innen.height() * 1.55)
+        cy = innen.top() + 10 + rad
+        tx = self.tx is not None
+
+        def punkt(a, rr):
+            w = math.radians(WINKEL_A + (WINKEL_B - WINKEL_A) * a)
+            return QPointF(cx + rr * math.cos(w), cy - rr * math.sin(w))
+
+        def bogen(a0, a1, rr, farbe, breite):
+            pfad = QPainterPath()
+            n = 40
+            for i in range(n + 1):
+                q = punkt(a0 + (a1 - a0) * i / n, rr)
+                pfad.moveTo(q) if i == 0 else pfad.lineTo(q)
+            p.setPen(QPen(QColor(farbe), breite, Qt.SolidLine, Qt.FlatCap))
+            p.drawPath(pfad)
+
+        r1 = rad * 0.88
+        f = QFont("Segoe UI", max(8, int(H / 13)))
+        f.setBold(True)
+        p.setFont(f)
+        if not tx:
+            bogen(0.0, S9_ANTEIL, r1, T["tinte"], 2.2)
+            bogen(S9_ANTEIL, 1.0, r1, T["rot"], 4.0)
+            bogen(S9_ANTEIL, 1.0, r1 - 5, T["rot"], 1.4)
+            for s in range(0, 10):
+                a = s / 9.0 * S9_ANTEIL
+                lang = s % 2 == 1
+                p.setPen(QPen(QColor(T["tinte"]), 2.0 if lang else 1.2))
+                p.drawLine(punkt(a, r1), punkt(a, r1 + (10 if lang else 6)))
+                if lang:
+                    self._text(p, punkt(a, r1 + 20), str(s), T["tinte"])
+            for z in (10, 20, 30, 40, 50, 60):
+                a = anteil(z)
+                p.setPen(QPen(QColor(T["rot"]), 2.0 if z % 20 == 0 else 1.2))
+                p.drawLine(punkt(a, r1), punkt(a, r1 + (10 if z % 20 == 0 else 6)))
+                if z % 20 == 0:
+                    self._text(p, punkt(a, r1 + 21), "+%d" % z, T["rot"])
+            p.setPen(QColor(T["tinte"]))
+            p.drawText(QRectF(innen.left() + 8, innen.top() + 4, 30, 24), Qt.AlignLeft | Qt.AlignVCenter, "S")
+            # innere dB-Skala
+            f2 = QFont("Segoe UI", max(7, int(H / 17)))
+            p.setFont(f2)
+            r2 = rad * 0.765
+            bogen(0.0, 1.0, r2, T["tinte"], 1.0)
+            for db in (-36, -24, -12, 0, 20, 40):
+                a = anteil(db)
+                p.setPen(QPen(QColor(T["tinte"]), 1.0))
+                p.drawLine(punkt(a, r2), punkt(a, r2 - 5))
+                self._text(p, punkt(a, r2 - 13), ("%+d" % db) if db else "0", T["tinte"], f2)
+        else:
+            # Senden: ALC-Skala, grüner Bereich wie am IC-7300 (für FT8: möglichst wenig ALC)
+            bogen(0.0, 1.0, r1, T["tinte"], 2.2)
+            bogen(0.0, 0.30, r1 - 4, "#15803d", 5.0)
+            for i in range(0, 11):
+                a = i / 10.0
+                lang = i % 5 == 0
+                p.setPen(QPen(QColor(T["tinte"]), 2.0 if lang else 1.1))
+                p.drawLine(punkt(a, r1), punkt(a, r1 + (10 if lang else 6)))
+            p.setPen(QColor(T["tinte"]))
+            p.drawText(QRectF(innen.left() + 8, innen.top() + 4, 60, 24), Qt.AlignLeft | Qt.AlignVCenter, "ALC")
+            self._text(p, punkt(0.15, r1 + 20), "ALC-Zone", "#15803d", QFont("Segoe UI", max(7, int(H / 17))))
+
+        # Haube unten (Nadelabdeckung) mit den Werten
+        hh = innen.height() * 0.30
+        haube = QPainterPath()
+        haube.addEllipse(QPointF(cx, innen.bottom() + hh * 0.35), innen.width() * 0.48, hh * 1.15)
+        p.fillPath(haube, QColor(T["haube"]))
+
+        # Nadeln: Spitzenwert blass, aktueller Wert rot
+        for wert, farbe, breite in ((self.spitze, QColor(255, 255, 255, 110), 2.0), (self.stand, QColor(T["rot"]), 2.4)):
+            p.setPen(QPen(farbe, breite, Qt.SolidLine, Qt.RoundCap))
+            p.drawLine(punkt(wert, rad * 0.30), punkt(wert, r1 + 6))
+        p.fillPath(haube, QColor(T["haube"]))
+
+        # Werte auf der Haube
+        f3 = QFont("Consolas", max(8, int(H / 12)))
+        f3.setBold(True)
+        p.setFont(f3)
+        p.setPen(QColor(T["text"]))
+        if tx:
+            t = self.tx
+            teile = []
+            if t.get("alc") is not None:
+                teile.append("ALC %d %%" % round(t["alc"] * 100))
+            if t.get("po") is not None:
+                teile.append("%.0f W" % t["po"])
+            elif t.get("po_rel") is not None:
+                teile.append("Po %d %%" % round(t["po_rel"] * 100))
+            if t.get("swr") is not None:
+                teile.append("SWR %.1f" % t["swr"])
+            zeile = "   ".join(teile) or "Senden"
+        elif self.db is None:
+            zeile = "kein Signal vom Gerät"
+        else:
+            zeile = "%s   %+d dB" % (s_text(self.db), self.db)
+        p.drawText(QRectF(innen.left(), innen.bottom() - hh * 0.75, innen.width(), hh * 0.7), Qt.AlignCenter, zeile)
+        p.setClipping(False)
+        if self.schwebend:                                   # Griff zum Größerziehen
+            p.setPen(QPen(QColor(T["text"]), 1.2))
+            for i in (5, 9, 13):
+                p.drawLine(QPointF(W - 4, H - 4 - i), QPointF(W - 4 - i, H - 4))
+        p.end()
+
+    def _text(self, p, q, text, farbe, font=None):
+        if font:
+            p.setFont(font)
+        p.setPen(QColor(farbe))
+        fm = p.fontMetrics()
+        b = fm.horizontalAdvance(text)
+        p.drawText(QRectF(q.x() - b / 2 - 2, q.y() - fm.height() / 2, b + 4, fm.height()), Qt.AlignCenter, text)

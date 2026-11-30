@@ -3,6 +3,86 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.2.13  (30.11.2026 14:00)
+  - Ablauf (Auto-Seq) noch einmal komplett durchgespielt, mit nachgebildeten QSOs: auf CQ antworten,
+    selbst CQ rufen und beantwortet werden, Anrufer mit Locator oder gleich mit Rapport, Gegenstation
+    endet mit RR73 oder mit 73, Gegenstation ruft gerade jemand anderen. Gefunden und behoben:
+  - Rapport stand auf -15, obwohl die Station mit +06 kam: Der Rapport wird jetzt SOFORT gesetzt,
+    sobald die Gegenstation feststeht – auch wenn das Rufzeichen von Hand eingetippt oder über die
+    Karte übernommen wurde – und bei jeder neuen Dekodierung der Gegenstation nachgeführt, solange
+    er noch nicht gesendet ist. In Tx2/Tx3 steht damit immer der Wert, mit dem sie gerade kommt.
+  - Nach dem eigenen RR73 wurde ohne Antwort endlos RR73 wiederholt. Jetzt höchstens zweimal, das
+    QSO ist dann im Log und es geht zurück auf CQ.
+  - Endet die Gegenstation mit „73“ statt „RR73“, wurde nicht reagiert. Jetzt geht einmal 73 zurück,
+    das QSO wird geloggt.
+  - Nach einem QSO als CQ-Rufer wurde Tx immer abgeschaltet. Jetzt gilt die Einstellung „Tx nach
+    73 abschalten“ (Einstellungen → Allgemein): an = Tx aus, aus = es wird gleich weiter CQ gerufen.
+  - Neu: CQ-Pause, unter „Auto Seq“ rechts: nach jedem CQ 1, 2, 3 oder 5 eigene Perioden nur
+    hören, nicht senden – das Funkgerät wird weniger warm. Ruft dich in der Pause jemand, wird in
+    der nächsten eigenen Periode sofort geantwortet. Links daneben steht „Pause: noch 2“. Gilt nur
+    für CQ, nicht im laufenden QSO. Die beiden Auswahlfelder stehen jetzt gleich breit untereinander.
+  - Knöpfe „Tx 1“ bis „Tx 6“ grün mit weißer, fetter Schrift – in Hell und Dunkel gleich.
+
+v1.2.12  (30.11.2026 13:30)
+  - Karte vergrößern: Neuer Knopf „⛶“ ganz rechts in der Kartenleiste holt die Karte aus dem Reiter
+    in ein eigenes Fenster. Das lässt sich frei ziehen, maximieren oder auf einen zweiten Bildschirm
+    legen; F11 schaltet auf Vollbild (Esc oder F11 wieder zurück). Alle Knöpfe der Karte sind dort
+    mit dabei.
+  - Zurück in den Reiter: Knopf „⛶“ nochmal, das Fenster schließen oder im Reiter „Karte“ auf
+    „zurück in den Reiter holen“ klicken.
+  - Größe und Position des Kartenfensters werden gemerkt. War die Karte beim Beenden im eigenen
+    Fenster, kommt sie beim nächsten Start wieder so.
+
+v1.2.11  (30.11.2026 13:15)
+  - S-Meter-Fenster ohne Rahmen und Titelleiste: nur noch das Instrument, die Ecken sind
+    durchsichtig.
+  - Verschieben: irgendwo auf das Instrument klicken und ziehen. Größe: unten rechts an den drei
+    Strichen ziehen (mit gedrückter Umschalttaste im richtigen Seitenverhältnis). Ein kurzer Klick
+    ohne Ziehen wechselt weiter die Beleuchtung.
+  - Rechtsklick: Menü mit Beleuchtung warm / hell, „Unter DX Call anzeigen“ bzw. „Als schwebendes
+    Fenster“ und „Ausblenden“ (Ansicht → S-Meter holt es zurück).
+
+v1.2.10  (30.11.2026 13:00)
+  - S-Meter als schwebendes Fenster (Vorgabe): eigenes kleines Fenster „S-Meter“, frei verschiebbar
+    und in der Größe ziehbar, Position und Größe werden gemerkt. Schließen mit ✕ blendet es aus,
+    Ansicht → „S-Meter (Funkgerät)“ holt es zurück.
+  - Einstellungen → DX Expedition → „S-Meter (Funkgerät)“: schwebendes Fenster, unter DX Call
+    (statt Datum/Uhrzeit) oder aus.
+  - Das Fenster erscheint nur, wenn ein Funkgerät über CAT verbunden ist, das ein S-Meter liefert.
+
+v1.2.9  (30.11.2026 12:45)
+  - S-Meter wie bei ÄTHERWACHT, aber mit den echten Werten vom Funkgerät: Ist ein Funkgerät über
+    CAT verbunden, das ein S-Meter liefert (IC-7300 und andere Icom, viele weitere Geräte), sitzt
+    unter DX Call ein Zeigerinstrument statt des Feldes mit Datum und Uhrzeit. Oben die S-Stufen
+    (1 … 9, +20 … +60), darunter dB über/unter S9, unten der Wert („S7  −12 dB“). Rote Nadel =
+    aktueller Wert, blasse Nadel = Spitzenwert (hält 2 Sekunden).
+  - Beim Senden zeigt es die ALC mit grüner ALC-Zone (für FT8 möglichst wenig ALC), dazu die
+    Leistung in Watt und das SWR – soweit das Gerät die Werte liefert.
+  - Klick auf das Instrument: Beleuchtung warm (Bernstein) oder hell (wie IC-7300), wird gemerkt.
+  - Abfrage alle 0,25 s über Hamlib (rig_get_level), nur lesen. Abschaltbar unter Einstellungen →
+    DX Expedition („S-Meter vom Funkgerät“); dann wieder Datum und Uhrzeit.
+  - Hier ohne Funkgerät getestet (Anzeige und Umschaltung) – mit dem IC-7300 bitte prüfen.
+
+v1.2.8  (30.11.2026 12:20)
+  - Wasserfall in der Mitte: Das Fenster war unten abgeschnitten (Statusleiste und Knopf JT65 weg).
+    Die Reiter oben verlangten so viel Mindesthöhe wie ihre größte Seite (Gesucht & Alarm, Karte),
+    obwohl die Bandaktivität viel weniger braucht. Zusammen mit dem Wasserfall war das Fenster
+    höher als der Bildschirm. Jetzt dürfen die Reiter kleiner werden: Das ganze Fenster braucht
+    163 Pixel weniger Höhe und passt auch auf kleinere Bildschirme (geprüft bis 860 Pixel Höhe).
+
+v1.2.7  (30.11.2026 12:05)
+  - Sprache umstellen startet das Programm jetzt von selbst neu: Menü Sprache → English (oder
+    Deutsch) speichert die Einstellung, schließt das Programm und startet es 2 Sekunden später neu
+    – in der gewählten Sprache. Das Gleiche gilt für Einstellungen → DX Expedition → „Sprache“.
+  - Der Neustart (auch nach einem Update) wartet, bis das alte Programm ganz beendet ist, damit
+    Soundkarte und CAT-Schnittstelle frei sind.
+
+v1.2.6  (30.11.2026 11:50)
+  - Englisch ging nach dem Neustart trotzdem nicht: Die Sprache wird im Abschnitt „DXMonitor“ von
+    DX-Expedition.json gespeichert, beim Start wurde aber an anderer Stelle nachgesehen – und damit
+    immer Deutsch genommen. Jetzt wird an der richtigen Stelle gelesen. Geprüft mit dem echten
+    Ablauf: Menü Sprache → English, Programm schließen, neu starten → englische Oberfläche.
+
 v1.2.5  (30.11.2026 11:35)
   - Programm hing beim Wechseln der Reiter („Keine Rückmeldung“): Der Reiter „Stationen“ baut
     beim Öffnen seine Tabelle neu auf. Dabei hat Qt nach JEDER einzelnen Zelle die Breite aller

@@ -167,17 +167,22 @@ def anwenden(info, fortschritt=None):
 
 
 def neu_starten(fenster):
-    """Programm schließen (Einstellungen werden gespeichert) und neu starten."""
+    """Programm schließen (Einstellungen werden gespeichert) und neu starten.
+
+    Der neue Start kommt 2 Sekunden später über einen kleinen Hilfsprozess – so ist das alte
+    Programm sicher beendet (Soundkarte, CAT-Schnittstelle und Einstellungsdatei frei)."""
     import subprocess
     from PyQt5.QtWidgets import QApplication
+    arg = [sys.executable] + [os.path.abspath(sys.argv[0])] + sys.argv[1:]
+    helfer = [sys.executable, "-c",
+              "import time, subprocess, sys; time.sleep(2); subprocess.Popen(sys.argv[1:])"] + arg
+    flags = 0x00000008 | 0x00000200 if os.name == "nt" else 0     # DETACHED_PROCESS | NEW_PROCESS_GROUP
     fenster.close()
     QApplication.processEvents()
-    arg = [sys.executable] + sys.argv
-    flags = 0x00000008 if os.name == "nt" else 0            # DETACHED_PROCESS
     try:
-        subprocess.Popen(arg, cwd=HIER, creationflags=flags, close_fds=True)
-    except Exception:
-        pass
+        subprocess.Popen(helfer, cwd=HIER, creationflags=flags, close_fds=True)
+    except Exception as e:
+        _log()("Neustart nicht möglich: %s" % e)
     QApplication.quit()
 
 

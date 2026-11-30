@@ -28,6 +28,13 @@ RIG_MODE_USB = 1 << 2
 RIG_MODE_PKTUSB = 1 << 11
 RIG_PASSBAND_NOCHANGE = -1
 RIG_DEBUG_NONE = 0
+# Messwerte (rig.h): STRENGTH = Signalstärke in dB über/unter S9 (int), ALC/SWR (float),
+# RFPOWER_METER_WATTS = Ausgangsleistung in Watt (float)
+RIG_LEVEL_SWR = 1 << 28
+RIG_LEVEL_ALC = 1 << 29
+RIG_LEVEL_STRENGTH = 1 << 30
+RIG_LEVEL_RFPOWER_METER = 1 << 32
+RIG_LEVEL_RFPOWER_METER_WATTS = 1 << 39
 
 KEINS = ("", "None")
 
@@ -103,6 +110,13 @@ class Hamlib:
         L.rig_set_mode.argtypes = [P, c.c_uint, c.c_uint64, c.c_long]
         L.rig_set_ptt.restype = c.c_int
         L.rig_set_ptt.argtypes = [P, c.c_uint, c.c_int]
+        try:
+            L.rig_get_level.restype = c.c_int
+            L.rig_get_level.argtypes = [P, c.c_uint, c.c_uint64, c.c_void_p]
+            L.rig_has_get_level.restype = c.c_uint64
+            L.rig_has_get_level.argtypes = [P, c.c_uint64]
+        except AttributeError:
+            pass
         L.rigerror.restype = c.c_char_p
         L.rigerror.argtypes = [c.c_int]
         L.rig_set_debug(RIG_DEBUG_NONE)
@@ -123,6 +137,7 @@ class Cat(QObject):
     frequenz = pyqtSignal(int)          # Hz, wenn am Funkgerät gedreht wurde
     status = pyqtSignal(bool, str)      # verbunden?, Text
     ptt_an = pyqtSignal(bool)
+    messwerte = pyqtSignal(dict)        # S-Meter: {"s": dB über S9} bzw. beim Senden {"alc", "swr", "po"}
 
     def __init__(self, c, log=print):
         super().__init__()
@@ -135,6 +150,9 @@ class Cat(QObject):
         self.f_ist = 0
         self.laeuft = True
         self.verbunden = False
+        self.meter_an = False           # S-Meter abfragen (wird von der Oberfläche gesetzt)
+        self.kann = 0                   # welche Messwerte das Funkgerät liefert (Bitmaske)
+        self.senden = False
         self.thread = threading.Thread(target=self._schleife, daemon=True)
         self.thread.start()
 
@@ -246,6 +264,14 @@ class Cat(QObject):
         elif dm == "data_mode_USB":
             L.rig_set_mode(self.rig, RIG_VFO_CURR, RIG_MODE_USB, RIG_PASSBAND_NOCHANGE)
         self.verbunden = True
+        self.kann = 0
+        try:
+            for lv in (RIG_LEVEL_STRENGTH, RIG_LEVEL_ALC, RIG_LEVEL_SWR, RIG_LEVEL_RFPOWER_METER_WATTS,
+                       RIG_LEVEL_RFPOWER_METER):
+                if L.rig_has_get_level(self.rig, lv):
+                    self.kann |= lv
+        except Exception:
+            self.kann = 0
         self.status.emit(True, "%s verbunden" % name)
         self.log("CAT: %s (Modell %d) an %s geöffnet" % (name, modell, c.get("CATSerialPort", "")))
         return True
@@ -271,8 +297,34 @@ class Cat(QObject):
             self.f_ist = hz
             self.frequenz.emit(hz)
 
+    def _level(self, lv, als_float):
+        buf = (ctypes.c_ubyte * 16)()
+        r = self.h.lib.rig_get_level(self.rig, RIG_VFO_CURR, lv, ctypes.byref(buf))
+        if r != RIG_OK:
+            return None
+        return (ctypes.c_float if als_float else ctypes.c_int).from_buffer(buf).value
+
+    def _messen(self):
+        """S-Meter beim Empfang, ALC/SWR/Leistung beim Senden – nur was das Gerät kann."""
+        w = {}
+        if self.senden:
+            if self.kann & RIG_LEVEL_ALC:
+                w["alc"] = self._level(RIG_LEVEL_ALC, True)
+            if self.kann & RIG_LEVEL_SWR:
+                w["swr"] = self._level(RIG_LEVEL_SWR, True)
+            if self.kann & RIG_LEVEL_RFPOWER_METER_WATTS:
+                w["po"] = self._level(RIG_LEVEL_RFPOWER_METER_WATTS, True)
+            elif self.kann & RIG_LEVEL_RFPOWER_METER:
+                w["po_rel"] = self._level(RIG_LEVEL_RFPOWER_METER, True)
+            w["tx"] = True
+        elif self.kann & RIG_LEVEL_STRENGTH:
+            w["s"] = self._level(RIG_LEVEL_STRENGTH, False)
+        if any(v is not None for k, v in w.items() if k != "tx"):
+            self.messwerte.emit(w)
+
     def _schleife(self):
         naechste = 0
+        naechste_meter = 0
         fehlversuche = 0
         while self.laeuft:
             try:
@@ -301,6 +353,7 @@ class Cat(QObject):
                         raise IOError(self.h.fehler(r))
                     self.f_ist = wert
                 elif art == "ptt":
+                    self.senden = bool(wert)
                     if self._ptt_art() == "PTT_method_VOX":
                         self.ptt_an.emit(wert)
                         continue
@@ -309,6 +362,13 @@ class Cat(QObject):
                     if r != RIG_OK:
                         raise IOError(self.h.fehler(r))
                     self.ptt_an.emit(wert)
+                    self.senden = bool(wert)
+                elif self.meter_an and self.kann and time.time() > naechste_meter:
+                    self._messen()
+                    naechste_meter = time.time() + 0.25
+                    if time.time() > naechste:
+                        self._lesen()
+                        naechste = time.time() + self._abfrage_s()
                 elif time.time() > naechste:
                     self._lesen()
                     naechste = time.time() + self._abfrage_s()

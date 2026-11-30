@@ -638,6 +638,12 @@ class Karte(QWidget):
         self.mehr = menue_knopf("⋯", "Karte als Bild speichern, Karten für die Nutzung ohne Internet herunterladen")
         self.mehr.menu().addAction("Als Bild speichern …", self.bild_speichern)
         self.mehr.menu().addAction("Karten herunterladen (ohne Internet) …", lambda: DownloadDialog(self).exec_())
+        # Karte groß: in ein eigenes Fenster (maximierbar, F11 = Vollbild) und wieder zurück
+        self.gross = QPushButton("⛶")
+        self.gross.setCheckable(True)
+        self.gross.setToolTip("Karte im eigenen, großen Fenster (maximieren, F11 = Vollbild).\n"
+                              "Nochmal klicken oder Fenster schließen: zurück in den Reiter.")
+        self.gross.toggled.connect(lambda an: self.app.karte_fenster(an))
         self.pskNeu.setFixedWidth(self.pskNeu.fontMetrics().horizontalAdvance("↻ 4:59") + 22)
         self.pskNeu.setToolTip("PSK Reporter jetzt abfragen.\nPSK Reporter bittet, höchstens alle 5 Minuten zu fragen –\n"
                                "bis dahin zeigt der Knopf die Wartezeit.")
@@ -648,7 +654,7 @@ class Karte(QWidget):
         self.alter.setToolTip("Stationen zeigen, die in dieser Zeit gehört wurden")
         from PyQt5.QtWidgets import QSizePolicy
         for w in (self.auswahl, self.cbNurCQ, self.alter, self.cbWer, self.pskNeu, self.gearb, self.anzeige,
-                  self.alle, self.welt, self.reset, self.mehr):
+                  self.alle, self.welt, self.reset, self.mehr, self.gross):
             w.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             if isinstance(w, QPushButton) and w is not self.pskNeu:
                 w.setFixedWidth(w.fontMetrics().horizontalAdvance(w.text()) + 26)

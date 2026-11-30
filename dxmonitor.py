@@ -414,6 +414,9 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.logbuch = Logbuch(self)
         self.mainTabs.addTab(self.logbuch, "Logbuch")
         self.mainTabs.currentChanged.connect(lambda i: self.karte.aktualisieren() if i == 1 else None)
+        self._karte_fenster = None
+        if self.E.m.get("KarteFenster"):
+            QTimer.singleShot(500, lambda: self.karte.gross.setChecked(True))
         # Sprache (wie WS 3.2.1)
         mb = QMainWindow.menuBar(self)
         sprache = QMenu("Sprache", self)
@@ -1024,6 +1027,13 @@ class MainWindow(QMainWindow, SendeSteuerung):
         my = self.my_call
         g4 = self.my_grid[:4]
         dx = self.dxCallEntry.text().strip().upper()
+        if dx and schritt and self.rapport_auto():
+            # neue Gegenstation (auch von Hand oder über die Karte): Rapport = zuletzt gehörtes SNR
+            t = getattr(self, "_snr_von", {}).get(dx)
+            if t and dxm_zeit.jetzt() - t[0] < 600:
+                self.rptSpinBox.blockSignals(True)
+                self.rptSpinBox.setValue(max(-30, min(49, t[1])))
+                self.rptSpinBox.blockSignals(False)
         rpt = self.report()
         if not dx:
             for i in range(1, 6):
@@ -1186,6 +1196,16 @@ class MainWindow(QMainWindow, SendeSteuerung):
         _c, _g = de_call_and_grid(d["msg"])
         if _c and not d.get("low_confidence"):
             self.__dict__.setdefault("_snr_von", {})[_c.upper()] = (ts, int(d["snr"]))
+            # Rapport für die aktuelle Gegenstation laufend nachführen, solange er noch nicht gesendet ist
+            # (Tx1–Tx3) – so steht in Tx2/Tx3 immer der Wert, mit dem sie gerade gehört wird
+            if (_c.upper() == self.dxCallEntry.text().strip().upper() and self.rapport_auto()
+                    and getattr(self, "ntx", 6) in (1, 2, 3) and int(d["snr"]) != self.rptSpinBox.value()):
+                n = self.ntx
+                self.rptSpinBox.blockSignals(True)
+                self.rptSpinBox.setValue(max(-30, min(49, int(d["snr"]))))
+                self.rptSpinBox.blockSignals(False)
+                self.genStdMsgs(schritt=False)
+                self._naechste(n)
         band = band_of(int(d.get("dial") or self.dial))
         self._archiv_merken(d, band)
         self._zeile_zeigen(d, band)
@@ -1698,6 +1718,9 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.mitte.setChildrenCollapsible(False)
         self.mitte.setHandleWidth(9)
         self.mitte.addWidget(self.mainTabs)
+        # Die Reiter nehmen sonst die Mindesthöhe der größten Seite (Gesucht & Alarm, Karte) –
+        # mit Wasserfall in der Mitte passte das Fenster dann nicht mehr auf den Bildschirm.
+        self.mainTabs.setMinimumHeight(110)
         self.mitteHalter = QWidget()
         hl = QVBoxLayout(self.mitteHalter)
         hl.setContentsMargins(0, 2, 0, 0)
@@ -1958,17 +1981,77 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 b.setStyleSheet((basis + orig) if dunkel else orig)
 
     def sprache(self, code):
+        if code == self.E.m.get("Sprache", "de"):
+            return
         self.lang = code
         self.E.m["Sprache"] = code
         self.E.speichern()
-        if code == "en":
-            QMessageBox.information(self, "Language / Sprache",
-                                    "English will be used after restarting the program.\n\n"
-                                    "Englisch gilt nach dem Neustart des Programms.")
-        else:
-            QMessageBox.information(self, "Sprache / Language",
-                                    "Deutsch gilt nach dem Neustart des Programms.\n\n"
-                                    "German will be used after restarting the program.")
+        log("Sprache: %s – Neustart" % code)
+        # gleich neu starten, damit die ganze Oberfläche in der neuen Sprache kommt
+        from dxm_update import neu_starten
+        neu_starten(self)
+
+    def karte_fenster(self, an):
+        """Karte aus dem Reiter in ein eigenes, großes Fenster holen – und zurück."""
+        from PyQt5.QtCore import QByteArray
+        from PyQt5.QtWidgets import QPushButton, QVBoxLayout, QWidget
+        app = self
+        if an and self._karte_fenster is None:
+            class Fenster(QWidget):
+                def keyPressEvent(self, e):
+                    if e.key() == Qt.Key_F11:
+                        self.showNormal() if self.isFullScreen() else self.showFullScreen()
+                    elif e.key() == Qt.Key_Escape and self.isFullScreen():
+                        self.showNormal()
+                    else:
+                        super().keyPressEvent(e)
+
+                def closeEvent(self, e):
+                    self._schliesst = True
+                    app.E.m["KarteFensterGeo"] = bytes(self.saveGeometry().toBase64()).decode()
+                    if not getattr(app, "_beenden", False):
+                        app.karte.gross.setChecked(False)
+                    e.accept()
+            idx = self.mainTabs.indexOf(self.karte)
+            platz = QWidget()
+            lay = QVBoxLayout(platz)
+            lay.addStretch(1)
+            knopf = QPushButton("Die Karte ist im eigenen Fenster – zurück in den Reiter holen")
+            knopf.clicked.connect(lambda: self.karte.gross.setChecked(False))
+            lay.addWidget(knopf, 0, Qt.AlignCenter)
+            lay.addStretch(1)
+            self.mainTabs.removeTab(idx)
+            self.mainTabs.insertTab(idx, platz, "Karte")
+            self._karte_platz = platz
+            f = Fenster(None)
+            f.setWindowTitle("Karte – WSJT-X DX Expedition")
+            f.setWindowIcon(self.windowIcon())
+            QVBoxLayout(f).setContentsMargins(0, 0, 0, 0)
+            f.layout().addWidget(self.karte)
+            self.karte.show()
+            geo = self.E.m.get("KarteFensterGeo")
+            if geo:
+                f.restoreGeometry(QByteArray.fromBase64(geo.encode()))
+            else:
+                f.resize(1400, 850)
+            f.show()
+            self._karte_fenster = f
+            self.E.m["KarteFenster"] = True
+            QTimer.singleShot(100, self.karte.aktualisieren)
+        elif not an and self._karte_fenster is not None:
+            f, self._karte_fenster = self._karte_fenster, None
+            if f.isVisible() and not getattr(f, "_schliesst", False):
+                f._schliesst = True
+                f.close()
+            idx = self.mainTabs.indexOf(self._karte_platz)
+            self.mainTabs.removeTab(idx)
+            self._karte_platz.deleteLater()
+            self.mainTabs.insertTab(idx, self.karte, "Karte")
+            self.mainTabs.setCurrentIndex(idx)
+            f.deleteLater()
+            if not getattr(self, "_beenden", False):
+                self.E.m["KarteFenster"] = False
+            self.karte.aktualisieren()
 
     def konfig_umbenennen(self):
         alt = self.E.m.get("Konfiguration", "Default")
@@ -1985,6 +2068,15 @@ class MainWindow(QMainWindow, SendeSteuerung):
         UeberFenster(self).exec_()
 
     def closeEvent(self, e):
+        self._beenden = True
+        if self._karte_fenster is not None:
+            self._karte_fenster.close()
+        try:
+            self._smeter_geo_merken()
+            self._smeter_intern = True
+            self.smeterFenster.close()
+        except Exception:
+            pass
         try:
             self.archiv_speichern()
         except Exception as ex:

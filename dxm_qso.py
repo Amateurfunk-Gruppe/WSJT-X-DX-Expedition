@@ -45,6 +45,7 @@ class SendeSteuerung:
         self.cat = dxm_cat.Cat(self.E.c, log)
         self.cat.frequenz.connect(self._cat_frequenz)
         self.cat.status.connect(self._cat_status)
+        self._smeter_einrichten()
         self.sender = dxm_senden.Sender(self.E.c, self.cat, log)
         self.sender.daempfung_db = self.outAttenuation.value() / 10.0
         self.sender.beginn.connect(self._tx_beginn)
@@ -61,7 +62,11 @@ class SendeSteuerung:
         self._geloggt = set()
         self._gesendet = []                     # (Zeit, Nachricht, Dial, Tx-Frequenz) – für „QSO nachtragen“
         # Knöpfe
+        gruen = ("QPushButton {background-color: #16a34a; color: #ffffff; font-weight: bold; border: 1px solid #0f6b31;"
+                 " border-radius: 4px; padding: 3px 8px;} QPushButton:hover {background-color: #22c55e;}"
+                 " QPushButton:pressed {background-color: #0f7a35;}")
         for i in range(1, 7):
+            getattr(self, "txb%d" % i).setStyleSheet(gruen)          # Knöpfe „Tx 1“ … „Tx 6“ grün
             getattr(self, "txb%d" % i).clicked.connect(lambda _=False, n=i: self._jetzt(n))
             getattr(self, "txrb%d" % i).toggled.connect(lambda an, n=i: an and self._naechste(n))
         self.autoButton.setCheckable(True)
@@ -78,6 +83,7 @@ class SendeSteuerung:
             if w is not None:
                 (w.valueChanged if hasattr(w, "valueChanged") else w.toggled).connect(lambda *_: self._benutzer())
         self.txrb6.setChecked(True)
+        self._cq_pause_einrichten()
         self.tx_timer = QTimer(self)
         self.tx_timer.timeout.connect(self._tx_takt)
         self.tx_timer.start(100)
@@ -85,6 +91,58 @@ class SendeSteuerung:
             self.cat.neu_verbinden()
         else:
             self._cat_status(False, "Kein Funkgerät eingestellt (Einstellungen → Funkgerät)")
+
+    # ---------- CQ-Pause: Funkgerät schonen ----------
+    def _cq_pause_einrichten(self):
+        """Unter „Auto Seq“: CQ nur in jeder 2./3./… eigenen Periode senden. Dazwischen wird nur gehört –
+        das Funkgerät kühlt ab. Antwortet jemand, geht es in der nächsten eigenen Periode sofort weiter."""
+        from PyQt5.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLabel, QLayout, QSizePolicy, QSpacerItem
+        self._cq_wart = 0
+        self.cqPause = QComboBox()
+        for n, text in ((0, "CQ-Pause: keine"), (1, "CQ-Pause: 1 Periode"), (2, "CQ-Pause: 2 Perioden"),
+                        (3, "CQ-Pause: 3 Perioden"), (5, "CQ-Pause: 5 Perioden")):
+            self.cqPause.addItem(text, n)
+        self.cqPause.setCurrentIndex(max(0, self.cqPause.findData(int(self.E.m.get("CQPause", 0) or 0))))
+        self.cqPause.setToolTip("Nach jedem CQ so viele eigene Sendeperioden nur hören, nicht senden –\n"
+                                "das Funkgerät wird weniger warm. Ruft dich jemand, wird sofort geantwortet.\n"
+                                "Gilt nur für CQ (Tx6), nicht im laufenden QSO.")
+        self.cqPause.currentIndexChanged.connect(
+            lambda _: (self.E.m.__setitem__("CQPause", self.cqPause.currentData()), setattr(self, "_cq_wart", 0),
+                       self._cq_pause_anzeige()))
+        self.cqPauseInfo = QLabel("")
+        self.cqPauseInfo.setToolTip("Sendepause nach dem CQ: so viele eigene Perioden wird noch gehört")
+        zeile = QHBoxLayout()
+        zeile.setContentsMargins(0, 0, 0, 0)
+        # beide Auswahlfelder gleich breit und rechtsbündig – sauber untereinander
+        breite = max(self.respondComboBox.sizeHint().width(), self.cqPause.sizeHint().width())
+        self.respondComboBox.setFixedWidth(breite)
+        self.cqPause.setFixedWidth(breite)
+        self.cqPauseInfo.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.cqPauseInfo.setStyleSheet("QLabel{color:#d97706; font-weight:bold}")
+        zeile.addWidget(self.cqPauseInfo, 1)
+        zeile.addWidget(self.cqPause)
+        for pl in self.findChildren(QGridLayout):
+            for i in range(pl.count()):
+                it = pl.itemAt(i)
+                if it is not None and it.layout() is not None and it.layout().indexOf(self.cbAutoSeq) >= 0:
+                    r, c, rs, cs = pl.getItemPosition(i)
+                    ziel = r + rs + 1            # unter der (meist ausgeblendeten) DXpedition-Zeile
+                    # Abstandhalter darunter eine Zeile tiefer schieben
+                    for j in range(pl.count() - 1, -1, -1):
+                        x = pl.itemAt(j)
+                        if x.spacerItem() is not None and pl.getItemPosition(j)[0] >= ziel:
+                            pr = pl.getItemPosition(j)
+                            pl.takeAt(j)
+                            pl.addItem(QSpacerItem(0, 0, QSizePolicy.Minimum, QSizePolicy.Expanding), pr[0] + 1, pr[1])
+                    pl.addLayout(zeile, ziel, c, 1, cs)
+                    return
+        self.cbAutoSeq.parentWidget().layout().addLayout(zeile)
+
+    def _cq_pause_anzeige(self):
+        if not getattr(self, "cqPauseInfo", None):
+            return
+        n = getattr(self, "_cq_wart", 0)
+        self.cqPauseInfo.setText(("Pause: noch %d" % n) if n and self.ntx == 6 and self.autoButton.isChecked() else "")
 
     # ---------- CAT ----------
     def _cat_frequenz(self, hz):
@@ -94,7 +152,126 @@ class SendeSteuerung:
         finally:
             self._von_cat = False
 
+    def _smeter_einrichten(self):
+        """S-Meter vom Funkgerät: als schwebendes Fenster (Vorgabe) oder unter DX Call."""
+        from PyQt5.QtCore import Qt
+        from PyQt5.QtWidgets import QAction, QGridLayout, QVBoxLayout, QWidget
+        from dxm_smeter import SMeter
+
+        class Fenster(QWidget):
+            def __init__(self, app):
+                # ohne Rahmen und Titelleiste: nur das Instrument, Ecken durchsichtig
+                super().__init__(app, Qt.Tool | Qt.FramelessWindowHint)
+                self.app = app
+                self.setWindowTitle("S-Meter")
+                self.setAttribute(Qt.WA_TranslucentBackground)
+                QVBoxLayout(self).setContentsMargins(0, 0, 0, 0)
+
+            def closeEvent(self, e):                     # ✕: nur ausblenden, über Ansicht → S-Meter wieder holen
+                self.app._smeter_geo_merken()
+                if not getattr(self.app, "_smeter_intern", False):
+                    self.app.E.m["SMeterSichtbar"] = False
+                    self.app.smeterAktion.setChecked(False)
+                e.accept()
+
+        self.smeter = SMeter(None, self.E.m.get("SMeterThema", "warm"))
+        self.smeter.geklickt.connect(lambda: self.E.m.__setitem__("SMeterThema", self.smeter.thema))
+        self.smeter.menue.connect(self._smeter_menue)
+        self.smeterFenster = Fenster(self)
+        self._smeter_gitter = None
+        for gl in self.labUTC.parentWidget().findChildren(QGridLayout):
+            i = gl.indexOf(self.labUTC)
+            if i >= 0:
+                self._smeter_gitter = (gl,) + gl.getItemPosition(i)
+                break
+        self.smeterAktion = QAction("S-Meter (Funkgerät)", self, checkable=True)
+        self.smeterAktion.setChecked(bool(self.E.m.get("SMeterSichtbar", True)))
+        self.smeterAktion.toggled.connect(self._smeter_umschalten)
+        try:
+            self.menuView.addAction(self.smeterAktion)
+        except Exception:
+            pass
+        self.cat.messwerte.connect(self.smeter.setzen)
+        self.cat.meter_an = self.E.m.get("SMeterPlatz", "fenster") != "aus"
+
+    def _smeter_menue(self, pos):
+        from PyQt5.QtWidgets import QMenu
+        m = QMenu(self)
+        m.addAction("Beleuchtung warm / hell", self._smeter_thema_wechseln)
+        platz = self.E.m.get("SMeterPlatz", "fenster")
+        if platz == "fenster":
+            m.addAction("Unter DX Call anzeigen", lambda: self._smeter_platz("dx"))
+        else:
+            m.addAction("Als schwebendes Fenster", lambda: self._smeter_platz("fenster"))
+        m.addSeparator()
+        m.addAction("Ausblenden (Ansicht → S-Meter holt es zurück)", lambda: self.smeterAktion.setChecked(False))
+        m.exec_(pos)
+
+    def _smeter_thema_wechseln(self):
+        self.smeter.thema = "hell" if self.smeter.thema == "warm" else "warm"
+        self.E.m["SMeterThema"] = self.smeter.thema
+        self.smeter.update()
+
+    def _smeter_platz(self, platz):
+        self.E.m["SMeterPlatz"] = platz
+        self.smeter_zeigen()
+
+    def _smeter_umschalten(self, an):
+        self.E.m["SMeterSichtbar"] = bool(an)
+        if an and self.E.m.get("SMeterPlatz", "fenster") == "aus":
+            self.E.m["SMeterPlatz"] = "fenster"
+        self.smeter_zeigen()
+
+    def _smeter_geo_merken(self):
+        if self.smeterFenster.isVisible():
+            self.E.m["SMeterGeo"] = bytes(self.smeterFenster.saveGeometry().toBase64()).decode()
+
+    def smeter_zeigen(self):
+        if not getattr(self, "smeter", None):
+            return
+        import dxm_cat
+        platz = self.E.m.get("SMeterPlatz", "fenster")              # fenster / dx / aus
+        self.cat.meter_an = platz != "aus"
+        kann = self.cat.verbunden and bool(self.cat.kann & dxm_cat.RIG_LEVEL_STRENGTH)
+        sichtbar = kann and platz != "aus" and bool(self.E.m.get("SMeterSichtbar", True))
+        self.smeterAktion.setEnabled(kann)
+        self._smeter_intern = True
+        try:
+            self.smeter.schwebend = sichtbar and platz == "fenster"
+            if sichtbar and platz == "fenster":
+                if self.smeter.parent() is not self.smeterFenster:
+                    self.smeterFenster.layout().addWidget(self.smeter)
+                self.smeter.show()
+                if not self.smeterFenster.isVisible():
+                    geo = self.E.m.get("SMeterGeo")
+                    if geo:
+                        from PyQt5.QtCore import QByteArray
+                        self.smeterFenster.restoreGeometry(QByteArray.fromBase64(geo.encode()))
+                    else:
+                        self.smeterFenster.resize(440, 190)
+                        g = self.geometry()
+                        self.smeterFenster.move(g.right() - 480, g.top() + 90)
+                    self.smeterFenster.show()
+                self.labUTC.show()
+            elif sichtbar and platz == "dx" and self._smeter_gitter:
+                self._smeter_geo_merken()
+                self.smeterFenster.hide()
+                gl, r, c, rs, cs = self._smeter_gitter
+                if self.smeter.parent() is self.smeterFenster or self.smeter.parent() is None:
+                    gl.addWidget(self.smeter, r, c, rs, cs)
+                self.smeter.show()
+                self.labUTC.hide()
+            else:
+                self._smeter_geo_merken()
+                self.smeterFenster.hide()
+                if self.smeter.parent() is not self.smeterFenster:
+                    self.smeter.hide()
+                self.labUTC.show()
+        finally:
+            self._smeter_intern = False
+
     def _cat_status(self, ok, text):
+        self.smeter_zeigen()
         self.readFreq.setText("")
         self.readFreq.setStyleSheet("QPushButton{background-color:%s; border-radius:3px}" % ("#00ff00" if ok else "#ff0000"))
         self.readFreq.setToolTip(text + "\nKlick = neu verbinden")
@@ -214,9 +391,32 @@ class SendeSteuerung:
             self._cq_antwort_waehlen()
         if self.ntx in (2, 3):
             self._rapport_auffrischen(jetzt)
+        # RR73 schon zweimal gesendet und kein 73 gekommen: QSO ist im Log – fertig, nicht endlos weiter
+        if self.ntx == 4 and getattr(self, "_rr73_mal", 0) >= 2 and self._nachricht(4).endswith("RR73"):
+            self._rr73_mal = 0
+            try:
+                from dxmonitor import log
+                log("Auto-Seq: RR73 zweimal ohne Antwort – QSO beendet")
+            except Exception:
+                pass
+            self._naechste(6)
+            if self.cfg_bool("73TxDisable", True):
+                self.autoButton.setChecked(False)
+                return
+        # CQ-Pause: nach einem CQ einige eigene Perioden nur hören (Funkgerät schonen)
+        if self.ntx == 6 and getattr(self, "mode", "FT8") not in ("WSPR", "FST4W") and getattr(self, "_cq_wart", 0) > 0:
+            self._cq_wart -= 1
+            self._tx_per = per
+            self._cq_pause_anzeige()
+            return
         msg = self._nachricht(self.ntx)
         if not msg:
             return
+        if self.ntx == 6 and getattr(self, "cqPause", None) is not None:
+            self._cq_wart = int(self.cqPause.currentData() or 0)
+        else:
+            self._cq_wart = 0
+        self._cq_pause_anzeige()
         self._tx_per = per
         self._tx_msg = msg
         try:
@@ -278,6 +478,8 @@ class SendeSteuerung:
             return
         w = _woerter(gesendet)
         letzte = w[-1] if w else ""
+        if letzte == "RR73" and len(w) >= 2 and w[0] != "CQ":
+            self._rr73_mal = getattr(self, "_rr73_mal", 0) + 1
         # nach 73 bzw. RR73: loggen (AutoLog / PromptToLog) und Tx aus (73TxDisable)
         if letzte in ("73", "RR73") and len(w) >= 2 and w[0] != "CQ":
             if not self.qso and len(w) >= 2 and w[0] == self.dxCallEntry.text().strip().upper():
@@ -301,6 +503,7 @@ class SendeSteuerung:
             return
         if not self.qso or self.qso["call"] != call:
             jetzt = datetime.now(timezone.utc)
+            self._rr73_mal = 0
             self.qso = {"call": call, "grid": self.dxGridEntry.text().strip().upper(), "on": jetzt,
                         "rst_sent": self.report(), "rst_rcvd": "", "dial": self.dial, "tx": self.TxFreqSpinBox.value()}
             self._geloggt.discard(call)
@@ -344,13 +547,20 @@ class SendeSteuerung:
             self.qso["rst_rcvd"] = self.qso.get("rst_rcvd", "")
             self._naechste(5)
         elif rest == "73":
-            if self.qso and his not in self._geloggt and self.ntx in (4, 5):
+            if self.qso and his not in self._geloggt and self.ntx in (3, 4, 5) and self.qso.get("rst_rcvd"):
                 self.qso_loggen(frage=self.cfg_bool("PromptToLog") and not self.cfg_bool("AutoLog"))
+            if self.ntx in (2, 3):
+                # Gegenstation beendet gleich mit 73 (statt RR73): einmal 73 zurück, dann fertig
+                self._naechste(5)
             if self.ntx == 4:
-                self.autoButton.setChecked(False)
+                # QSO fertig: zurück auf CQ; Tx aus nur, wenn „Tx nach 73 abschalten“ eingestellt ist
+                self._rr73_mal = 0
                 self._naechste(6)
+                if self.cfg_bool("73TxDisable", True):
+                    self.autoButton.setChecked(False)
         elif RRPT_RE.match(rest):
             self.qso["rst_rcvd"] = rest[1:]
+            self._rr73_mal = 0                  # er hat mein RR73 nicht gehört / neuer Anlauf
             self._naechste(4)
         elif RPT_RE.match(rest):
             self.qso["rst_rcvd"] = rest

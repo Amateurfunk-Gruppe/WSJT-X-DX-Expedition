@@ -21,6 +21,7 @@ FUNKTIONEN = [
         "Funkgerät-Steuerung über CAT (Hamlib, wie WS)",
         "Auto-Seq, CQ-Antwort (Erster, größte Entfernung, stärkstes/schwächstes Signal), Watchdog",
         "Rapport „Auto“: immer das zuletzt gehörte SNR der Gegenstation – oder von Hand",
+        "CQ-Pause unter Auto Seq: nach jedem CQ 1–5 eigene Perioden nur hören (Funkgerät schonen), Anrufe werden sofort beantwortet",
         "CQ-Zusatz einstellbar, z. B. „CQ QRP DN9REH JN59“ oder „CQ DX …“",
         "Pwr-Regler (NF-Pegel für die ALC) und NF-Regler für den Eingang: schlank, giftgrün von unten, feste Breite für die dB-Zahlen",
         "Empfangsmeldungen an PSK Reporter (Spotting wie WSJT-X)",
@@ -28,6 +29,7 @@ FUNKTIONEN = [
     ]),
     ("Funkgerät und Hamlib", [
         "Test CAT (grün = verbunden, rot = Fehler) und Test PTT mit den Werten im Fenster",
+        "S-Meter vom Funkgerät über CAT (z. B. IC-7300) als schwebendes Fenster oder unter DX Call: Zeiger mit Spitzenwert, warm oder hell beleuchtet; beim Senden ALC mit ALC-Zone, Leistung und SWR",
         "Hamlib aktualisieren und Update rückgängig – in einen eigenen Ordner, die WS-Installation bleibt unverändert",
     ]),
     ("Bandaktivität und Rx-Frequenz", [
@@ -54,6 +56,7 @@ FUNKTIONEN = [
         "PSK Reporter: wo du gehört wurdest, Knopf „Aktualisieren“ (höchstens alle 5 Minuten)",
         "Gearbeitet: alle Länder aus dem Logbuch umrandet – gelb gearbeitet, grün bestätigt, auch je Band",
         "Knöpfe Als Bild, Alle zeigen, Welt und Reset",
+        "Karte groß im eigenen Fenster (Knopf ⛶): maximierbar, F11 = Vollbild, schließen = zurück in den Reiter",
     ]),
     ("Erdkugel", [
         "Drehbare Erdkugel mit NASA-Bild, Klick auf eine Station öffnet das Info-Fenster, Großkreis-Bögen",
