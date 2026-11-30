@@ -2,6 +2,9 @@ Decoder für WSJT-X DX Expedition (dxm_ft8.exe, dxm_ft8tx.exe)
 ==============================================================
 
 Was ist das?
+  Empfang aller Betriebsarten außer FT8 erledigt der Original-Decoder jt9.exe bzw. wsprd.exe aus
+  der installierten WS- oder WSJT-X-Version (wird automatisch gesucht).
+
   Der FT8-Decoder und der FT8-Modulator aus dem WSJT-X-Quelltext (github.com/WSJTX/wsjtx,
   Version 3.0.2), als eigene kleine Programme. WSJT-X DX Expedition ruft sie für jede
   15-Sekunden-Aufnahme bzw. für jede Aussendung auf.
@@ -13,6 +16,9 @@ Was ist anders als in WSJT-X?
   Alles andere ist unverändert.
 
 Dateien
+  dxm_tx.exe        Sender für alle Betriebsarten (FT8, FT4, FST4, FST4W, Q65, JT65, JT9, JT4,
+                    WSPR, MSK144): genft4/gen65/genq65/... und die Wellenform wie mainwindow.cpp
+                    und Modulator.cpp. Quelltext: Quelltext/dxm_tx.f90, Bauen: bauen/resolve_tx_alle.py
   dxm_ft8.exe       Decoder
   dxm_ft8tx.exe     Modulator (erzeugt das Sendesignal)
   libfftw3f-3.dll   FFTW (schnelle Fourier-Transformation), muss neben den exe-Dateien liegen

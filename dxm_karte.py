@@ -416,6 +416,8 @@ class Ansicht(QGraphicsView):
             else:
                 teile = [(GELB, "%d Länder" % nur)]
             teile[0] = (teile[0][0], vorn + teile[0][1])
+            import dxm_i18n
+            teile = [(f, dxm_i18n.tr(t)) for f, t in teile]          # Breite mit dem angezeigten Text messen
             b = sum(fm.horizontalAdvance(t) + 26 for _, t in teile) + 6
             r = QRectF(4, self.viewport().height() - fm.height() - 10, b, fm.height() + 6)
             p.fillRect(r, QColor(0, 0, 0, 170))
@@ -428,7 +430,8 @@ class Ansicht(QGraphicsView):
                 p.drawText(QRectF(x + 18, r.top(), fm.horizontalAdvance(t) + 4, r.height()), Qt.AlignVCenter, t)
                 x += fm.horizontalAdvance(t) + 26
             p.restore()
-        text = K.QUELLE.get(self.karte.stil, "")
+        import dxm_i18n
+        text = dxm_i18n.tr(K.QUELLE.get(self.karte.stil, ""))
         if not text:
             return
         p.save()

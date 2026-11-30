@@ -2,5 +2,5 @@
 """Versionsnummer von WSJT-X DX Expedition – an einer Stelle für alle Teile.
 Bei jeder Auslieferung wird die letzte Zahl um 1 erhöht (1.1.1, 1.1.2, 1.1.3 …).
 Was sich geändert hat, steht in „Versionen.txt“."""
-VERSION = "1.1.49"
-STAND = "28.11.2026 14:50"
+VERSION = "1.2.4"
+STAND = "30.11.2026 11:20"

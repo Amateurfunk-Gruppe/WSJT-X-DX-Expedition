@@ -20,6 +20,7 @@ import tempfile
 import threading
 import time
 
+import dxm_modi
 import dxm_zeit
 import wave
 
@@ -253,7 +254,8 @@ class Empfaenger:
         self.log = log
         self.lock = threading.Lock()
         self.einst = {"aktiv": False, "geraet": "", "tiefe": 3, "dial": 28074000, "rx_df": 1500, "tx_df": 1500,
-                      "call": "", "grid": "", "fmin": 200, "fmax": 4000}
+                      "call": "", "grid": "", "fmin": 200, "fmax": 4000,
+                      "mode": "FT8", "periode": 15.0, "sub": 0, "dx_call": "", "dx_grid": ""}
         self.quelle = None
         self.thread = None
         self.laeuft = False
@@ -294,10 +296,16 @@ class Empfaenger:
     def setzen(self, neu):
         with self.lock:
             alt = dict(self.einst)
-            for k in ("geraet", "call", "grid"):
+            for k in ("geraet", "call", "grid", "mode", "dx_call", "dx_grid"):
                 if k in neu:
                     self.einst[k] = str(neu[k] or "")[:80]
-            for k in ("tiefe", "dial", "rx_df", "tx_df", "fmin", "fmax"):
+            for k in ("periode",):
+                if k in neu:
+                    try:
+                        self.einst[k] = float(neu[k])
+                    except (TypeError, ValueError):
+                        pass
+            for k in ("tiefe", "dial", "rx_df", "tx_df", "fmin", "fmax", "sub"):
                 if k in neu:
                     try:
                         self.einst[k] = int(neu[k])
@@ -390,8 +398,9 @@ class Empfaenger:
                     soll = jetzt
                 self.t_ende = soll
                 self.ton.extend(neu)
-                if len(self.ton) > RATE * 40:
-                    del self.ton[:len(self.ton) - RATE * 40]
+                halten = int(RATE * max(40, self.einst.get("periode", 15) + 15))
+                if len(self.ton) > halten:
+                    del self.ton[:len(self.ton) - halten]
                 self.audio_aus.extend(neu)
                 quadrat = sum(x * x for x in neu[::8]) / max(1, len(neu[::8]))
                 self.pegel = 10 * math.log10(quadrat / 32768.0 ** 2 + 1e-12)
@@ -406,17 +415,21 @@ class Empfaenger:
                                           "clip": self.uebersteuert})
                 except RuntimeError:          # Programm wird gerade beendet
                     return
-            # Periode decodieren
-            periode = int(jetzt // PERIODE)
-            if jetzt - periode * PERIODE >= DECODE_NACH and self.letzte_periode != periode and self.t_start is not None:
-                self.letzte_periode = periode
-                stueck = self.periode_holen(periode * PERIODE)
+            # Periode decodieren (Länge und Zeitpunkt je Betriebsart, siehe dxm_modi)
+            mode, plen = self.einst.get("mode", "FT8"), float(self.einst.get("periode", 15) or 15)
+            periode = int(jetzt // plen)
+            schluessel = (mode, plen, periode)
+            if (jetzt - periode * plen >= dxm_modi.decode_nach(mode, plen) and self.letzte_periode != schluessel
+                    and self.t_start is not None):
+                self.letzte_periode = schluessel
+                stueck = self.periode_holen(periode * plen, plen)
                 if stueck is not None:
-                    threading.Thread(target=self.decodieren, args=(periode * PERIODE, stueck), daemon=True).start()
+                    threading.Thread(target=self.decodieren, args=(periode * plen, stueck, mode, plen),
+                                     daemon=True).start()
 
-    def periode_holen(self, t0):
+    def periode_holen(self, t0, plen=PERIODE):
         """Die Abtastungen ab Periodenbeginn t0 (fehlende Stellen bleiben 0)."""
-        n = RATE * PERIODE
+        n = int(RATE * plen)
         out = array.array("h", bytes(2 * n))
         anfang = self.t_ende - len(self.ton) / RATE        # Zeit der ältesten Abtastung im Puffer
         von = int(round((t0 - anfang) * RATE))
@@ -424,12 +437,14 @@ class Empfaenger:
             return None
         q0 = max(0, von)
         q1 = min(len(self.ton), von + n)
-        if q1 - q0 < RATE * 5:            # weniger als 5 s Ton: nicht decodieren
+        if q1 - q0 < RATE * min(5, plen * 0.5):     # zu wenig Ton: nicht decodieren
             return None
         out[q0 - von:q1 - von] = self.ton[q0:q1]
         return out
 
-    def decodieren(self, t0, stueck):
+    def decodieren(self, t0, stueck, mode="FT8", plen=PERIODE):
+        if mode != "FT8":
+            return self.decodieren_jt9(t0, stueck, mode, plen)
         exe = self.decoder_exe()
         if not os.path.isfile(exe):
             self.fehler = "Decoder fehlt (Ordner „decoder“)"
@@ -478,5 +493,54 @@ class Empfaenger:
                 self.melden("eigen_decode", d)
             else:
                 self.melden("eigen_falsch", d)
+        self.decodes_letzte = n
+        self.status_melden()
+
+    def decodieren_jt9(self, t0, stueck, mode, plen):
+        """Alle anderen Betriebsarten: Original-Decoder jt9 (bzw. wsprd) der WS/WSJT-X-Installation."""
+        e = dict(self.einst)
+        prog = dxm_modi.programm("wsprd" if mode == "WSPR" else "jt9")
+        if not prog:
+            self.fehler = "Decoder für %s fehlt: jt9 aus WS oder WSJT-X nicht gefunden" % mode
+            self.status_melden()
+            return
+        ordner = os.path.join(tempfile.gettempdir(), "dxm_jt9_%s" % mode)
+        os.makedirs(ordner, exist_ok=True)
+        lo = time.gmtime(t0)
+        name = time.strftime("%y%m%d_%H%M%S", lo) + ".wav"
+        if mode == "WSPR":
+            name = time.strftime("%y%m%d_%H%M", lo) + ".wav"
+        pfad = os.path.join(ordner, name)
+        with wave.open(pfad, "wb") as wf:
+            wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(RATE)
+            wf.writeframes(stueck.tobytes())
+        if mode == "WSPR":
+            args = [prog, "-f", "%.6f" % (e["dial"] / 1e6), "-d", pfad]
+        else:
+            args = dxm_modi.jt9_aufruf(mode, plen, e.get("sub", 0), e, pfad, ordner)
+        try:
+            r = subprocess.run(args, capture_output=True, text=True, timeout=max(30, plen), cwd=ordner,
+                               creationflags=0x08000000 if os.name == "nt" else 0)
+        except (OSError, subprocess.TimeoutExpired) as ex:
+            self.log("Decoder-Fehler (%s): %s" % (mode, ex))
+            return
+        finally:
+            try:
+                os.remove(pfad)
+            except OSError:
+                pass
+        zeilen = dxm_modi.wsprd_zeilen(r.stdout, e["dial"]) if mode == "WSPR" else dxm_modi.jt9_zeilen(r.stdout)
+        t_ms = int((t0 % 86400) * 1000)
+        zeichen = dxm_modi.info(mode)["zeichen"]
+        n = 0
+        for snr, dt, df, msg, zusatz in zeilen:
+            d = {"ts": int(t0 * 1000), "snr": int(snr), "snr_roh": float(snr), "dt": round(dt, 2), "dt_roh": dt,
+                 "df": int(df), "mode": mode, "mode_zeichen": zeichen, "msg": msg, "new": True, "dial": e["dial"],
+                 "id": "DXE", "t_ms": t_ms, "ap": 0, "q": 1.0, "nsync": 0, "art": 0, "zusatz": zusatz,
+                 "low_confidence": "?" in zusatz or zusatz.endswith("*")}
+            n += 1
+            self.melden("eigen_decode", d)
+        if r.returncode not in (0, None) and not zeilen:
+            self.log("jt9 (%s) meldet %s: %s" % (mode, r.returncode, (r.stderr or r.stdout)[-300:].strip()))
         self.decodes_letzte = n
         self.status_melden()

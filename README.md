@@ -9,7 +9,9 @@ Entwickelt von Dietmar, DN9REH.
 ## Was drin ist
 
 **Empfang und Senden**
-- FT8-Decoder und Modulator aus dem Original-Quelltext von WSJT-X, eigener Empfang über die Soundkarte
+- Alle Betriebsarten von WSJT-X: FT8, FT4, MSK144, Q65, JT65, JT9, JT4, FST4, FST4W, WSPR
+- FT8 mit eigenem Decoder aus dem WSJT-X-Quelltext, die übrigen mit dem Original-Decoder jt9/wsprd
+  der installierten WS- bzw. WSJT-X-Version; Sendesignale aller Betriebsarten wie WSJT-X
 - Funkgerät-Steuerung über CAT (Hamlib), Test CAT / Test PTT, Hamlib aktualisieren
 - Auto-Seq, CQ-Antwort, Watchdog, Empfangsmeldungen an PSK Reporter
 - Fahne und Land neben jedem Rufzeichen, Info-Fenster zu jeder Zeile mit „Übernehmen“
@@ -43,7 +45,7 @@ Alle Änderungen je Version: [Versionen.txt](Versionen.txt)
 
 - Windows 10 oder 11
 - [Python 3](https://www.python.org/downloads/) (bei der Installation „Add Python to PATH“ anhaken)
-- WSJT-X oder WS installiert (für Hamlib/CAT; beim ersten Start werden Rufzeichen,
+- WSJT-X oder WS installiert (für Hamlib/CAT und den Decoder jt9 aller Betriebsarten außer FT8; beim ersten Start werden Rufzeichen,
   Locator und Funkgerät aus deren Einstellungen übernommen – dort wird nichts verändert)
 - Funkgerät mit CAT und Soundkarte bzw. USB-Audio, wie bei WSJT-X
 

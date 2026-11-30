@@ -89,6 +89,8 @@ class Upload(QObject):
     def datei(self, key):
         """Schreibt die offenen QSOs für einen Dienst. Zähler erst mit erledigt() weiter."""
         recs, groesse = X.lesen(self.pfad, int(self.cfg(key).get("ExportOffset", 0)))
+        from dxm_qrz import eigenes_rufzeichen
+        recs = [eigenes_rufzeichen(r, alle=(key == "qrz")) for r in recs]
         if key == "lotw":
             ordner = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "WSJT-X DX Expedition", "Upload")
         else:

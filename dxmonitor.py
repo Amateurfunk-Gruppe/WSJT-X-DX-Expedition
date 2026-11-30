@@ -220,6 +220,12 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self._wasserfall_einrichten()
         self._extras_improved()
         self._senden_einrichten()
+        self._modi_einrichten()
+        for k in ("txb4", "txrb4"):
+            b = getattr(self, k, None)
+            if b is not None and hasattr(b, "doubleClicked"):
+                b.doubleClicked.connect(self._rr73_umschalten)
+                b.setToolTip("Doppelklick: zwischen RRR und RR73 wechseln")
         self.zeit = dxm_zeit.ZeitAbgleich(self, log)          # Uhrzeit-Abgleich (Einstellungen → DX Expedition)
         self._archiv_uhr = QTimer(self)
         self._archiv_uhr.timeout.connect(self.archiv_speichern)
@@ -523,17 +529,15 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.dxGridEntry.setText(self.E.m.get("DXgrid", ""))
         # FT2-Knopf wie WS 3.2.1
         self.ft2Button = QPushButton("FT2", self.ft4Button.parentWidget())
-        self.ft2Button.setEnabled(False)
-        self.ft2Button.setToolTip("kommt später")
+        self.ft2Button.setToolTip("Betriebsart FT2 (3,75 s) – Decoder aus WS / WSJT-X Improved 3.1")
         from PyQt5.QtWidgets import QLayout
         for pl in self.findChildren(QLayout):
             i = pl.indexOf(self.ft4Button)
             if i >= 0 and hasattr(pl, "insertWidget"):
                 pl.insertWidget(i + 1, self.ft2Button)
                 break
-        for n in ("ft4Button", "msk144Button", "q65Button", "jt65Button", "houndButton"):
-            getattr(self, n).setEnabled(False)
-            getattr(self, n).setToolTip("kommt später")
+        self.houndButton.setEnabled(False)
+        self.houndButton.setToolTip("Hound-Betrieb (Fox/Hound) kommt später")
         self.ft8Button.setStyleSheet("QPushButton {background-color: #00ff00; color: #000000; border: 1px solid #32414B; border-radius: 5px; padding: 3px; outline: none;}")
         # Farben der Knöpfe wie in WS 3.2.1
         knopf = "QPushButton:checked {color: #000000; background-color: %s; border-style: outset; border-width: 1px; border-radius: 5px; border-color: black; min-width: 5em; padding: 3px;}"
@@ -590,6 +594,17 @@ class MainWindow(QMainWindow, SendeSteuerung):
         QMainWindow.menuBar(self).setCornerWidget(ecke, Qt.TopRightCorner)
         self._ecke_stil(bool(self.E.m.get("Dunkel", False)))
         self.actionAbout.triggered.connect(self.ueber)
+        # Update von GitHub: Hilfe → Nach Update suchen, beim Start einstellbar
+        from dxm_update import Updater
+        self.updater = Updater(self)
+        a = QAction("Nach Update suchen …", self)
+        a.triggered.connect(lambda: self.updater.pruefen(True))
+        self.menuHelp.insertAction(self.actionAbout, a)
+        a = QAction("Beim Start nach Updates suchen", self, checkable=True)
+        a.setChecked(bool(self.E.m.get("UpdateBeimStart", True)))
+        a.toggled.connect(lambda an: (self.E.m.__setitem__("UpdateBeimStart", an), self.E.speichern()))
+        self.menuHelp.insertAction(self.actionAbout, a)
+        self.menuHelp.insertSeparator(self.actionAbout)
         self.monitorButton.setCheckable(True)
         self.monitorButton.clicked.connect(self.on_monitor)
         self.stopButton.clicked.connect(self.on_stop)
@@ -735,6 +750,135 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self._band_vorher = b
         if self.wide:
             self.wide.info(self.dial)
+
+    # ---------- Betriebsarten (FT8, FT4, MSK144, Q65, JT65, JT9, JT4, FST4, FST4W, WSPR) ----------
+    MODUS_FARBE = {"FT8": "#ff6699", "FT4": "#ff0099", "FT2": "#ffb000", "MSK144": "#ff6666", "Q65": "#99ff33", "JT65": "#66ff66",
+                   "JT9": "#6699ff", "JT4": "#cc99ff", "FST4": "#99ff66", "FST4W": "#6699ff", "WSPR": "#ff66ff"}
+    MODUS_KNOPF = {"FT8": "ft8Button", "FT4": "ft4Button", "FT2": "ft2Button", "MSK144": "msk144Button", "Q65": "q65Button", "JT65": "jt65Button"}
+
+    def _rr73_umschalten(self):
+        """Doppelklick auf Tx4 (Knopf oder Auswahlpunkt) wechselt zwischen RRR und RR73 – wie WSJT-X."""
+        self.E.m["TxRR73"] = not self.E.m.get("TxRR73", True)
+        self.E.speichern()
+        self.genStdMsgs(schritt=False)
+        self.status("Tx4 sendet jetzt %s" % ("RR73" if self.E.m["TxRR73"] else "RRR"), 4000)
+
+    def _modi_einrichten(self):
+        import dxm_modi
+        from PyQt5.QtWidgets import QComboBox
+        # Periode und Untermodus als Auswahllisten an der Stelle der WSJT-X-Felder
+        self.cbTR = QComboBox()
+        self.cbTR.setToolTip("Periode (T/R) in Sekunden")
+        self.cbSub = QComboBox()
+        self.cbSub.setToolTip("Untermodus (Tonabstand)")
+        for alt, neu in ((self.sbTR, self.cbTR), (self.sbSubmode, self.cbSub)):
+            lay = alt.parentWidget().layout() if alt.parentWidget() else None
+            if lay is not None and lay.replaceWidget(alt, neu) is not None:
+                alt.hide()
+            else:
+                neu.setParent(alt.parentWidget())
+        self.cbTR.activated.connect(lambda _i: self._tr_gewaehlt())
+        self.cbSub.activated.connect(lambda _i: self._sub_gewaehlt())
+        self.sbFtol.setRange(10, 1000)
+        self.sbFtol.setSingleStep(10)
+        self.sbFtol.setPrefix("F Tol ")
+        self.sbFtol.setSuffix(" Hz")
+        self.sbFtol.setValue(int(self.E.m.get("FTol", 100) or 100))
+        self.sbFtol.valueChanged.connect(lambda v: (self.E.m.__setitem__("FTol", v), self.empfang_einstellen()))
+        if getattr(self, "actionFT2", None) is None:            # FT2 gibt es in der WSJT-X-Vorlage nicht
+            self.actionFT2 = QAction("FT2", self)
+            for wdg in self.actionFT4.associatedWidgets():
+                if isinstance(wdg, QMenu):
+                    liste = wdg.actions()
+                    i = liste.index(self.actionFT4)
+                    wdg.insertAction(liste[i + 1] if i + 1 < len(liste) else None, self.actionFT2)
+        grp = QActionGroup(self)
+        for m in dxm_modi.REIHENFOLGE:
+            a = getattr(self, "action" + m, None)
+            if a is not None:
+                a.setCheckable(True)
+                a.setEnabled(True)
+                grp.addAction(a)
+                a.triggered.connect(lambda _=False, m=m: self.modus_setzen(m))
+        for m, n in self.MODUS_KNOPF.items():
+            b = getattr(self, n, None)
+            if b is not None:
+                b.setEnabled(True)
+                b.setToolTip("Betriebsart %s" % m)
+                b.clicked.connect(lambda _=False, m=m: self.modus_setzen(m))
+        if getattr(self, "actionEcho", None) is not None:
+            self.actionEcho.setEnabled(False)
+        self.modus_setzen(self.E.m.get("Mode") or "FT8", start=True)
+
+    def modus_setzen(self, mode, start=False):
+        import dxm_modi
+        if mode not in dxm_modi.MODI:
+            mode = "FT8"
+        alt = getattr(self, "mode", "FT8")
+        info = dxm_modi.info(mode)
+        self.mode = mode
+        self.E.m["Mode"] = mode
+        # Periode: zuletzt gewählte je Betriebsart, sonst Vorgabe
+        try:
+            tr = float(self.E.m.get("TR_" + mode) or info["periode"])
+        except (TypeError, ValueError):
+            tr = info["periode"]
+        if tr not in info["perioden"]:
+            tr = info["periode"]
+        self.TRperiod = tr
+        self.submode = int(self.E.m.get("Sub_" + mode, 0) or 0) if info["sub"] else 0
+        self.cbTR.blockSignals(True)
+        self.cbTR.clear()
+        for p in info["perioden"]:
+            self.cbTR.addItem("T/R %g s" % p, p)
+        self.cbTR.setCurrentIndex(max(0, self.cbTR.findData(tr)))
+        self.cbTR.blockSignals(False)
+        self.cbTR.setVisible(len(info["perioden"]) > 1)
+        self.cbSub.blockSignals(True)
+        self.cbSub.clear()
+        for i, b in enumerate(info["sub"]):
+            self.cbSub.addItem("Submode %s" % b, i)
+        self.cbSub.setCurrentIndex(min(self.submode, max(0, self.cbSub.count() - 1)))
+        self.cbSub.blockSignals(False)
+        self.cbSub.setVisible(bool(info["sub"]))
+        self.sbFtol.setVisible(mode in ("JT4", "JT9", "JT65", "Q65", "MSK144"))
+        self.progressBar.setMaximum(int(round(tr)))
+        # Anzeige: Etikett, Knöpfe, Menü
+        self.mode_label.setText(mode)
+        self.mode_label.setStyleSheet("QLabel{color: #000000; background-color: %s}" % self.MODUS_FARBE.get(mode, "#ff6699"))
+        an = "QPushButton {background-color: #00ff00; color: #000000; border: 1px solid #32414B; border-radius: 5px; padding: 3px; outline: none;}"
+        for m, n in self.MODUS_KNOPF.items():
+            b = getattr(self, n, None)
+            if b is not None:
+                b.setStyleSheet(an if m == mode else "")
+        a = getattr(self, "action" + mode, None)
+        if a is not None:
+            a.setChecked(True)
+        if not dxm_modi.decoder_vorhanden(mode):
+            self.status("%s: Decoder nicht gefunden – bitte WS oder WSJT-X installieren (jt9.exe)." % mode, 15000)
+        # Standardfrequenz der Betriebsart auf dem aktuellen Band (wie WSJT-X beim Moduswechsel)
+        if not start and mode != alt:
+            f = dxm_modi.frequenz(mode, band_of(self.dial))
+            if f and f != self.dial:
+                self.setze_dial(f)
+            if self.E.m.get("BandWechselLoeschen", True):
+                self.decodedTextBrowser.erase()
+                self.decodedTextBrowser2.erase()
+                self.last_period = None
+            self.genStdMsgs(schritt=False)
+            self.status("Betriebsart %s · T/R %g s" % (mode, tr), 5000)
+        self.E.speichern()
+        self.empfang_einstellen()
+
+    def _tr_gewaehlt(self):
+        tr = self.cbTR.currentData()
+        if tr:
+            self.E.m["TR_" + self.mode] = str(tr)
+            self.modus_setzen(self.mode, start=True)
+
+    def _sub_gewaehlt(self):
+        self.E.m["Sub_" + self.mode] = str(self.cbSub.currentData() or 0)
+        self.modus_setzen(self.mode, start=True)
 
     def _band_gewechselt(self, b):
         """Neues Band: alles Gehörte aus der Anzeige nehmen (Karte/Stationen zeigen nur noch das neue Band)."""
@@ -886,7 +1030,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 w = getattr(self, "tx%d" % i)
                 w.setCurrentText("") if hasattr(w, "setCurrentText") else w.setText("")
         else:
-            msgs = ["%s %s %s" % (dx, my, g4), "%s %s %s" % (dx, my, rpt), "%s %s R%s" % (dx, my, rpt), "%s %s RRR" % (dx, my), "%s %s 73" % (dx, my)]
+            msgs = ["%s %s %s" % (dx, my, g4), "%s %s %s" % (dx, my, rpt), "%s %s R%s" % (dx, my, rpt), "%s %s %s" % (dx, my, "RR73" if self.E.m.get("TxRR73", True) and getattr(self, "mode", "FT8") not in ("JT65", "JT9", "JT4") else "RRR"), "%s %s 73" % (dx, my)]
             for i, m in enumerate(msgs, 1):
                 w = getattr(self, "tx%d" % i)
                 if hasattr(w, "setCurrentText"):
@@ -894,7 +1038,11 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 else:
                     w.setText(m)
         zusatz = str(self.E.m.get("CQZusatz", "") or "").strip().upper()
-        self.tx6.setText(("CQ %s %s %s" % (zusatz, my, g4)) if zusatz else ("CQ %s %s" % (my, g4)))
+        if getattr(self, "mode", "FT8") in ("WSPR", "FST4W"):
+            # Bake: Rufzeichen, Locator, Leistung in dBm (WSPR-Nachricht)
+            self.tx6.setText("%s %s %d" % (my, g4, int(self.E.m.get("WSPRdBm", 37) or 37)))
+        else:
+            self.tx6.setText(("CQ %s %s %s" % (zusatz, my, g4)) if zusatz else ("CQ %s %s" % (my, g4)))
         if not schritt:
             return
         self.txrb6.setChecked(not dx)
@@ -967,7 +1115,11 @@ class MainWindow(QMainWindow, SendeSteuerung):
             return
         self.empfang.setzen({"aktiv": self.monitoring, "geraet": self.cfg("SoundInName"), "dial": self.dial, "call": self.my_call,
                              "grid": self.my_grid, "tiefe": int(self.E.m.get("NDepth") or 3) & 3 or 3, "rx_df": self.rx_freq,
-                             "tx_df": self.tx_freq, "fmin": 200, "fmax": 4000})
+                             "tx_df": self.tx_freq, "fmin": 200, "fmax": 4000,
+                             "mode": self.mode, "periode": self.TRperiod, "sub": getattr(self, "submode", 0),
+                             "ftol": self.sbFtol.value() if self.sbFtol.isVisible() else 0,
+                             "dx_call": self.dxCallEntry.text().strip().upper(),
+                             "dx_grid": self.dxGridEntry.text().strip().upper()})
         if self.psk:
             self.psk.setzen(self.cfg_bool("PSKReporter"), self.cfg_bool("PSKReporterTCPIP"), self.my_call, self.my_grid,
                             self.E.m.get("Antenne", ""), "WSJT-X DX Expedition v" + VERSION)
@@ -1059,7 +1211,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 self.decodedTextBrowser.insertLineSpacer(sp)
             self.decodedTextBrowser.new_period()
         hhmmss = time.strftime("%H%M%S", time.gmtime(ts))
-        line = "%s%4d%5.1f%5d ~  %s" % (hhmmss, d["snr"], d["dt"], d["df"], d["msg"])
+        z = (d.get("mode_zeichen") or "~")[:2]
+        line = "%s%4d%5.1f%5d %-2s %s" % (hhmmss, d["snr"], d["dt"], d["df"], z, d["msg"])
         self.decodedTextBrowser.displayDecodedText(line, d, band, self.mode)
         my = self.my_call
         to_me = my and my in d["msg"].replace("<", " ").replace(">", " ").split()
@@ -1082,7 +1235,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
     def _decode_rest(self, d, band, ts, per):
         if self.psk:
             try:
-                self.psk.decode(d["msg"], d["snr"], d.get("dial") or self.dial, d["df"], int(ts), "FT8", d.get("low_confidence", False))
+                self.psk.decode(d["msg"], d["snr"], d.get("dial") or self.dial, d["df"], int(ts), d.get("mode") or self.mode, d.get("low_confidence", False))
             except Exception as e:
                 log("PSK Reporter: %s" % e)
         if self.karte:
@@ -1179,8 +1332,12 @@ class MainWindow(QMainWindow, SendeSteuerung):
     def _eck_uhr(self):
         jetzt = dxm_zeit.jetzt()
         lo, ut = time.localtime(jetzt), time.gmtime(jetzt)
-        tag = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][lo.tm_wday]
-        zone = "MESZ" if lo.tm_isdst > 0 else "MEZ"
+        import dxm_i18n
+        tag = dxm_i18n.wochentag(lo.tm_wday)
+        if dxm_i18n.aktiv():
+            zone = "CEST" if lo.tm_isdst > 0 else "CET"
+        else:
+            zone = "MESZ" if lo.tm_isdst > 0 else "MEZ"
         dunkel = bool(self.E.m.get("Dunkel"))
         if dunkel != self._eck_dunkel:
             self._eck_dunkel = dunkel
@@ -1189,7 +1346,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         # hell: kräftiges Bernstein/Grün auf hellem Grund, dunkel: Gelb/Giftgrün auf dunklem Grund
         lokal, utc = ("#facc15", "#39ff14") if dunkel else ("#b45309", "#15803d")
         self.eckUhr.setText("%s %s &nbsp;<span style='color:%s'>%s %s</span> &nbsp;<span style='color:%s'>UTC %s</span>"
-                            % (tag, time.strftime("%d.%m.%Y", lo), lokal, zone, time.strftime("%H:%M:%S", lo), utc,
+                            % (tag, time.strftime("%d %b %Y" if dxm_i18n.aktiv() else "%d.%m.%Y", lo), lokal, zone, time.strftime("%H:%M:%S", lo), utc,
                                time.strftime("%H:%M:%S", ut)))
 
     def _dt_pruefen(self, ts, d):
@@ -1804,7 +1961,14 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.lang = code
         self.E.m["Sprache"] = code
         self.E.speichern()
-        self.status("Ländernamen: " + ("Deutsch" if code == "de" else "English") + " – gilt für neue Zeilen.")
+        if code == "en":
+            QMessageBox.information(self, "Language / Sprache",
+                                    "English will be used after restarting the program.\n\n"
+                                    "Englisch gilt nach dem Neustart des Programms.")
+        else:
+            QMessageBox.information(self, "Sprache / Language",
+                                    "Deutsch gilt nach dem Neustart des Programms.\n\n"
+                                    "German will be used after restarting the program.")
 
     def konfig_umbenennen(self):
         alt = self.E.m.get("Konfiguration", "Default")
@@ -2106,11 +2270,18 @@ def main():
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
     app = QApplication(sys.argv)
     app.setApplicationName("WSJT-X DX Expedition")
-    for name in ("qt_de.qm", "wsjtx_de.qm"):
-        t = QTranslator(app)
-        if t.load(os.path.join(HIER, "i18n", name)):
-            app.installTranslator(t)
-    QLocale.setDefault(QLocale(QLocale.German, QLocale.Germany))
+    import dxm_i18n
+    if dxm_i18n.sprache_aus_datei(CFG_DATEI) == "en":
+        # WSJT-X-Oberfläche ist im Original englisch: deutsche .qm nicht laden,
+        # eigene deutsche Texte werden zur Laufzeit übersetzt (dxm_i18n)
+        dxm_i18n.installieren(app)
+        QLocale.setDefault(QLocale(QLocale.English, QLocale.UnitedKingdom))
+    else:
+        for name in ("qt_de.qm", "wsjtx_de.qm"):
+            t = QTranslator(app)
+            if t.load(os.path.join(HIER, "i18n", name)):
+                app.installTranslator(t)
+        QLocale.setDefault(QLocale(QLocale.German, QLocale.Germany))
     w = MainWindow()
     f = QFont()
     if w.cfg("Font") and f.fromString(w.cfg("Font")):

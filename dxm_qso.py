@@ -19,6 +19,13 @@ from PyQt5.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QLineEdit, Q
 import dxm_cty
 
 PERIODE = 15.0
+def adif_mode(m):
+    """ADIF 3.1: FT4, Q65, FST4, FST4W sind Untermodi von MFSK (so loggt auch WSJT-X)."""
+    if m in ("FT4", "FT2", "Q65", "FST4", "FST4W"):
+        return "MFSK", m
+    return m, ""
+
+
 TX_DAUER = 79 * 1920 / 12000.0          # 12,64 s
 RPT_RE = re.compile(r"^[+-]\d\d$")
 RRPT_RE = re.compile(r"^R[+-]\d\d$")
@@ -176,10 +183,20 @@ class SendeSteuerung:
         if self.tuneButton.isChecked():
             return
         jetzt = dxm_zeit.jetzt()
-        per = int(jetzt // PERIODE)
-        t = jetzt - per * PERIODE
+        plen = float(getattr(self, "TRperiod", PERIODE) or PERIODE)
+        per = int(jetzt // plen)
+        t = jetzt - per * plen
         gerade = per % 2 == 0
         mein_slot = gerade if self.txFirstCheckBox.isChecked() else not gerade
+        if getattr(self, "mode", "FT8") in ("WSPR", "FST4W"):
+            # Bake wie WSJT-X „Tx Pct“ 20 %: etwa jede 5. Periode senden, sonst hören
+            import random
+            if getattr(self, "_bake_per", None) != per:
+                self._bake_per = per
+                self._bake_jetzt = random.random() < float(self.E.m.get("WSPRTxPct", 20) or 20) / 100.0
+            mein_slot = self._bake_jetzt
+            if self.ntx != 6:
+                self._naechste(6)
         wd = int(float(self.cfg("TxWatchdog", 6) or 0))
         if self.autoButton.isChecked() and wd and jetzt - self._wd_start > wd * 60:
             self.autoButton.setChecked(False)
@@ -189,7 +206,8 @@ class SendeSteuerung:
             return
         if not self.autoButton.isChecked() or self.sender.laeuft():
             return
-        if not mein_slot or self._tx_per == per or t > TX_DAUER:
+        # spätester Sendebeginn: wie bisher 6 s bei FT8, sonst anteilig zur Periode
+        if not mein_slot or self._tx_per == per or t > (TX_DAUER if plen == 15 else plen * TX_DAUER / 15.0):
             return
         # Antworten auf mein CQ aus der vorigen Periode auswerten (WS: CQ First/Max Dist/…)
         if self._anrufer:
@@ -206,7 +224,8 @@ class SendeSteuerung:
             log("Tx%d: %s (Rapport-Feld %d, Auto %s)" % (self.ntx, msg, self.rptSpinBox.value(), self.rapport_auto()))
         except Exception:
             pass
-        self.sender.senden(msg, float(self.TxFreqSpinBox.value()), per * PERIODE)
+        self.sender.senden(msg, float(self.TxFreqSpinBox.value()), per * plen,
+                           getattr(self, "mode", "FT8"), plen, getattr(self, "submode", 0))
 
     def _rapport_auffrischen(self, jetzt):
         """Vor Tx2/Tx3: Rapport = SNR, mit dem die Gegenstation ZULETZT gehört wurde (höchstens 2 Min. alt).
@@ -396,7 +415,7 @@ class SendeSteuerung:
         m = re.match(r"^(\d\d)(\d\d)(\d\d)", zeile.strip())
         if m:
             sek = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
-            seine_gerade = int(sek // PERIODE) % 2 == 0
+            seine_gerade = int(sek // float(getattr(self, "TRperiod", PERIODE) or PERIODE)) % 2 == 0
             self.txFirstCheckBox.setChecked(not seine_gerade)
         w = _woerter(msg)
         n = 1
@@ -431,7 +450,7 @@ class SendeSteuerung:
         tx = q.get("tx") or self.TxFreqSpinBox.value()
         f_mhz = (dial if self.cfg_bool("LogDialFrequency") else dial + tx) / 1e6
         from dxmonitor import band_of
-        rec = {"CALL": call, "GRIDSQUARE": q.get("grid") or self.dxGridEntry.text().strip().upper(), "MODE": "FT8",
+        rec = {"CALL": call, "GRIDSQUARE": q.get("grid") or self.dxGridEntry.text().strip().upper(), "MODE": adif_mode(getattr(self, "mode", "FT8"))[0], "SUBMODE": adif_mode(getattr(self, "mode", "FT8"))[1],
                "RST_SENT": q.get("rst_sent") or self.report(), "RST_RCVD": q.get("rst_rcvd", ""),
                "QSO_DATE": on.strftime("%Y%m%d"), "TIME_ON": on.strftime("%H%M%S"),
                "QSO_DATE_OFF": jetzt.strftime("%Y%m%d"), "TIME_OFF": jetzt.strftime("%H%M%S"),
@@ -481,7 +500,7 @@ class SendeSteuerung:
             if block[0][0] - e[0] > 900:
                 break
             block.insert(0, e)
-        rec = {"CALL": call, "MODE": "FT8", "RST_SENT": "", "RST_RCVD": "", "GRIDSQUARE": ""}
+        rec = {"CALL": call, "MODE": adif_mode(getattr(self, "mode", "FT8"))[0], "SUBMODE": adif_mode(getattr(self, "mode", "FT8"))[1], "RST_SENT": "", "RST_RCVD": "", "GRIDSQUARE": ""}
         tx_f = None
         for t, wer, wort, dial, f in block:
             if wer == "rx":
@@ -546,7 +565,7 @@ class SendeSteuerung:
         if rec is None:
             from dxmonitor import band_of
             jetzt = time.gmtime()
-            rec = {"CALL": (call or "").upper(), "GRIDSQUARE": "", "MODE": "FT8", "RST_SENT": "", "RST_RCVD": "",
+            rec = {"CALL": (call or "").upper(), "GRIDSQUARE": "", "MODE": adif_mode(getattr(self, "mode", "FT8"))[0], "SUBMODE": adif_mode(getattr(self, "mode", "FT8"))[1], "RST_SENT": "", "RST_RCVD": "",
                    "QSO_DATE": time.strftime("%Y%m%d", jetzt), "TIME_ON": time.strftime("%H%M%S", jetzt),
                    "TIME_OFF": time.strftime("%H%M%S", jetzt), "BAND": band_of(int(self.dial)).lower(),
                    "FREQ": "%.6f" % ((self.dial + self.TxFreqSpinBox.value()) / 1e6),
@@ -619,7 +638,7 @@ class SendeSteuerung:
         except OSError as e:
             QMessageBox.warning(self, "Loggen", "Konnte nicht ins Log schreiben: %s" % e)
             return False
-        self.logbook.add(rec["CALL"], rec.get("GRIDSQUARE", ""), rec.get("BAND", ""), "FT8")
+        self.logbook.add(rec["CALL"], rec.get("GRIDSQUARE", ""), rec.get("BAND", ""), rec.get("SUBMODE") or rec.get("MODE") or "FT8")
         return True
 
 

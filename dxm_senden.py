@@ -33,22 +33,28 @@ WHDR_DONE = 0x00000001
 
 
 def tx_exe():
-    if os.environ.get("DXM_TXEXE"):
-        return os.environ["DXM_TXEXE"]
-    return os.path.join(HIER, "decoder", "dxm_ft8tx.exe" if os.name == "nt" else "dxm_ft8tx")
+    import dxm_modi
+    return dxm_modi.tx_exe()
 
 
-def erzeugen(nachricht, f0):
+def erzeugen(nachricht, f0, mode="FT8", periode=15.0, sub=0):
     """(gesendete Nachricht, float32-Abtastwerte) oder Fehler (Exception)."""
     datei = os.path.join(tempfile.gettempdir(), "dxe_tx_%d.f32" % os.getpid())
-    r = subprocess.run([tx_exe(), nachricht[:37], "%.1f" % f0, datei], capture_output=True, text=True, timeout=10,
+    exe = tx_exe()
+    if os.path.basename(exe).startswith("dxm_tx"):
+        args = [exe, mode, nachricht[:37], "%.1f" % f0, datei, "%g" % periode, str(int(sub))]
+    else:                                   # alter Sender: nur FT8
+        if mode != "FT8":
+            raise RuntimeError("Senden in %s braucht decoder/dxm_tx.exe" % mode)
+        args = [exe, nachricht[:37], "%.1f" % f0, datei]
+    r = subprocess.run(args, capture_output=True, text=True, timeout=20,
                        creationflags=0x08000000 if os.name == "nt" else 0)
     gesendet = ""
     for z in r.stdout.splitlines():
         if z.startswith("SENT "):
             gesendet = z[5:].strip()
     if r.returncode != 0 or not os.path.isfile(datei):
-        raise RuntimeError("FT8-Signal konnte nicht erzeugt werden: %s" % (r.stderr.strip() or r.returncode))
+        raise RuntimeError("%s-Signal konnte nicht erzeugt werden: %s" % (mode, r.stderr.strip() or r.stdout.strip() or r.returncode))
     welle = np.fromfile(datei, dtype=np.float32)
     try:
         os.remove(datei)
@@ -180,11 +186,12 @@ class Sender(QObject):
         amp = 32767.0 * (10 ** (-self.daempfung_db / 20.0))
         return np.clip(welle * amp, -32768, 32767).astype("<i2").tobytes()
 
-    def senden(self, nachricht, f0, periode_start):
+    def senden(self, nachricht, f0, periode_start, mode="FT8", periode=15.0, sub=0):
         """Nachricht in der Periode ab periode_start (Unix-Sekunden) senden."""
         if self.laeuft():
             return
         self.stop.clear()
+        self._art = (mode, float(periode), int(sub))
         self.thread = threading.Thread(target=self._lauf, args=(nachricht, f0, periode_start, False), daemon=True)
         self.thread.start()
 
@@ -205,11 +212,14 @@ class Sender(QObject):
                 welle = ton(f0, tune)
                 start_ab = 0
             else:
-                gesendet, welle = erzeugen(nachricht, f0)
+                import dxm_modi
+                mode, plen, sub = getattr(self, "_art", ("FT8", 15.0, 0))
+                gesendet, welle = erzeugen(nachricht, f0, mode, plen, sub)
+                delay_ms = dxm_modi.ton_start(mode, plen) * 1000.0
                 # Modulator.cpp: mstr = ms in die Periode; Ton ab delay_ms, sonst Anfang überspringen
                 mstr = (dxm_zeit.jetzt() - periode_start) * 1000.0
                 start_ab = 0
-                warten = (DELAY_MS - mstr) / 1000.0
+                warten = (delay_ms - mstr) / 1000.0
                 if warten < 0:
                     start_ab = int(-warten * RATE)
                     warten = 0
@@ -223,7 +233,7 @@ class Sender(QObject):
                     time.sleep(0.005)
                 # erst jetzt genau rechnen, wie weit wir schon in der Periode sind (Modulator.cpp: m_ic)
                 mstr = (dxm_zeit.jetzt() - periode_start) * 1000.0
-                start_ab = max(0, int((mstr - DELAY_MS) * RATE / 1000.0))
+                start_ab = max(0, int((mstr - delay_ms) * RATE / 1000.0))
             else:
                 time.sleep(float(self.c.get("TxDelay", 0.2) or 0.2))
             if not self.stop.is_set() and start_ab < len(welle):

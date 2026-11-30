@@ -15,8 +15,10 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 # Was in der aktuellen Version alles drin ist – nach Bereichen
 FUNKTIONEN = [
     ("Empfang und Senden (wie WSJT-X)", [
-        "FT8-Decoder aus dem Original-Quelltext von WSJT-X, eigener Empfang über die Soundkarte",
-        "Senden mit dem Original-FT8-Modulator, Funkgerät-Steuerung über CAT (Hamlib, wie WS)",
+        "Alle Betriebsarten von WSJT-X: FT8, FT4, FT2, MSK144, Q65, JT65, JT9, JT4, FST4, FST4W, WSPR",
+        "FT8 mit eigenem Decoder aus dem WSJT-X-Quelltext, die übrigen mit dem Original-Decoder jt9 / wsprd der WS- bzw. WSJT-X-Installation",
+        "Sendesignale aller Betriebsarten wie WSJT-X (dxm_tx), Periode und Untermodus wählbar, Standardfrequenzen je Band",
+        "Funkgerät-Steuerung über CAT (Hamlib, wie WS)",
         "Auto-Seq, CQ-Antwort (Erster, größte Entfernung, stärkstes/schwächstes Signal), Watchdog",
         "Rapport „Auto“: immer das zuletzt gehörte SNR der Gegenstation – oder von Hand",
         "CQ-Zusatz einstellbar, z. B. „CQ QRP DN9REH JN59“ oder „CQ DX …“",
@@ -84,6 +86,8 @@ FUNKTIONEN = [
     ("Sonstiges", [
         "Empfangenes bleibt über einen Neustart erhalten (24 Stunden)",
         "Hell/Dunkel-Schalter; Einstellungsfenster immer hellgrau",
+        "Oberfläche Deutsch oder Englisch (Menü Sprache, gilt nach dem Neustart)",
+        "Update von GitHub: beim Start (abschaltbar) oder Hilfe → Nach Update suchen; Fenster mit den Änderungen und „Jetzt aktualisieren und neu starten“, alte Dateien werden gesichert",
         "Einstellungen → DX Expedition: Sprache, DX-Ton, Uhrzeit, Darstellung (Archiv, 73-Logbuch, Bandwechsel, Info-Fenster)",
         "Eigene Einstellungen in DX-Expedition.json – deine WS.ini bleibt unverändert",
         "Fortlaufende Versionsnummer; Hilfe → Über mit allen Funktionen, Änderungen und rechtlichen Hinweisen",
@@ -252,7 +256,10 @@ class UeberFenster(QDialog):
         drin = QTextBrowser()
         drin.setHtml(funktionen_html())
         aend = QTextBrowser()
-        aend.setHtml(aenderungen_html())
+        import dxm_i18n
+        hinweis = ("<p style='color:#64748b'><i>The change log is written in German only.</i></p>"
+                   if dxm_i18n.aktiv() else "")
+        aend.setHtml(hinweis + aenderungen_html())
         tabs.addTab(drin, "Was ist drin")
         tabs.addTab(aend, "Änderungen je Version")
         recht = QTextBrowser()

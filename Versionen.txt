@@ -3,6 +3,73 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.2.4  (30.11.2026 11:20)
+  - Update von GitHub wie beim Amateurfunk-Trainer: Etwa 8 Sekunden nach dem Start fragt das
+    Programm im Hintergrund bei GitHub (Amateurfunk-Gruppe/WSJT-X-DX-Expedition) nach der Version.
+    Liegt dort eine NEUERE, kommt ein Fenster „Update verfügbar“ mit allen Änderungen seit der
+    eigenen Version und den Knöpfen „Später“ und „Jetzt aktualisieren und neu starten“.
+  - Beim Aktualisieren werden nur geänderte Dateien geholt, von einem festen Stand, und jede
+    Datei vor dem Schreiben nachgerechnet – kommt eine beschädigt an, wird nichts ersetzt. Die
+    alten Dateien kommen vorher in den Ordner „_update_sicherung“. Einstellungen, Logbuch und
+    WS.ini werden nicht angefasst. Danach startet das Programm von allein neu.
+  - Ist der eigene Ordner gleich alt oder neuer als GitHub, passiert nichts – es wird nie etwas
+    zurückgedreht.
+  - Hilfe → „Nach Update suchen …“ prüft sofort; Hilfe → „Beim Start nach Updates suchen“
+    schaltet die Prüfung beim Start ab oder an (Vorgabe: an).
+
+v1.2.3  (30.11.2026 10:55)
+  - Englisch funktioniert: Menü „Sprache“ → English, danach das Programm neu starten. Dann ist die
+    ganze Oberfläche englisch – Hauptfenster, Menüs, Karte, Stationen, Logbuch, Einstellungen,
+    Log-Upload, Export, QRZ, Info-Fenster, Hilfe → Über, Meldungen und Tooltips. Die WSJT-X-Teile
+    kommen im Original englisch (die deutschen Übersetzungsdateien werden dann nicht geladen), unsere
+    eigenen Texte übersetzt die neue Datei dxm_i18n.py mit dem Wörterbuch i18n/en.json.
+  - Englisch: Uhr oben rechts mit „Mon 30 Nov 2026 CET“, Himmelsrichtungen N/NE/E/SE …, Ländernamen
+    englisch. Die Sprachausgabe bleibt deutsch (Windows-Stimme), die Änderungsliste unter
+    Hilfe → Über ebenfalls.
+  - Beim Umschalten der Sprache kommt jetzt ein Hinweis „gilt nach dem Neustart“ (vorher nur eine
+    Zeile in der Statusleiste, und es änderten sich nur die Ländernamen).
+  - Karte: Legende „Gearbeitet“ und Bildquelle werden mit dem angezeigten Text gemessen – nichts
+    wird mehr abgeschnitten.
+
+v1.2.2  (30.11.2026 10:40)
+  - Tx4: Doppelklick auf den Knopf „Tx 4“ oder den Auswahlpunkt daneben wechselt zwischen RRR und
+    RR73 – wie in WSJT-X (Hinweis von Jens). Vorher war der Doppelklick ohne Wirkung. Vorgabe RR73;
+    JT65, JT9 und JT4 senden immer RRR (RR73 gibt es dort nicht). Die Wahl wird gespeichert.
+  - Logbuch ohne Einträge (keine Logdatei, leere Datei, nur Kopf): alle Knöpfe, Filter, Drucken,
+    Export und Upload hier durchgeprüft – kein Absturz nachstellbar. Fehler landen im Protokoll
+    DX-Expedition.log (%LOCALAPPDATA%\WSJT-X DX Expedition).
+
+v1.2.1  (30.11.2026 10:20)
+  - FT2 freigeschaltet (Knopf FT2 und Menü Betriebsart): die schnelle Betriebsart aus
+    WSJT-X Improved 3.1 bzw. WS, T/R 3,75 s – Aufbau wie FT4, doppelt so schnell.
+    Empfang mit jt9 aus WS bzw. WSJT-X Improved (die können FT2), Senden mit dxm_tx.exe.
+    Hier geprüft: das FT2-Signal hat genau den FT4-Aufbau mit halber Symboldauer.
+    FT2 ist sehr zeitkritisch (DT unter etwa 0,1 s) – vorher Uhrzeit-Abgleich machen.
+    Eine Standardfrequenz für FT2 gibt es nicht – die Frequenz bleibt beim Umschalten.
+
+v1.2.0  (30.11.2026 10:00)
+  - Alle Betriebsarten von WSJT-X: FT8, FT4, MSK144, Q65, JT65, JT9, JT4, FST4, FST4W und WSPR.
+    Umschalten mit den Knöpfen links (FT8, FT4, MSK, Q65, JT65) oder im Menü Betriebsart.
+  - Empfang: FT8 weiter mit unserem eigenen Decoder. Alle anderen mit dem Original-Decoder jt9.exe
+    (bzw. wsprd.exe für WSPR) aus der installierten WS- oder WSJT-X-Version – gesucht in C:\WS\…\bin,
+    C:\WSJT\…\bin und Programme\WSJT-X. Fehlt er, steht ein Hinweis unten in der Statuszeile.
+  - Senden: neues Programm decoder\dxm_tx.exe baut die Sendesignale aller Betriebsarten mit den
+    WSJT-X-Routinen (genft4, genq65, gen65, gen9, gen4, genmsk, genfst4, genwspr) wie WSJT-X.
+    Hier getestet: jedes erzeugte Signal wird vom Original-Decoder wieder richtig erkannt
+    (außer MSK144 – dafür fehlt hier der passende Decoder, bitte bei dir prüfen).
+  - Takt je Betriebsart: FT4 7,5 s, JT65/JT9/JT4 60 s, Q65 15–300 s, FST4 15–1800 s, FST4W und
+    WSPR 120 s und mehr, MSK144 5–30 s. Periode (T/R) und Untermodus (A, B, C …) sind wählbar,
+    F Tol für JT4/JT9/JT65/Q65/MSK144. Fortschrittsbalken passt sich an.
+  - Beim Wechsel der Betriebsart springt die Frequenz auf die Standardfrequenz aus WSJT-X
+    (IARU Region 1) für das aktuelle Band, die Anzeige wird geleert.
+  - Logbuch: Betriebsart wird richtig eingetragen (FT4, Q65, FST4 als MFSK mit Untermodus, wie WSJT-X).
+  - WSPR/FST4W: Bake „DN9REH JN59 37“ (37 dBm = 5 W), gesendet wird in etwa jeder 5. Periode.
+  - Noch nicht: FT2 (keine WSJT-X-Betriebsart), Hound-Betrieb, Echo.
+  - QRZ.com lehnte QSOs ab („This record does not belong in this logbook“), weil das
+    Stationsrufzeichen DN9REH/QRP war. Für QRZ.com wird ein Zusatz hinten (/QRP, /P, /M …) jetzt
+    abgeschnitten – Datei-Upload und API. Für LoTW, eQSL, Club Log und DCL nur /QRP, das kein
+    amtlicher Zusatz ist.
+
 v1.1.49  (28.11.2026 14:50)
   - Log-Upload: In der Zeile QRZ.com gibt es jetzt den Knopf „API-Schlüssel …“. Er öffnet das
     Fenster zum Eintragen und Prüfen des QRZ-Schlüssels (bisher nur über Datei → QRZ.com-Logbuch).

@@ -16,8 +16,12 @@ RICHTUNG = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", 
 ERDUMFANG = 40030.0
 
 
+RICHTUNG_EN = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
+
+
 def richtung(az):
-    return RICHTUNG[int((az % 360) / 22.5 + 0.5) % 16]
+    import dxm_i18n
+    return (RICHTUNG_EN if dxm_i18n.aktiv() else RICHTUNG)[int((az % 360) / 22.5 + 0.5) % 16]
 
 
 def sonne_hoehe(lat, lon, sp=None):
@@ -261,7 +265,8 @@ class StationPopup(QFrame):
 
         def zeile(k, v):
             z.append("<tr><td style='color:#64748b; padding-right:14px'>%s</td><td>%s</td></tr>" % (k, v))
-        tage = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+        import dxm_i18n
+        tage = [dxm_i18n.wochentag(i) for i in range(7)]
         g = time.gmtime(s["t"])
         if s.get("empf"):
             zeile("Hat dich gehört", "<b style='color:#0e7490'>%s</b> (PSK Reporter)" % ("%+d dB" % s["snr"]))

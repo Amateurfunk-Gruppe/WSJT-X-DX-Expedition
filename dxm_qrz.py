@@ -75,6 +75,26 @@ def schluessel_lesen(cfg):
     return cfg.get("Key", "")
 
 
+ZUSATZ_QRZ = ("/QRPP", "/QRP", "/MM", "/AM", "/P", "/M", "/A")
+
+
+def eigenes_rufzeichen(rec, alle=True):
+    """QRZ.com nimmt nur QSOs an, deren Stationsrufzeichen zum Logbuch passt (DN9REH, nicht
+    DN9REH/QRP). Zusätze hinten werden für den Upload abgeschnitten; alle=False: nur /QRP(P),
+    das kein amtlicher Zusatz ist (für LoTW, eQSL, Club Log, DCL)."""
+    rec = dict(rec)
+    weg = ZUSATZ_QRZ if alle else ("/QRPP", "/QRP")
+    for k in ("STATION_CALLSIGN", "OPERATOR", "MY_CALL"):
+        v = str(rec.get(k, "") or "").upper()
+        for z in weg:
+            if v.endswith(z):
+                v = v[:-len(z)]
+                break
+        if v:
+            rec[k] = v
+    return rec
+
+
 def adif_text(rec):
     """ADIF-Datensatz (dict) wieder als Text, ein QSO mit <eor>."""
     teile = []
@@ -211,7 +231,7 @@ class QrzLogbuch(QObject):
         with open(ziel, "w", encoding="utf-8", newline="\n") as f:
             f.write(kopf)
             for r in recs:
-                f.write(adif_text(r) + "\n")
+                f.write(adif_text(eigenes_rufzeichen(r)) + "\n")
         self.cfg["ExportOffset"] = len(roh)
         self.E.speichern()
         return len(recs)
@@ -258,7 +278,7 @@ class QrzLogbuch(QObject):
 
     def _insert(self, rec):
         """Gibt 'neu', 'doppelt' oder eine Fehlermeldung zurück."""
-        a = self._post({"ACTION": "INSERT", "ADIF": adif_text(rec)})
+        a = self._post({"ACTION": "INSERT", "ADIF": adif_text(eigenes_rufzeichen(rec))})
         if a.get("RESULT") in ("OK", "REPLACE"):
             return "neu"
         grund = a.get("REASON", "") or a.get("RESULT", "") or "keine Antwort"
