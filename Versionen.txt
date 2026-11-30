@@ -3,6 +3,26 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.9  (30.11.2026 17:45)
+  - Installieren.bat holt jetzt auch die Sprachausgabe Piper mit der Stimme Thorsten (mittel), wenn
+    sie noch nicht da ist: piper.exe von GitHub (rhasspy/piper, ca. 22 MB) und die Stimme von
+    Hugging Face (rhasspy/piper-voices, ca. 63 MB) in den Ordner „piper“ neben dem Programm. Wer den
+    Amateurfunk-Trainer hat, bekommt nichts doppelt – dessen Piper wird benutzt. Klappt der Download
+    nicht, läuft das Programm trotzdem, dann mit der Windows-Stimme.
+
+v1.3.8  (30.11.2026 17:30)
+  - Sprachausgabe mit der Piper-Stimme „Thorsten“ – dieselbe wie im Amateurfunk-Trainer. Das
+    Programm findet piper.exe und die Stimmen von selbst im Ordner „piper“ des Amateurfunk-Trainers
+    auf dem Desktop (oder in einem Ordner „piper“ neben dem Programm); mit „Piper-Ordner …“ lässt
+    sich ein anderer Ordner wählen. Es wird nichts kopiert oder heruntergeladen.
+  - Einstellungen → DX Expedition → Sprachausgabe → „Stimme“: „Automatisch“ nimmt jetzt Piper
+    Thorsten (mittel), wenn vorhanden, sonst die deutsche Windows-Stimme. Auswählbar sind alle
+    gefundenen Piper-Stimmen (Thorsten hoch/mittel/einfach, Kerstin) und die Windows-Stimmen.
+  - Lautstärke-Regler wirkt auch bei Piper. Jede Ansage wird nur einmal erzeugt und dann aus dem
+    Zwischenspeicher gespielt. Klappt Piper nicht, spricht automatisch die Windows-Stimme.
+  - Ohne Amateurfunk-Trainer (z. B. bei Freunden) bleibt es bei der Windows-Stimme – die
+    Piper-Stimmen sind zu groß für GitHub und werden nicht mit hochgeladen.
+
 v1.3.7  (30.11.2026 17:00)
   - S-Meter beim Senden: Die Beschriftung „ALC-Zone“ lag auf dem grünen Bogen und unter der Nadel.
     Jetzt steht oben links unter „ALC“ klein in Grün „Ziel: bis 20 %“ (der Wert aus dem Kasten

@@ -6,6 +6,7 @@ dauerhaft laufenden, unsichtbaren PowerShell-Prozess. Es wird nichts installiert
 Mehrere Ansagen hintereinander werden der Reihe nach gesprochen; staut es sich, werden
 alte Ansagen verworfen, damit nichts minutenlang nachgeplappert wird."""
 import base64
+import glob
 import os
 import queue
 import subprocess
@@ -51,6 +52,109 @@ while ($true) {
 """
 
 
+# ---------------------------------------------------------------- Piper (z. B. Thorsten)
+PIPER_ORDNER = []          # zusätzlich gesuchte Ordner (Einstellung „PiperOrdner“)
+
+
+def piper_ordner():
+    """Ordner mit piper.exe: eigener Ordner „piper“, der vom Amateurfunk-Trainer, oder eingestellt."""
+    hier = os.path.dirname(os.path.abspath(__file__))
+    kand = list(PIPER_ORDNER) + [os.path.join(hier, "piper")]
+    for desk in (os.path.join(os.path.expanduser("~"), "Desktop"),
+                 os.path.join(os.path.expanduser("~"), "OneDrive", "Desktop"),
+                 os.path.join(os.path.expanduser("~"), "OneDrive", "Schreibtisch")):
+        kand.append(os.path.join(desk, "Amateurfunk-Trainer", "piper"))
+    for d in kand:
+        if d and os.path.isfile(os.path.join(d, "piper.exe" if os.name == "nt" else "piper")):
+            return d
+    return ""
+
+
+def piper_stimmen():
+    """[(Anzeigename, Pfad zur .onnx)] – nur Stimmen mit passender .onnx.json."""
+    d = piper_ordner()
+    if not d:
+        return []
+    erg = []
+    for onnx in sorted(glob.glob(os.path.join(d, "*.onnx")) + glob.glob(os.path.join(d, "voices", "*.onnx"))):
+        if not os.path.isfile(onnx + ".json"):
+            continue
+        name = os.path.basename(onnx)[:-5]                 # de_DE-thorsten-high
+        teile = name.split("-")
+        stimme = teile[1].capitalize() if len(teile) > 1 else name
+        guete = {"high": "hoch", "medium": "mittel", "low": "einfach", "x_low": "sehr einfach"}.get(
+            teile[2] if len(teile) > 2 else "", teile[2] if len(teile) > 2 else "")
+        erg.append(("Piper: %s (%s, %s)" % (stimme, guete, teile[0] if teile else ""), onnx))
+    return erg
+
+
+def piper_vorgabe():
+    """Beste vorhandene Thorsten-Stimme (mittel ist schnell und klingt gut), sonst irgendeine deutsche."""
+    st = piper_stimmen()
+    for wunsch in ("thorsten-medium", "thorsten-high", "thorsten-low", "de_DE"):
+        for _, pfad in st:
+            if wunsch in os.path.basename(pfad):
+                return "piper:" + pfad
+    return ""
+
+
+class Piper:
+    """piper.exe je Ansage aufrufen (wie im Amateurfunk-Trainer: --model … --output_file …, Text über stdin).
+    Fertige Ansagen bleiben als WAV im Zwischenspeicher – dasselbe Rufzeichen kostet beim zweiten Mal nichts."""
+    def __init__(self, modell, log):
+        import tempfile
+        self.modell = modell
+        self.log = log
+        self.ordner = os.path.join(tempfile.gettempdir(), "dxm_piper")
+        os.makedirs(self.ordner, exist_ok=True)
+        self.tempo = 1.0
+
+    def wav(self, text):
+        import hashlib
+        schluessel = hashlib.md5(("%s|%.2f|%s" % (os.path.basename(self.modell), self.tempo, text)).encode("utf-8")).hexdigest()
+        ziel = os.path.join(self.ordner, schluessel + ".wav")
+        if os.path.isfile(ziel) and os.path.getsize(ziel) > 500:
+            return ziel
+        exe_dir = piper_ordner() or os.path.dirname(self.modell)
+        exe = os.path.join(exe_dir, "piper.exe" if os.name == "nt" else "piper")
+        tmp = ziel[:-4] + ".%d.tmp.wav" % os.getpid()
+        arg = [exe, "--model", self.modell, "--output_file", tmp]
+        if abs(self.tempo - 1.0) > 0.001:
+            arg += ["--length_scale", "%.2f" % self.tempo]
+        r = subprocess.run(arg, input=text.replace("\n", " ").encode("utf-8"), cwd=exe_dir,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if r.returncode != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) < 500:
+            raise IOError("piper.exe Fehler %s: %s" % (r.returncode, r.stderr.decode("utf-8", "replace")[-200:]))
+        os.replace(tmp, ziel)
+        return ziel
+
+    def tempo_setzen(self, t):
+        self.tempo = max(0.6, min(1.6, 1.0 - 0.08 * int(t or 0)))
+
+    def beenden(self):
+        pass
+
+
+def wav_abspielen(pfad, lautstaerke=100):
+    """WAV hörbar abspielen (wartet, bis sie fertig ist). Lautstärke 10–100 % durch Umrechnen."""
+    if lautstaerke < 100:
+        import array
+        import wave
+        with wave.open(pfad, "rb") as w:
+            par = w.getparams()
+            daten = array.array("h", w.readframes(w.getnframes()))
+        f = max(0.0, min(1.0, lautstaerke / 100.0))
+        daten = array.array("h", (int(x * f) for x in daten))
+        neu = pfad[:-4] + "_%d.wav" % lautstaerke
+        with wave.open(neu, "wb") as w:
+            w.setparams(par)
+            w.writeframes(daten.tobytes())
+        pfad = neu
+    import winsound
+    winsound.PlaySound(pfad, winsound.SND_FILENAME)
+
+
 def _b64aus(x):
     try:
         return base64.b64decode(x).decode("utf-8", "replace")
@@ -81,6 +185,8 @@ class Sprecher:
         self.proc = None
         self.fehler = ""
         self._einst = {}
+        self.piper = None               # Piper-Stimme statt Windows-Stimme (VOICE „piper:…“)
+        self.laut = 100
         if os.name == "nt":
             threading.Thread(target=self._start, daemon=True).start()
         else:
@@ -138,12 +244,38 @@ class Sprecher:
                 return
             if time.time() - t > 30:          # zu alt, nicht mehr nachplappern
                 continue
+            if self.piper is not None:
+                try:
+                    wav_abspielen(self.piper.wav(text), self.laut)
+                    continue
+                except Exception as e:
+                    self.log("Piper: %s – nehme die Windows-Stimme" % e)
+                    self.piper = None
             self._fertig.clear()
             if self._senden("SAY", text):
                 self._fertig.wait(30)
 
     # ---------- öffentlich ----------
     def einstellen(self, stimme=None, tempo=None, lautstaerke=None):
+        if lautstaerke is not None:
+            self.laut = int(lautstaerke)
+        if stimme and str(stimme).startswith("piper:"):
+            modell = str(stimme)[6:]
+            if os.path.isfile(modell):
+                if self.piper is None or self.piper.modell != modell:
+                    if self.piper is not None:
+                        self.piper.beenden()
+                    self.piper = Piper(modell, self.log)
+                self.piper.tempo_setzen(tempo)
+                self.stimme = stimme
+                stimme = None                       # nicht an die Windows-Stimme weitergeben
+            else:
+                self.log("Piper-Stimme nicht gefunden: %s" % modell)
+                stimme = None
+        elif stimme:
+            if self.piper is not None:
+                self.piper.beenden()
+            self.piper = None
         for k, v in (("VOICE", stimme), ("RATE", tempo), ("VOL", lautstaerke)):
             if v is None or v == "":
                 continue
@@ -167,5 +299,7 @@ class Sprecher:
         self.q.put((text, time.time()))
 
     def beenden(self):
+        if self.piper is not None:
+            self.piper.beenden()
         self.q.put((None, 0))
         self._senden("QUIT")

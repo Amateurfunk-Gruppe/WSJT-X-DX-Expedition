@@ -1515,8 +1515,12 @@ class MainWindow(QMainWindow, SendeSteuerung):
             return                                         # pro Dekodierung nur eine Ansage
 
     def sprache_einstellen(self):
+        import dxm_sprache
         m = self.E.m
-        self.sprecher.einstellen(m.get("SprStimme") or None, m.get("SprTempo", 0), m.get("SprLaut", 100))
+        dxm_sprache.PIPER_ORDNER[:] = [m["PiperOrdner"]] if m.get("PiperOrdner") else []
+        # „Automatisch“: Piper-Stimme Thorsten, wenn vorhanden – sonst deutsche Windows-Stimme
+        stimme = m.get("SprStimme") or dxm_sprache.piper_vorgabe() or None
+        self.sprecher.einstellen(stimme, m.get("SprTempo", 0), m.get("SprLaut", 100))
 
     def _ansage_text(self, art, call, grid, lk, d):
         import dxm_sprache

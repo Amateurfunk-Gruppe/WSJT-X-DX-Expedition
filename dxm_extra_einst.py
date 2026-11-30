@@ -215,7 +215,7 @@ class Reiter(QScrollArea):
         lay.addWidget(g)
 
         # --- Sprachausgabe ---
-        g = QGroupBox("Sprachausgabe: Rufzeichen und Länder vorlesen (Windows-Stimme)")
+        g = QGroupBox("Sprachausgabe: Rufzeichen und Länder vorlesen (Piper-Stimme oder Windows-Stimme)")
         f = QFormLayout(g)
         self.spr_an = QCheckBox("Sprachausgabe einschalten")
         self.spr_an.setChecked(bool(m.get("SprAn", False)))
@@ -251,11 +251,22 @@ class Reiter(QScrollArea):
         f.addRow("Rufzeichen sprechen:", self.spr_art)
         self.spr_stimme = QComboBox()
         sp = getattr(app, "sprecher", None)
-        self.spr_stimme.addItem("Automatisch (deutsche Stimme)", "")
+        import dxm_sprache
+        self.spr_stimme.addItem("Automatisch (Piper Thorsten, sonst deutsche Windows-Stimme)", "")
+        for name, pfad in dxm_sprache.piper_stimmen():
+            self.spr_stimme.addItem(name, "piper:" + pfad)
         for name, kultur in (sp.stimmen if sp else []):
-            self.spr_stimme.addItem("%s (%s)" % (name, kultur), name)
+            self.spr_stimme.addItem("Windows: %s (%s)" % (name, kultur), name)
         self.spr_stimme.setCurrentIndex(max(0, self.spr_stimme.findData(m.get("SprStimme", ""))))
-        f.addRow("Stimme:", self.spr_stimme)
+        zst = QHBoxLayout()
+        zst.addWidget(self.spr_stimme, 1)
+        pip = QPushButton("Piper-Ordner …")
+        pip.setToolTip("Ordner mit piper.exe und den Stimmen (*.onnx) wählen.\n"
+                       "Gefunden wird von selbst: Ordner „piper“ neben dem Programm und im Amateurfunk-Trainer.\n"
+                       "Jetzt: " + (dxm_sprache.piper_ordner() or "keiner gefunden"))
+        pip.clicked.connect(self._piper_ordner)
+        zst.addWidget(pip)
+        f.addRow("Stimme:", zst)
         zz = QHBoxLayout()
         self.spr_tempo = QSlider(Qt.Horizontal)
         self.spr_tempo.setRange(-5, 5)
@@ -489,12 +500,31 @@ class Reiter(QScrollArea):
                 i = self.dxe_datei.count() - 1
             self.dxe_datei.setCurrentIndex(i)
 
+    def _piper_ordner(self):
+        from PyQt5.QtWidgets import QFileDialog, QMessageBox
+        import dxm_sprache
+        d = QFileDialog.getExistingDirectory(self, "Ordner mit piper.exe wählen", dxm_sprache.piper_ordner() or "")
+        if not d:
+            return
+        if not os.path.isfile(os.path.join(d, "piper.exe")):
+            QMessageBox.warning(self, "Piper", "In diesem Ordner ist keine piper.exe.")
+            return
+        self.app.E.m["PiperOrdner"] = d
+        dxm_sprache.PIPER_ORDNER[:] = [d]
+        aktuell = self.spr_stimme.currentData()
+        while self.spr_stimme.count() > 1 and str(self.spr_stimme.itemData(1)).startswith("piper:"):
+            self.spr_stimme.removeItem(1)
+        for i, (name, pfad) in enumerate(dxm_sprache.piper_stimmen(), 1):
+            self.spr_stimme.insertItem(i, name, "piper:" + pfad)
+        self.spr_stimme.setCurrentIndex(max(0, self.spr_stimme.findData(aktuell)))
+
     def _probe(self):
         import dxm_sprache
         sp = getattr(self.app, "sprecher", None)
         if sp is None:
             return
-        sp.einstellen(self.spr_stimme.currentData() or None, self.spr_tempo.value(), self.spr_laut.value())
+        sp.einstellen(self.spr_stimme.currentData() or dxm_sprache.piper_vorgabe() or None,
+                      self.spr_tempo.value(), self.spr_laut.value())
         rz = dxm_sprache.rufzeichen_sprechen("JA1XYZ", self.spr_art.currentData())
         text = "Gesuchtes Land. Japan. " + rz if self.spr_land.isChecked() else "Gesuchtes Land. " + rz
         if self.spr_snr.isChecked():

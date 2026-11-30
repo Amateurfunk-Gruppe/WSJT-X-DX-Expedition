@@ -75,6 +75,24 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+
+rem ---- 4. Sprachausgabe: Piper mit der Stimme Thorsten -------------------------
+rem  Gibt es schon (eigener Ordner piper oder der vom Amateurfunk-Trainer): nichts tun.
+if exist "%~dp0piper\piper.exe" goto :piper_da
+if exist "%USERPROFILE%\Desktop\Amateurfunk-Trainer\piper\piper.exe" goto :piper_da
+if exist "%USERPROFILE%\OneDrive\Desktop\Amateurfunk-Trainer\piper\piper.exe" goto :piper_da
+echo.
+echo  Lade die Sprachausgabe Piper mit der Stimme Thorsten (ca. 85 MB) ...
+set "PZIP=%TEMP%\piper_windows_amd64.zip"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol='Tls12'; $ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing 'https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip' -OutFile '%PZIP%'; Expand-Archive -Force '%PZIP%' '%~dp0.'; $v='https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx'; Invoke-WebRequest -UseBasicParsing $v -OutFile '%~dp0piper\de_DE-thorsten-medium.onnx'; Invoke-WebRequest -UseBasicParsing ($v + '.json') -OutFile '%~dp0piper\de_DE-thorsten-medium.onnx.json'"
+del "%PZIP%" >nul 2>nul
+if exist "%~dp0piper\de_DE-thorsten-medium.onnx.json" (
+  echo  Piper-Stimme Thorsten ist installiert.
+) else (
+  echo  Die Piper-Stimme konnte nicht geladen werden - das Programm spricht dann mit der Windows-Stimme.
+)
+:piper_da
+
 echo.
 echo  Fertig. Jetzt "WSJT-X DX Expedition starten" doppelklicken.
 echo.

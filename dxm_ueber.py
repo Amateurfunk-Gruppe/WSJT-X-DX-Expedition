@@ -81,7 +81,7 @@ FUNKTIONEN = [
         "QRZ-API-Schlüssel verschlüsselt gespeichert (Windows DPAPI)",
     ]),
     ("Alarm, Ton und Sprache", [
-        "Sprachausgabe von Rufzeichen und Ländern (Windows-Stimme)",
+        "Sprachausgabe von Rufzeichen und Ländern – Piper-Stimme Thorsten (aus dem Amateurfunk-Trainer) oder Windows-Stimme",
         "DX-Expeditionen: eigener Ton (dx_expedition.mp3 im Ordner sounds, sonst Morse „DX“)",
     ]),
     ("Uhr und Zeit", [
