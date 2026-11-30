@@ -20,7 +20,7 @@ FUNKTIONEN = [
         "Sendesignale aller Betriebsarten wie WSJT-X (dxm_tx), Periode und Untermodus wählbar, Standardfrequenzen je Band",
         "Funkgerät-Steuerung über CAT (Hamlib, wie WS)",
         "Hound-Betrieb (Knopf H, FT8): Fox ruft man über 1000 Hz, R-Rapport geht auf der Fox-Frequenz zurück, Sammelnachrichten der Fox werden gelesen, RR73 = geloggt",
-        "Funkgerät schonen: Sende-Anteil der letzten 10 Minuten unten rechts, ab Grenze automatisch CQ-Pausen; ALC-Wächter mit Hinweis oder Pwr automatisch zurück",
+        "Funkgerät schonen: Sende-Anteil der letzten 10 Minuten unten rechts, ab Grenze automatisch CQ-Pausen; Auto-ALC im Kasten Automatik mit Ziel (− / +), regelt den Pwr-Regler nach jeder Aussendung",
         "Auto-Seq, CQ-Antwort (Erster, größte Entfernung, stärkstes/schwächstes Signal), Watchdog",
         "Rapport „Auto“: immer das zuletzt gehörte SNR der Gegenstation – oder von Hand",
         "Kasten „Automatik“: Auto-Seq, Antwort auf CQ (erster, größte Entfernung, stärkstes/schwächstes Signal) und CQ-Pause: nach jedem CQ 1–5 eigene Perioden nur hören (Funkgerät schonen), Anrufe werden sofort beantwortet",

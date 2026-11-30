@@ -45,12 +45,12 @@ class SendeSteuerung:
         self.cat = dxm_cat.Cat(self.E.c, log)
         self.cat.frequenz.connect(self._cat_frequenz)
         self.cat.status.connect(self._cat_status)
-        self._smeter_einrichten()
         self.sender = dxm_senden.Sender(self.E.c, self.cat, log)
         self.sender.daempfung_db = self.outAttenuation.value() / 10.0
         self.sender.beginn.connect(self._tx_beginn)
         self.sender.ende.connect(self._tx_ende)
         self.sender.fehler.connect(lambda t: (self.status("Senden: " + t, 15000), self._tx_fehler_anzeige(t)))
+        self._smeter_einrichten()
         self._von_cat = False
         self.ntx = 6
         self._tx_per = None
@@ -85,6 +85,9 @@ class SendeSteuerung:
         self.txrb6.setChecked(True)
         self._cq_pause_einrichten()
         self._hound_einrichten()
+        if not self.E.m.get("ALCWaechterV2"):
+            self.E.m["ALCWaechter"] = "auto"            # Wunsch: ALC wird automatisch geregelt
+            self.E.m["ALCWaechterV2"] = True
         import dxm_schutz
         self.schutz = dxm_schutz.SendeSchutz(self)
         self.cat.messwerte.connect(self.schutz.alc)
@@ -258,6 +261,49 @@ class SendeSteuerung:
         f.addRow(self.cbAutoSeq)
         f.addRow("Antwort auf CQ:", self.respondComboBox)
         f.addRow("CQ-Pause:", self.cqPause)
+        # Auto-ALC: Haken an/aus und Ziel mit + / −
+        from PyQt5.QtWidgets import QAbstractSpinBox, QCheckBox, QHBoxLayout, QSpinBox
+        self.cbAutoALC = QCheckBox("an")
+        self.cbAutoALC.setChecked(self.E.m.get("ALCWaechter", "auto") == "auto")
+        self.cbAutoALC.setToolTip("Auto-ALC (braucht CAT mit ALC-Anzeige, z. B. IC-7300):\n"
+                                  "nach jeder Aussendung wird der Pwr-Regler nachgestellt –\n"
+                                  "über dem Ziel leiser (1–3 dB), deutlich darunter behutsam lauter (0,5 dB).\n"
+                                  "Aus: nur ein Hinweis, wenn die ALC über dem Ziel liegt.")
+        self.sbALCZiel = QSpinBox()
+        self.sbALCZiel.setRange(5, 60)
+        self.sbALCZiel.setSingleStep(5)
+        self.sbALCZiel.setPrefix("Ziel ")
+        self.sbALCZiel.setSuffix(" %")
+        self.sbALCZiel.setButtonSymbols(QAbstractSpinBox.NoButtons)
+        self.sbALCZiel.setAlignment(Qt.AlignCenter)
+        self.sbALCZiel.setMinimumWidth(self.sbALCZiel.fontMetrics().horizontalAdvance("Ziel 60 %") + 18)
+        self.sbALCZiel.setValue(int(self.E.m.get("ALCZiel", 20) or 20))
+        self.sbALCZiel.setToolTip("Höchster ALC-Ausschlag beim Senden (Anteil der Skala). Für FT8: möglichst wenig,\n"
+                                  "Richtwert 10–20 %. Mit + / − einstellen. Die grüne ALC-Zone im S-Meter zeigt das Ziel.")
+        self.labALC = QLabel("")
+        self.labALC.setToolTip("ALC der letzten Aussendung (Mittelwert)")
+        zeile = QHBoxLayout()
+        zeile.setContentsMargins(0, 0, 0, 0)
+        from PyQt5.QtWidgets import QPushButton
+        minus, plus = QPushButton("−"), QPushButton("+")
+        for k, d in ((minus, -1), (plus, 1)):
+            k.setFixedWidth(28)
+            k.setStyleSheet("QPushButton{font-weight:bold; font-size:11pt; padding:0px}")
+            k.setAutoRepeat(True)
+            k.clicked.connect(lambda _=False, d=d: self.sbALCZiel.stepBy(d))
+        minus.setToolTip("Ziel-ALC kleiner (5 %-Schritte)")
+        plus.setToolTip("Ziel-ALC größer (5 %-Schritte)")
+        zeile.addWidget(self.cbAutoALC)
+        zeile.addSpacing(6)
+        zeile.addWidget(minus)
+        zeile.addWidget(self.sbALCZiel, 1)
+        zeile.addWidget(plus)
+        f.addRow("Auto-ALC:", zeile)
+        f.addRow("", self.labALC)
+        self.cbAutoALC.toggled.connect(self._auto_alc_geaendert)
+        self.sbALCZiel.valueChanged.connect(self._auto_alc_geaendert)
+        if getattr(self, "smeter", None):
+            self.smeter.alc_zone = self.sbALCZiel.value() / 100.0
         f.addRow("", self.cqPauseInfo)
         self.respondComboBox.setMinimumWidth(0)
         self.respondComboBox.setMaximumWidth(16777215)
@@ -269,6 +315,23 @@ class SendeSteuerung:
                 bl.insertWidget(i + 1, box)
                 break
         self._automatik_stil(bool(self.E.m.get("Dunkel")))
+
+    def _auto_alc_geaendert(self, *_):
+        self.E.m["ALCWaechter"] = "auto" if self.cbAutoALC.isChecked() else "hinweis"
+        self.E.m["ALCZiel"] = self.sbALCZiel.value()
+        if getattr(self, "smeter", None):
+            self.smeter.alc_zone = self.sbALCZiel.value() / 100.0
+            self.smeter.update()
+        if getattr(self, "cat", None):
+            self.cat.meter_an = True
+
+    def _alc_anzeige(self, wert):
+        if getattr(self, "labALC", None):
+            ziel = self.sbALCZiel.value()
+            v = round(wert * 100)
+            farbe = "#dc2626" if v > ziel else "#16a34a"
+            self.labALC.setText("letzte Aussendung: %d %%" % v)
+            self.labALC.setStyleSheet("QLabel{color:%s; font-weight:bold}" % farbe)
 
     def _automatik_stil(self, dunkel):
         box = getattr(self, "automatikBox", None)
@@ -334,9 +397,11 @@ class SendeSteuerung:
             self.menuView.addAction(self.smeterAktion)
         except Exception:
             pass
-        self.cat.messwerte.connect(self.smeter.setzen)
+        self.cat.messwerte.connect(self._smeter_werte)
+        self.sender.beginn.connect(lambda _m: self.smeter.senden(True))
+        self.sender.ende.connect(lambda *_: self.smeter.senden(False))
         self.cat.meter_an = (self.E.m.get("SMeterPlatz", "fenster") != "aus"
-                             or self.E.m.get("ALCWaechter", "hinweis") != "aus")
+                             or self.E.m.get("ALCWaechter", "auto") != "aus")
 
     def _smeter_menue(self, pos):
         from PyQt5.QtWidgets import QMenu
@@ -360,6 +425,12 @@ class SendeSteuerung:
         self.E.m["SMeterPlatz"] = platz
         self.smeter_zeigen()
 
+    def _smeter_werte(self, w):
+        # Empfangswerte, die nach Sendebeginn noch eintreffen, nicht über die Sendeanzeige schreiben
+        if bool(w.get("tx")) != self.smeter.tx_aktiv:
+            return
+        self.smeter.setzen(w)
+
     def _smeter_umschalten(self, an):
         self.E.m["SMeterSichtbar"] = bool(an)
         if an and self.E.m.get("SMeterPlatz", "fenster") == "aus":
@@ -375,7 +446,7 @@ class SendeSteuerung:
             return
         import dxm_cat
         platz = self.E.m.get("SMeterPlatz", "fenster")              # fenster / dx / aus
-        self.cat.meter_an = platz != "aus" or self.E.m.get("ALCWaechter", "hinweis") != "aus"
+        self.cat.meter_an = platz != "aus" or self.E.m.get("ALCWaechter", "auto") != "aus"
         kann = self.cat.verbunden and bool(self.cat.kann & dxm_cat.RIG_LEVEL_STRENGTH)
         sichtbar = kann and platz != "aus" and bool(self.E.m.get("SMeterSichtbar", True))
         self.smeterAktion.setEnabled(kann)
@@ -451,6 +522,9 @@ class SendeSteuerung:
     def _jetzt(self, n):
         """Knopf „Tx n“: diese Nachricht ab sofort (wie WSJT-X on_txbN_clicked)."""
         self._benutzer()
+        if n == 6 and self.hound_an():
+            self.houndButton.setChecked(False)          # CQ rufen = kein Hound-Betrieb
+            self.status("Hound aus – du rufst CQ.", 8000)
         self._naechste(n)
         if n in (1, 2):
             self._qso_beginnen()
@@ -577,7 +651,9 @@ class SendeSteuerung:
                 self._warum("Hound: erst die Fox übernehmen (DX Call fehlt)")
                 return
             if self.ntx == 6:
-                self._naechste(1)                        # Hound ruft kein CQ – die Fox wird gerufen
+                # Hound ruft kein CQ – aber auch nicht ungefragt jemand anderen
+                self._warum("Hound (Knopf H) ist an – CQ geht nur ohne Hound. H ausschalten oder Tx 1 wählen.")
+                return
             if self.ntx == 1:
                 self._hound_frequenz()
         # Funkgerät schonen: Sende-Anteil über der Grenze → beim CQ-Rufen aussetzen (im QSO nie)

@@ -64,6 +64,8 @@ class SMeter(QWidget):
         self.spitze = 0.0
         self.spitze_t = 0.0
         self.letzt = 0.0
+        self.tx_aktiv = False
+        self.alc_zone = 0.30            # grüne ALC-Zone = Ziel der Auto-ALC
         self.schwebend = False          # im rahmenlosen Fenster: ziehen = verschieben, Ecke = Größe
         self._druck = None
         self.setMouseTracking(True)
@@ -86,6 +88,18 @@ class SMeter(QWidget):
             self.tx = None
             self.db = w.get("s")
             self.ziel = anteil(self.db)
+
+    def senden(self, an):
+        """Vom eigenen Sender: Aussendung beginnt/endet – Anzeige sofort umschalten, auch ohne Werte vom Gerät."""
+        self.letzt = time.time()
+        self.tx_aktiv = bool(an)
+        if an:
+            self.tx = self.tx or {"tx": True}
+            self.ziel = 0.0
+        else:
+            self.tx = None
+            self.ziel = anteil(self.db)
+        self.update()
 
     def _schritt(self):
         if self.letzt and time.time() - self.letzt > 3:          # nichts mehr vom Gerät
@@ -213,7 +227,7 @@ class SMeter(QWidget):
         else:
             # Senden: ALC-Skala, grüner Bereich wie am IC-7300 (für FT8: möglichst wenig ALC)
             bogen(0.0, 1.0, r1, T["tinte"], 2.2)
-            bogen(0.0, 0.30, r1 - 4, "#15803d", 5.0)
+            bogen(0.0, self.alc_zone, r1 - 4, "#15803d", 5.0)
             for i in range(0, 11):
                 a = i / 10.0
                 lang = i % 5 == 0
@@ -221,7 +235,7 @@ class SMeter(QWidget):
                 p.drawLine(punkt(a, r1), punkt(a, r1 + (10 if lang else 6)))
             p.setPen(QColor(T["tinte"]))
             p.drawText(QRectF(innen.left() + 8, innen.top() + 4, 60, 24), Qt.AlignLeft | Qt.AlignVCenter, "ALC")
-            self._text(p, punkt(0.15, r1 + 20), "ALC-Zone", "#15803d", QFont("Segoe UI", max(7, int(H / 17))))
+            self._text(p, punkt(max(0.08, self.alc_zone / 2), r1 + 20), "ALC-Zone", "#15803d", QFont("Segoe UI", max(7, int(H / 17))))
 
         # Haube unten (Nadelabdeckung) mit den Werten
         hh = innen.height() * 0.30
@@ -251,11 +265,19 @@ class SMeter(QWidget):
                 teile.append("Po %d %%" % round(t["po_rel"] * 100))
             if t.get("swr") is not None:
                 teile.append("SWR %.1f" % t["swr"])
-            zeile = "   ".join(teile) or "Senden"
+            zeile = "  ".join(teile) or "Senden"
         elif self.db is None:
             zeile = "kein Signal vom Gerät"
         else:
             zeile = "%s   %+d dB" % (s_text(self.db), self.db)
+        # Text passend machen: beim Senden (längere Zeile) kleiner, nie breiter als die Haube oben
+        groesse = max(7, int(H / (15 if tx else 12)))
+        while groesse > 7:
+            f3.setPointSize(groesse)
+            p.setFont(f3)
+            if p.fontMetrics().horizontalAdvance(zeile) <= innen.width() * (0.55 if tx else 0.6):
+                break
+            groesse -= 1
         p.drawText(QRectF(innen.left(), innen.bottom() - hh * 0.75, innen.width(), hh * 0.7), Qt.AlignCenter, zeile)
         p.setClipping(False)
         if self.schwebend:                                   # Griff zum Größerziehen

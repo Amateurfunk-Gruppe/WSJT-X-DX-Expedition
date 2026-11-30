@@ -29,7 +29,7 @@ class SendeSchutz:
             return 50
 
     def alc_art(self):
-        return self.app.E.m.get("ALCWaechter", "hinweis")          # aus / hinweis / auto
+        return self.app.E.m.get("ALCWaechter", "auto")             # aus / hinweis / auto
 
     # ---------- Sende-Anteil ----------
     def tx_start(self):
@@ -66,6 +66,13 @@ class SendeSchutz:
             return
         self._alc.append((time.time(), float(werte["alc"])))
 
+    def ziel(self):
+        """Ziel-ALC (0…1) – im Kasten Automatik mit +/− einstellbar."""
+        try:
+            return max(0.05, min(0.8, int(self.app.E.m.get("ALCZiel", 20) or 20) / 100.0))
+        except (TypeError, ValueError):
+            return 0.2
+
     def _alc_auswerten(self):
         art = self.alc_art()
         if art == "aus" or not self._alc:
@@ -75,21 +82,34 @@ class SendeSchutz:
         if len(werte) < 3:
             return
         mitte = werte[len(werte) // 2]
-        if mitte <= ALC_GRENZE:
-            return
+        self.letzte_alc = mitte
         app = self.app
+        if hasattr(app, "_alc_anzeige"):
+            app._alc_anzeige(mitte)
+        ziel = self.ziel()
         try:
             from dxmonitor import log
         except Exception:
             log = print
-        if art == "auto" and hasattr(app, "outAttenuation"):
-            r = app.outAttenuation
-            neu = min(r.maximum(), r.value() + 10)        # 1 dB leiser
-            if neu != r.value():
+        r = getattr(app, "outAttenuation", None)
+        if art == "auto" and r is not None:
+            if mitte > ziel:
+                ueber = mitte - ziel
+                schritt = 30 if ueber > 0.3 else (20 if ueber > 0.15 else 10)       # weit drüber: schneller zurück
+                neu = min(r.maximum(), r.value() + schritt)
+                if neu != r.value():
+                    r.setValue(neu)
+                    log("Auto-ALC: ALC %d %% (Ziel %d %%) – Pwr %d dB leiser, jetzt -%.1f dB"
+                        % (round(mitte * 100), round(ziel * 100), schritt // 10, neu / 10.0))
+                    app.status("Auto-ALC: ALC %d %% – Pwr %d dB leiser." % (round(mitte * 100), schritt // 10), 12000)
+            elif mitte < ziel * 0.4 and r.value() > r.minimum():
+                # deutlich unter dem Ziel: behutsam lauter (0,5 dB je Aussendung), nie über vollen Pegel
+                neu = max(r.minimum(), r.value() - 5)
                 r.setValue(neu)
-                log("ALC-Wächter: ALC %d %% – Pwr um 1 dB zurückgenommen (jetzt -%.1f dB)" % (round(mitte * 100), neu / 10.0))
-                app.status("ALC %d %% – Pwr automatisch um 1 dB zurückgenommen." % round(mitte * 100), 15000)
-                return
-        log("ALC-Wächter: ALC %d %% über der Zone" % round(mitte * 100))
-        app.status("ALC zu hoch (%d %%) – den Pwr-Regler etwas zurücknehmen, bis die ALC kaum noch ausschlägt."
-                   % round(mitte * 100), 20000)
+                log("Auto-ALC: ALC %d %% (Ziel %d %%) – Pwr 0,5 dB lauter, jetzt -%.1f dB"
+                    % (round(mitte * 100), round(ziel * 100), neu / 10.0))
+            return
+        if mitte > ziel:
+            log("ALC-Wächter: ALC %d %% über dem Ziel %d %%" % (round(mitte * 100), round(ziel * 100)))
+            app.status("ALC zu hoch (%d %%, Ziel %d %%) – den Pwr-Regler etwas zurücknehmen."
+                       % (round(mitte * 100), round(ziel * 100)), 20000)

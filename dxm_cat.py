@@ -153,6 +153,9 @@ class Cat(QObject):
         self.meter_an = False           # S-Meter abfragen (wird von der Oberfläche gesetzt)
         self.kann = 0                   # welche Messwerte das Funkgerät liefert (Bitmaske)
         self.senden = False
+        self._level_fehler = {}
+        self._tx_seit = 0
+        self._tx_diag = False
         self.thread = threading.Thread(target=self._schleife, daemon=True)
         self.thread.start()
 
@@ -301,12 +304,21 @@ class Cat(QObject):
         buf = (ctypes.c_ubyte * 16)()
         r = self.h.lib.rig_get_level(self.rig, RIG_VFO_CURR, lv, ctypes.byref(buf))
         if r != RIG_OK:
+            self._level_fehler[lv] = r
             return None
         return (ctypes.c_float if als_float else ctypes.c_int).from_buffer(buf).value
 
     def _messen(self):
         """S-Meter beim Empfang, ALC/SWR/Leistung beim Senden – nur was das Gerät kann."""
         w = {}
+        if self.senden and not getattr(self, "_tx_diag", False) and time.time() - getattr(self, "_tx_seit", 0) > 2.5:
+            # einmal je Aussendung ins Protokoll: was liefert das Gerät beim Senden?
+            self._tx_diag = True
+            self._level_fehler = {}
+            werte = {n: self._level(lv, True) for n, lv in (("ALC", RIG_LEVEL_ALC), ("SWR", RIG_LEVEL_SWR),
+                                                             ("Po W", RIG_LEVEL_RFPOWER_METER_WATTS),
+                                                             ("Po rel", RIG_LEVEL_RFPOWER_METER))}
+            self.log("CAT Senden-Messwerte: %s, kann=%x, Fehler=%s" % (werte, self.kann, self._level_fehler))
         if self.senden:
             if self.kann & RIG_LEVEL_ALC:
                 w["alc"] = self._level(RIG_LEVEL_ALC, True)
@@ -319,7 +331,8 @@ class Cat(QObject):
             w["tx"] = True
         elif self.kann & RIG_LEVEL_STRENGTH:
             w["s"] = self._level(RIG_LEVEL_STRENGTH, False)
-        if any(v is not None for k, v in w.items() if k != "tx"):
+        # beim Senden immer melden (auch ohne Werte), damit das S-Meter auf „Senden“ umschaltet
+        if w.get("tx") or any(v is not None for k, v in w.items() if k != "tx"):
             self.messwerte.emit(w)
 
     def _schleife(self):
@@ -354,6 +367,9 @@ class Cat(QObject):
                     self.f_ist = wert
                 elif art == "ptt":
                     self.senden = bool(wert)
+                    if wert:
+                        self._tx_seit = time.time()
+                        self._tx_diag = False
                     if self._ptt_art() == "PTT_method_VOX":
                         self.ptt_an.emit(wert)
                         continue

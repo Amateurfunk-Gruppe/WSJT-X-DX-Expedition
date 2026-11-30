@@ -3,6 +3,43 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.6  (30.11.2026 16:45)
+  - CQ rufen sprang auf „Tx 1“ und rief die Station aus DX Call: Ursache war der eingeschaltete
+    Hound-Knopf „H“ – im Hound-Betrieb wurde Tx 6 seit 1.3.1 ungefragt auf Tx 1 umgestellt. Das ist
+    zurückgenommen. Jetzt gilt:
+      * Knopf „Tx 6“ (CQ) gedrückt, während H an ist: Hound geht aus, es wird CQ gerufen.
+      * Hound an und Tx 6 ausgewählt: es wird NICHTS gesendet, im Kasten Automatik steht warum
+        („Hound ist an – CQ geht nur ohne Hound …“). Es wird nie jemand ungefragt gerufen.
+  - Einstellungen mit OK schließen stellt die gewählte Nachricht (z. B. CQ) nicht mehr auf Tx 1 um.
+
+v1.3.5  (30.11.2026 16:30)
+  - Auto-ALC im Kasten „Automatik“: Haken „an“ und Ziel mit − / + einstellbar (5–60 %, in 5 %-
+    Schritten, Vorgabe 20 %). Darunter steht die ALC der letzten Aussendung (grün = im Ziel, rot =
+    darüber).
+  - Auto-ALC regelt jetzt in beide Richtungen: nach jeder Aussendung über dem Ziel 1–3 dB leiser,
+    deutlich unter dem Ziel (unter 40 % davon) behutsam 0,5 dB lauter – nie über vollen Pegel. So
+    pendelt sich der Pwr-Regler von selbst knapp unter dem Ziel ein. Haken aus: nur ein Hinweis.
+  - Die grüne ALC-Zone im S-Meter zeigt genau das eingestellte Ziel.
+  - Die Einstellung unter Einstellungen → DX Expedition („ALC-Wächter“) und der Haken im Kasten
+    bleiben gleich.
+
+v1.3.4  (30.11.2026 16:10)
+  - S-Meter beim Senden: Die Zeile „ALC 30 %  8 W  SWR 1.0“ war zu groß. Die Schrift passt sich jetzt
+    der Fenstergröße an und bleibt immer innerhalb der Haube – beim Senden etwas kleiner als beim
+    Empfang.
+
+v1.3.3  (30.11.2026 16:00)
+  - S-Meter beim Senden: schaltet jetzt sofort mit Beginn der Aussendung auf die Sendeanzeige (ALC,
+    Leistung, SWR) und am Ende zurück – unabhängig davon, ob das Funkgerät schon Werte liefert.
+    Bisher kam die Umschaltung nur, wenn über CAT ALC-Werte ankamen; kamen keine, blieb die
+    S-Skala stehen. Empfangswerte, die noch während des Sendens eintreffen, überschreiben die
+    Sendeanzeige nicht mehr.
+  - ALC-Wächter regelt jetzt von selbst (Vorgabe „Pwr automatisch zurücknehmen“, einmalig für alle
+    umgestellt): liegt die ALC einer Aussendung über der grünen Zone, geht der Pwr-Regler zurück –
+    1 dB, bei über 45 % ALC 2 dB, bei über 60 % 3 dB. Hochgedreht wird nie von selbst.
+  - Protokoll: je Aussendung eine Zeile „CAT Senden-Messwerte“ mit ALC, SWR, Leistung und den
+    Fehlercodes vom Funkgerät – damit lässt sich sehen, ob der IC-7300 die Werte über Hamlib liefert.
+
 v1.3.2  (30.11.2026 15:45)
   - Installieren.bat für Rechner ohne Python: Bisher brach die Installation mit „Python wurde nicht
     gefunden … Microsoft Store“ ab (Windows hat dafür nur einen Platzhalter). Jetzt sucht sie ein

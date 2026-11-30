@@ -426,10 +426,10 @@ class Reiter(QScrollArea):
                                     "beim CQ-Rufen von selbst Pausen ein. Ein laufendes QSO wird immer zu Ende gemacht.")
         f.addRow("Sende-Anteil höchstens:", self.sendegrenze)
         self.alcw = QComboBox()
-        for code, t in (("hinweis", "Hinweis, wenn die ALC zu hoch ist"), ("auto", "Pwr automatisch um 1 dB zurücknehmen"),
+        for code, t in (("auto", "Pwr automatisch zurücknehmen"), ("hinweis", "nur Hinweis, wenn die ALC zu hoch ist"),
                         ("aus", "aus")):
             self.alcw.addItem(t, code)
-        self.alcw.setCurrentIndex(max(0, self.alcw.findData(m.get("ALCWaechter", "hinweis"))))
+        self.alcw.setCurrentIndex(max(0, self.alcw.findData(m.get("ALCWaechter", "auto"))))
         self.alcw.setToolTip("Braucht CAT mit ALC-Anzeige (z. B. IC-7300). Liegt die ALC beim Senden über der grünen\n"
                              "Zone, kommt ein Hinweis – oder der Pwr-Regler wird je Aussendung um 1 dB zurückgenommen.\n"
                              "Hochgedreht wird nie von selbst.")
@@ -538,6 +538,10 @@ class Reiter(QScrollArea):
         m["Log73"] = self.log73.isChecked()
         m["SendeGrenze"] = self.sendegrenze.currentData()
         m["ALCWaechter"] = self.alcw.currentData()
+        if getattr(self.app, "cbAutoALC", None) is not None:
+            self.app.cbAutoALC.blockSignals(True)
+            self.app.cbAutoALC.setChecked(m["ALCWaechter"] == "auto")
+            self.app.cbAutoALC.blockSignals(False)
         m["SMeterPlatz"] = self.smeter.currentData()
         if m["SMeterPlatz"] != "aus":
             m["SMeterSichtbar"] = True

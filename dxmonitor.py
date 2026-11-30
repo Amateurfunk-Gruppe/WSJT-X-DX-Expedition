@@ -1433,7 +1433,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 self.cat.neu_verbinden()
             self.hl = self._highlight_laden()
             self.empfang_einstellen()
-            self.genStdMsgs()
+            self.genStdMsgs(schritt=False)              # gewählte Nachricht (z. B. CQ) bleibt
             self._dx_changed()
             wd = self.cfg_int("TxWatchdog", 6)
             self.watchdog_label.setText(" WD:%dm " % wd if wd else "")
