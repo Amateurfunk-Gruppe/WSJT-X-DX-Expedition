@@ -3,6 +3,11 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.7  (30.11.2026 17:00)
+  - S-Meter beim Senden: Die Beschriftung „ALC-Zone“ lag auf dem grünen Bogen und unter der Nadel.
+    Jetzt steht oben links unter „ALC“ klein in Grün „Ziel: bis 20 %“ (der Wert aus dem Kasten
+    Automatik) – nichts überdeckt sich mehr.
+
 v1.3.6  (30.11.2026 16:45)
   - CQ rufen sprang auf „Tx 1“ und rief die Station aus DX Call: Ursache war der eingeschaltete
     Hound-Knopf „H“ – im Hound-Betrieb wurde Tx 6 seit 1.3.1 ungefragt auf Tx 1 umgestellt. Das ist

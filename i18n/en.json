@@ -771,6 +771,7 @@
 "Ziel ": "Target ",
 "Ziel-ALC größer (5 %-Schritte)": "Target ALC higher (5 % steps)",
 "Ziel-ALC kleiner (5 %-Schritte)": "Target ALC lower (5 % steps)",
+"Ziel: bis %d %%": "Target: up to %d %%",
 "Zu finden bei QRZ.com unter My Logbook → Settings.\nDer Schlüssel erlaubt vollen Zugriff auf dein Logbuch,\nbehandle ihn wie ein Passwort.": "Found at QRZ.com under My Logbook → Settings.\nThe key gives full access to your logbook,\ntreat it like a password.",
 "Zuletzt": "Last",
 "alle": "all",

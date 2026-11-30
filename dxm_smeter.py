@@ -235,7 +235,13 @@ class SMeter(QWidget):
                 p.drawLine(punkt(a, r1), punkt(a, r1 + (10 if lang else 6)))
             p.setPen(QColor(T["tinte"]))
             p.drawText(QRectF(innen.left() + 8, innen.top() + 4, 60, 24), Qt.AlignLeft | Qt.AlignVCenter, "ALC")
-            self._text(p, punkt(max(0.08, self.alc_zone / 2), r1 + 20), "ALC-Zone", "#15803d", QFont("Segoe UI", max(7, int(H / 17))))
+            # Beschriftung oben links unter „ALC“ – frei von Bogen und Nadel
+            fz = QFont("Segoe UI", max(7, int(H / 19)))
+            fz.setBold(True)
+            p.setFont(fz)
+            p.setPen(QColor("#15803d"))
+            p.drawText(QRectF(innen.left() + 8, innen.top() + 26, 160, 18), Qt.AlignLeft | Qt.AlignVCenter,
+                       "Ziel: bis %d %%" % round(self.alc_zone * 100))
 
         # Haube unten (Nadelabdeckung) mit den Werten
         hh = innen.height() * 0.30
