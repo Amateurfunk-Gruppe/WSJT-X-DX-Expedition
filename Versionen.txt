@@ -3,6 +3,15 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.2.5  (30.11.2026 11:35)
+  - Programm hing beim Wechseln der Reiter („Keine Rückmeldung“): Der Reiter „Stationen“ baut
+    beim Öffnen seine Tabelle neu auf. Dabei hat Qt nach JEDER einzelnen Zelle die Breite aller
+    Spalten über alle Zeilen neu ausgerechnet. Schon bei 400 Stationen dauerte das 2 Sekunden, nach
+    ein paar Stunden Empfang wurde daraus ein Hängen. Jetzt werden die Spalten erst am Ende einmal
+    angepasst: 400 Stationen in 0,03 s, 3000 Stationen in 0,4 s.
+  - Stationen: Ist der Reiter offen, wurde bisher bei jeder einzelnen Dekodierung die ganze
+    Tabelle neu gebaut (alle 15 s also bis zu 50-mal hintereinander). Jetzt einmal pro Schwung.
+
 v1.2.4  (30.11.2026 11:20)
   - Update von GitHub wie beim Amateurfunk-Trainer: Etwa 8 Sekunden nach dem Start fragt das
     Programm im Hintergrund bei GitHub (Amateurfunk-Gruppe/WSJT-X-DX-Expedition) nach der Version.

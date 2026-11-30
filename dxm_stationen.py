@@ -124,7 +124,17 @@ class Stationen(QWidget):
                             "msg": d["msg"], "lk": lk, "km": km, "falsch": falsch,
                             "cq": d["msg"].startswith(("CQ ", "QRZ ")), "dt": d.get("dt", 0)}
         if self.isVisible():
-            self.neu_zeigen()
+            self._spaeter()
+
+    def _spaeter(self):
+        """Viele Dekodierungen auf einmal: die Tabelle nur einmal neu aufbauen."""
+        if not hasattr(self, "_takt"):
+            from PyQt5.QtCore import QTimer
+            self._takt = QTimer(self)
+            self._takt.setSingleShot(True)
+            self._takt.timeout.connect(self.neu_zeigen)
+        if not self._takt.isActive():
+            self._takt.start(400)
 
     def leeren(self):
         self.daten.clear()
@@ -183,6 +193,13 @@ class Stationen(QWidget):
         return "cq" if s["cq"] else "other"
 
     def neu_zeigen(self):
+        # Spaltenbreiten beim Füllen NICHT laufend anpassen: mit „ResizeToContents“ rechnet Qt nach
+        # jeder Zelle alle Zeilen neu durch – bei einigen hundert Stationen hing das Fenster sekundenlang.
+        h = self.t.horizontalHeader()
+        for i in range(len(SPALTEN)):
+            if i != 10:
+                h.setSectionResizeMode(i, QHeaderView.Interactive)
+        self.t.setUpdatesEnabled(False)
         self.t.setSortingEnabled(False)
         zeilen = [s for s in self.daten.values() if self._passt(s)]
         self.t.setRowCount(len(zeilen))
@@ -224,6 +241,10 @@ class Stationen(QWidget):
                     it.setToolTip("Klick: in die Merkliste / aus der Merkliste")
                 self.t.setItem(r, c, it)
         self.t.setSortingEnabled(True)
+        for i in range(len(SPALTEN)):
+            if i != 10:
+                self.t.resizeColumnToContents(i)
+        self.t.setUpdatesEnabled(True)
         echt = sum(1 for s in self.daten.values() if not s["falsch"])
         self.info.setText("%d von %d Stationen" % (len(zeilen), echt))
 
