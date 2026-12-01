@@ -414,6 +414,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.logbuch = Logbuch(self)
         self.mainTabs.addTab(self.logbuch, "Logbuch")
         self.mainTabs.currentChanged.connect(lambda i: self.karte.aktualisieren() if i == 1 else None)
+        self.mainTabs.currentChanged.connect(lambda i: self.smeter_zeigen() if hasattr(self, "smeter_zeigen") else None)
         self._karte_fenster = None
         if self.E.m.get("KarteFenster"):
             QTimer.singleShot(500, lambda: self.karte.gross.setChecked(True))
@@ -1861,6 +1862,9 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.E.speichern()
         stil_setzen(QApplication.instance(), an)
         self._knoepfe_stil(an)
+        if getattr(self, "smeter", None) is not None:
+            self.smeter.nacht = bool(an)
+            self.smeter.update()
         for b in (self.decodedTextBrowser, self.decodedTextBrowser2):
             b.farben_pruefen()
         self.setze_dial(self.dial, still=True)
@@ -2422,8 +2426,17 @@ def stil_setzen(app, dunkel):
 
 def main():
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
+    if os.name == "nt":
+        # eigenes Symbol in der Taskleiste (sonst zeigt Windows das Python-Symbol)
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("DN9REH.WSJTX.DXExpedition")
+        except Exception:
+            pass
     app = QApplication(sys.argv)
     app.setApplicationName("WSJT-X DX Expedition")
+    if os.path.isfile(os.path.join(HIER, "dxmonitor.ico")):
+        app.setWindowIcon(QIcon(os.path.join(HIER, "dxmonitor.ico")))      # alle Fenster: Karte, S-Meter, Dialoge
     import dxm_i18n
     if dxm_i18n.sprache_aus_datei(CFG_DATEI) == "en":
         # WSJT-X-Oberfläche ist im Original englisch: deutsche .qm nicht laden,

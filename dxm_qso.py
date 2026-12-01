@@ -381,8 +381,10 @@ class SendeSteuerung:
                 e.accept()
 
         self.smeter = SMeter(None, self.E.m.get("SMeterThema", "warm"))
+        self.smeter.nacht = bool(self.E.m.get("Dunkel", False))       # „hell“ wird im Dunkelmodus blau
         self.smeter.geklickt.connect(lambda: self.E.m.__setitem__("SMeterThema", self.smeter.thema))
         self.smeter.menue.connect(self._smeter_menue)
+        self.smeter.schliessen.connect(lambda: self.smeterAktion.setChecked(False))
         self.smeterFenster = Fenster(self)
         self._smeter_gitter = None
         for gl in self.labUTC.parentWidget().findChildren(QGridLayout):
@@ -413,7 +415,7 @@ class SendeSteuerung:
         else:
             m.addAction("Als schwebendes Fenster", lambda: self._smeter_platz("fenster"))
         m.addSeparator()
-        m.addAction("Ausblenden (Ansicht → S-Meter holt es zurück)", lambda: self.smeterAktion.setChecked(False))
+        m.addAction("S-Meter ausschalten (Ansicht → S-Meter holt es zurück)", lambda: self.smeterAktion.setChecked(False))
         m.exec_(pos)
 
     def _smeter_thema_wechseln(self):
@@ -449,6 +451,9 @@ class SendeSteuerung:
         self.cat.meter_an = platz != "aus" or self.E.m.get("ALCWaechter", "auto") != "aus"
         kann = self.cat.verbunden and bool(self.cat.kann & dxm_cat.RIG_LEVEL_STRENGTH)
         sichtbar = kann and platz != "aus" and bool(self.E.m.get("SMeterSichtbar", True))
+        tabs = getattr(self, "mainTabs", None)
+        if tabs is not None and tabs.currentIndex() != 0:
+            sichtbar = False                     # nur beim ersten Reiter (Betrieb), sonst ausblenden
         self.smeterAktion.setEnabled(kann)
         self._smeter_intern = True
         try:
@@ -657,17 +662,20 @@ class SendeSteuerung:
             if self.ntx == 1:
                 self._hound_frequenz()
         # Funkgerät schonen: Sende-Anteil über der Grenze → beim CQ-Rufen aussetzen (im QSO nie)
+        # Wichtig: die Pause „verbraucht“ die Periode NICHT (_tx_per bleibt) – kommt die Dekodierung eines
+        # Anrufers erst ein paar Zehntelsekunden nach Periodenbeginn, wird in DIESER Periode noch geantwortet.
         if self.ntx == 6 and getattr(self, "mode", "FT8") not in ("WSPR", "FST4W") and \
                 getattr(self, "schutz", None) and self.schutz.bremsen():
-            self._tx_per = per
             self._warum("Pause: Sende-Anteil %d %%" % self.schutz.anteil())
             return
         # CQ-Pause: nach einem CQ einige eigene Perioden nur hören (Funkgerät schonen)
-        if self.ntx == 6 and getattr(self, "mode", "FT8") not in ("WSPR", "FST4W") and getattr(self, "_cq_wart", 0) > 0:
-            self._cq_wart -= 1
-            self._tx_per = per
-            self._cq_pause_anzeige()
-            return
+        if self.ntx == 6 and getattr(self, "mode", "FT8") not in ("WSPR", "FST4W"):
+            if getattr(self, "_cq_wart", 0) > 0 and getattr(self, "_pause_per", None) != per:
+                self._pause_per = per                             # diese eigene Periode ist eine Pausenperiode
+                self._cq_wart -= 1
+                self._cq_pause_anzeige()
+            if getattr(self, "_pause_per", None) == per:
+                return
         msg = self._nachricht(self.ntx)
         if not msg:
             return
@@ -806,6 +814,7 @@ class SendeSteuerung:
             # jemand antwortet auf mein CQ
             if self.ntx == 6 and (rest == "" or GRID4_RE.match(rest) or RPT_RE.match(rest)) and self.autoButton.isChecked():
                 self._anrufer.append(d)
+                self._cq_sofort_umschalten()
             return
         self._wd_start = time.time() if self.autoButton.isChecked() else self._wd_start
         if self.qso is None or self.qso["call"] != his:
@@ -840,6 +849,29 @@ class SendeSteuerung:
             self.rapport_setzen(d["snr"])
             self.genStdMsgs()
             self._naechste(2)
+
+    def _cq_sofort_umschalten(self):
+        """Anruf auf mein CQ, aber die Dekodierung kam erst, als mein nächstes CQ schon lief:
+        CQ abbrechen und in DERSELBEN Periode antworten (wie WSJT-X) – sonst 15 s Lücke,
+        in die gern ein anderer reinfunkt. Nur in den ersten Sekunden, damit die Antwort noch dekodierbar ist."""
+        if not self.E.m.get("SofortAntworten", True) or self.respondComboBox.currentIndex() == 0:
+            return
+        if not self.sender.laeuft() or not str(getattr(self, "_tx_msg", "")).startswith("CQ "):
+            return
+        plen = float(getattr(self, "TRperiod", PERIODE) or PERIODE)
+        jetzt = dxm_zeit.jetzt()
+        per = int(jetzt // plen)
+        if self._tx_per != per or jetzt - per * plen > 4.0 * plen / 15.0:
+            return
+        self._cq_wart = 0
+        self._pause_per = None
+        self._tx_neu = True                     # _tx_ende gibt die Periode wieder frei
+        self.sender.anhalten()
+        try:
+            from dxmonitor import log
+            log("Anruf während CQ dekodiert – CQ abgebrochen, Antwort in derselben Periode")
+        except Exception:
+            pass
 
     def _cq_antwort_waehlen(self):
         wahl = self.respondComboBox.currentIndex()      # 0 None, 1 First, 2 Max Dist, 3 Max dB, 4 Min dB

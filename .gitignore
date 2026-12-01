@@ -8,8 +8,10 @@
 !/*.pyw
 !/*.json
 !/cty.dat
+!/*.ico
 !/flags.zip
 !/Installieren.bat
+!/Desktop-Verknuepfung.bat
 !/WSJT-X DX Expedition starten.bat
 !/decoder/
 !/flags/

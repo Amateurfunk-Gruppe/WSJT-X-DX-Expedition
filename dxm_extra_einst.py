@@ -422,6 +422,19 @@ class Reiter(QScrollArea):
                                    "(aus = wie WSJT-X, zusätzlich alles auf der Rx-Frequenz ±10 Hz)")
         self.rxnurmich.setChecked(bool(m.get("RxNurMich", True)))
         f.addRow(self.rxnurmich)
+        self.sofort = QCheckBox("Anruf auf mein CQ sofort beantworten: läuft mein nächstes CQ schon, wird es in den "
+                                "ersten Sekunden abgebrochen und gleich geantwortet (keine 15 s Lücke)")
+        self.sofort.setChecked(bool(m.get("SofortAntworten", True)))
+        f.addRow(self.sofort)
+        self.anrufer_min = QSpinBox()
+        self.anrufer_min.setRange(0, 240)
+        self.anrufer_min.setSingleStep(15)
+        self.anrufer_min.setSuffix(" Min.")
+        self.anrufer_min.setSpecialValueText("aus")
+        self.anrufer_min.setValue(int(m.get("AnruferMinuten", 60) or 0))
+        self.anrufer_min.setToolTip("Wer dich gerufen hat, bleibt so lange auf der Karte – auch wenn dort\n"
+                                    "„Alter“ kürzer eingestellt ist. 0 = aus (wie alle anderen Stationen).")
+        f.addRow("Anrufer auf der Karte halten:", self.anrufer_min)
         self.log73 = QCheckBox("Automatisch ins Logbuch, sobald ich oder die Gegenstation 73 / RR73 sendet (ohne Rückfrage)")
         self.log73.setChecked(bool(m.get("Log73", True)))
         f.addRow(self.log73)
@@ -571,6 +584,8 @@ class Reiter(QScrollArea):
         m["ArchivAn"] = self.archiv.isChecked()
         m["Log73"] = self.log73.isChecked()
         m["RxNurMich"] = self.rxnurmich.isChecked()
+        m["SofortAntworten"] = self.sofort.isChecked()
+        m["AnruferMinuten"] = self.anrufer_min.value()
         m["SendeGrenze"] = self.sendegrenze.currentData()
         m["ALCWaechter"] = self.alcw.currentData()
         if getattr(self.app, "cbAutoALC", None) is not None:

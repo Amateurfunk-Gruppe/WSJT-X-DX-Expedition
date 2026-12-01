@@ -6,7 +6,7 @@ geeichte S-Meter („STRENGTH“ in dB über/unter S9). Beim Senden zeigt das In
 die ALC (mit Hinweis, ob sie im grünen Bereich ist), dazu Leistung und SWR.
 
 Rote Nadel = aktueller Wert, blasse Nadel = Spitzenwert (hält 2 Sekunden).
-Klick auf das Instrument: zwischen warm (Bernstein) und hell (wie IC-7300) wechseln.
+Klick auf das Instrument: zwischen warm (Bernstein) und hell (reinweiß) wechseln.
 """
 import math
 import time
@@ -15,14 +15,25 @@ from PyQt5.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from PyQt5.QtWidgets import QSizePolicy, QWidget
 
+try:
+    from dxm_i18n import tr as _tr          # „S-meter“ bei englischer Oberfläche
+except Exception:
+    def _tr(s):
+        return s
+
 S9_ANTEIL = 0.60          # S9 sitzt bei 60 % des Bogens, darüber +10 … +60 dB
 WINKEL_A, WINKEL_B = 132.0, 48.0      # Bogen von links (132°) nach rechts (48°)
 
 THEMEN = {
     "warm": {"name": "warm (Bernstein)", "rand": "#2a1a08", "hell": "#fff1c4", "mitte": "#f4b860", "dunkel": "#b5651d",
-             "tinte": "#1b1206", "rot": "#b3261e", "haube": "#120c06", "text": "#ffe8b0"},
-    "hell": {"name": "hell (wie IC-7300)", "rand": "#1f2937", "hell": "#ffffff", "mitte": "#eef2f7", "dunkel": "#c9d3df",
-             "tinte": "#111827", "rot": "#c81e1e", "haube": "#0b1220", "text": "#e5e7eb"},
+             "tinte": "#1b1206", "rot": "#b3261e", "haube": "#120c06", "text": "#ffe8b0", "spitze": "#ffffff6e"},
+    # hell: reinweiß wie der Programmhintergrund, ohne Verlauf und ohne Rand
+    "hell": {"name": "hell (weiß)", "rand": "#ffffff", "hell": "#ffffff", "mitte": "#ffffff", "dunkel": "#ffffff",
+             "tinte": "#111827", "rot": "#c81e1e", "haube": "#0b1220", "text": "#e5e7eb", "spitze": "#94a3b8"},
+    # „hell“ im Dunkelmodus: dasselbe Blau wie der Programmhintergrund, helle Schrift
+    "nacht": {"name": "hell (Dunkelmodus: blau)", "rand": "#0a1640", "hell": "#0a1640", "mitte": "#0a1640", "dunkel": "#0a1640",
+              "tinte": "#e8eefc", "rot": "#f87171", "haube": "#040a22", "text": "#e8eefc", "spitze": "#7c8db5",
+              "gruen": "#4ade80"},
 }
 
 
@@ -48,6 +59,7 @@ def anteil(db):
 class SMeter(QWidget):
     geklickt = pyqtSignal()
     menue = pyqtSignal(object)          # Rechtsklick: globale Position
+    schliessen = pyqtSignal()           # ✕ oben rechts: S-Meter ausschalten
 
     def __init__(self, parent=None, thema="warm"):
         super().__init__(parent)
@@ -55,8 +67,10 @@ class SMeter(QWidget):
         self.setMinimumSize(260, 128)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("S-Meter vom Funkgerät (CAT). Beim Senden: ALC, Leistung und SWR.\n"
-                        "Klick: Beleuchtung wechseln (warm / hell). Rechtsklick: Menü.")
+        self._tipp = ("S-Meter vom Funkgerät (CAT). Beim Senden: ALC, Leistung und SWR.\n"
+                      "Klick: Beleuchtung wechseln (warm / hell). Rechtsklick: Menü.\n"
+                      "✕ oben rechts: ausschalten (wieder holen: Ansicht → S-Meter).")
+        self.setToolTip(self._tipp)
         self.db = None            # Empfang: dB über S9
         self.tx = None            # Senden: dict alc/swr/po
         self.ziel = 0.0
@@ -115,6 +129,13 @@ class SMeter(QWidget):
             self.update()
 
     ECKE = 18
+    ZU = 22                             # Kantenlänge des ✕-Felds oben rechts
+
+    def _zu_rect(self):
+        return QRectF(self.width() - self.ZU - 5, 5, self.ZU, self.ZU)
+
+    def _auf_zu(self, pos):
+        return self._zu_rect().contains(QPointF(pos))
 
     def _in_ecke(self, pos):
         return self.schwebend and pos.x() > self.width() - self.ECKE and pos.y() > self.height() - self.ECKE
@@ -127,6 +148,11 @@ class SMeter(QWidget):
     def mouseMoveEvent(self, e):
         if self._druck is None:
             self.setCursor(Qt.SizeFDiagCursor if self._in_ecke(e.pos()) else Qt.PointingHandCursor)
+            ueber = self._auf_zu(e.pos())
+            if ueber != getattr(self, "_zu_hover", False):
+                self._zu_hover = ueber
+                self.setToolTip("S-Meter ausschalten (wieder holen: Ansicht → S-Meter)" if ueber else self._tipp)
+                self.update()
             return
         start, geo, ecke, bewegt = self._druck
         d = e.globalPos() - start
@@ -144,17 +170,36 @@ class SMeter(QWidget):
 
     def mouseReleaseEvent(self, e):
         druck, self._druck = self._druck, None
+        if druck and not druck[3] and e.button() == Qt.LeftButton and self._auf_zu(e.pos()):
+            self._zu_hover = False
+            self.schliessen.emit()
+            return
         if druck and not druck[3] and e.button() == Qt.LeftButton:
             self.thema = "hell" if self.thema == "warm" else "warm"
             self.geklickt.emit()
             self.update()
 
+    def leaveEvent(self, e):
+        if getattr(self, "_zu_hover", False):
+            self._zu_hover = False
+            self.setToolTip(self._tipp)
+            self.update()
+
     def contextMenuEvent(self, e):
         self.menue.emit(e.globalPos())
 
+    @staticmethod
+    def _farbe(text):
+        """#rrggbb oder #rrggbbaa (Alpha hinten) → QColor."""
+        if len(text) == 9:
+            c = QColor(text[:7])
+            c.setAlpha(int(text[7:], 16))
+            return c
+        return QColor(text)
+
     # ---------- Zeichnen ----------
     def paintEvent(self, _):
-        T = THEMEN[self.thema]
+        T = THEMEN["nacht"] if self.thema == "hell" and getattr(self, "nacht", False) else THEMEN[self.thema]
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         W, H = self.width(), self.height()
@@ -162,7 +207,8 @@ class SMeter(QWidget):
         rahmen = QPainterPath()
         rahmen.addRoundedRect(r, 9, 9)
         p.fillPath(rahmen, QColor(T["rand"]))
-        innen = r.adjusted(4, 4, -4, -4)
+        rb = 1.5 if T["hell"] == T["dunkel"] else 4      # einfarbiges Instrument: nur feiner Rand
+        innen = r.adjusted(rb, rb, -rb, -rb)
         g = QRadialGradient(QPointF(innen.center().x(), innen.bottom() + innen.height() * 0.15), innen.width() * 0.62)
         g.setColorAt(0.0, QColor(T["hell"]))
         g.setColorAt(0.45, QColor(T["mitte"]))
@@ -213,7 +259,11 @@ class SMeter(QWidget):
                 if z % 20 == 0:
                     self._text(p, punkt(a, r1 + 21), "+%d" % z, T["rot"])
             p.setPen(QColor(T["tinte"]))
-            p.drawText(QRectF(innen.left() + 8, innen.top() + 4, 30, 24), Qt.AlignLeft | Qt.AlignVCenter, "S")
+            fs = QFont("Segoe UI", max(7, int(H / 22)))       # klein, damit es nicht in die Skala ragt
+            fs.setBold(True)
+            p.setFont(fs)
+            p.drawText(QRectF(innen.left() + 7, innen.top() + 3, 160, 18), Qt.AlignLeft | Qt.AlignVCenter, _tr("S-Meter"))
+            p.setFont(f)
             # innere dB-Skala
             f2 = QFont("Segoe UI", max(7, int(H / 17)))
             p.setFont(f2)
@@ -227,7 +277,7 @@ class SMeter(QWidget):
         else:
             # Senden: ALC-Skala, grüner Bereich wie am IC-7300 (für FT8: möglichst wenig ALC)
             bogen(0.0, 1.0, r1, T["tinte"], 2.2)
-            bogen(0.0, self.alc_zone, r1 - 4, "#15803d", 5.0)
+            bogen(0.0, self.alc_zone, r1 - 4, T.get("gruen", "#15803d"), 5.0)
             for i in range(0, 11):
                 a = i / 10.0
                 lang = i % 5 == 0
@@ -239,7 +289,7 @@ class SMeter(QWidget):
             fz = QFont("Segoe UI", max(7, int(H / 19)))
             fz.setBold(True)
             p.setFont(fz)
-            p.setPen(QColor("#15803d"))
+            p.setPen(QColor(T.get("gruen", "#15803d")))
             p.drawText(QRectF(innen.left() + 8, innen.top() + 26, 160, 18), Qt.AlignLeft | Qt.AlignVCenter,
                        "Ziel: bis %d %%" % round(self.alc_zone * 100))
 
@@ -250,7 +300,7 @@ class SMeter(QWidget):
         p.fillPath(haube, QColor(T["haube"]))
 
         # Nadeln: Spitzenwert blass, aktueller Wert rot
-        for wert, farbe, breite in ((self.spitze, QColor(255, 255, 255, 110), 2.0), (self.stand, QColor(T["rot"]), 2.4)):
+        for wert, farbe, breite in ((self.spitze, self._farbe(T.get("spitze", "#ffffff6e")), 2.0), (self.stand, QColor(T["rot"]), 2.4)):
             p.setPen(QPen(farbe, breite, Qt.SolidLine, Qt.RoundCap))
             p.drawLine(punkt(wert, rad * 0.30), punkt(wert, r1 + 6))
         p.fillPath(haube, QColor(T["haube"]))
@@ -286,8 +336,19 @@ class SMeter(QWidget):
             groesse -= 1
         p.drawText(QRectF(innen.left(), innen.bottom() - hh * 0.75, innen.width(), hh * 0.7), Qt.AlignCenter, zeile)
         p.setClipping(False)
+        # ✕ oben rechts: S-Meter ausschalten
+        zr = self._zu_rect()
+        hover = getattr(self, "_zu_hover", False)
+        if hover:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(T["rot"]))
+            p.drawRoundedRect(zr, 4, 4)
+        p.setPen(QPen(QColor("#ffffff" if hover else T["tinte"]), 1.8))
+        k = zr.adjusted(6.5, 6.5, -6.5, -6.5)
+        p.drawLine(k.topLeft(), k.bottomRight())
+        p.drawLine(k.topRight(), k.bottomLeft())
         if self.schwebend:                                   # Griff zum Größerziehen
-            p.setPen(QPen(QColor(T["text"]), 1.2))
+            p.setPen(QPen(QColor(T["spitze"][:7] if T["hell"] == T["dunkel"] else T["text"]), 1.2))
             for i in (5, 9, 13):
                 p.drawLine(QPointF(W - 4, H - 4 - i), QPointF(W - 4 - i, H - 4))
         p.end()

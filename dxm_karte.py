@@ -936,6 +936,8 @@ class Karte(QWidget):
         if s.get("empf"):
             return "empf"
         my = self.app.my_call
+        if s.get("rief_mich") and time.time() - s["rief_mich"] <= float(self.app.E.m.get("AnruferMinuten", 60) or 0) * 60:
+            return "me"
         if my and my in s["msg"].replace("<", " ").replace(">", " ").split():
             return "me"
         if self.app.E.m.get("DXEFarbe", True) and self.app.dx_expedition(s["call"]):
@@ -977,11 +979,13 @@ class Karte(QWidget):
         if not lk and not grid:
             return
         t = d["ts"] / 1000
+        my = self.app.my_call
+        rief = t if my and my in d["msg"].replace("<", " ").replace(">", " ").split() else alt.get("rief_mich", 0)
         neu_periode = t - alt.get("t", 0) > 5          # „gehört“ einmal je Durchgang zählen
         self.stationen[call] = {"call": call, "grid": grid or alt.get("grid", ""), "snr": d["snr"], "df": d["df"], "band": band,
                                 "t": t, "msg": d["msg"], "lk": lk, "cq": d["msg"].startswith(("CQ ", "QRZ ")),
                                 "dt": d.get("dt"), "mode": d.get("mode", "FT8"), "dial": d.get("dial") or self.app.dial,
-                                "erst": alt.get("erst", t), "n": alt.get("n", 0) + (1 if neu_periode else 0)}
+                                "erst": alt.get("erst", t), "n": alt.get("n", 0) + (1 if neu_periode else 0), "rief_mich": rief}
         if self.app.mainTabs.currentIndex() == 1:
             self._zeichnen(call)
             if self.stil == "globus":
@@ -997,16 +1001,24 @@ class Karte(QWidget):
         e = s["lk"]["e"] if s["lk"] else None
         return (e["lat"], e["lon"]) if e else None
 
+    def _zu_alt(self, s):
+        """Älter als „Alter“? Wer MICH gerufen hat, bleibt mindestens 60 Minuten (Einstellung AnruferMinuten)
+        auf der Karte – auch bei „letzte 3/15 Min.“ –, damit kein Anrufer übersehen wird."""
+        jetzt = time.time()
+        if jetzt - s["t"] <= self.alter.currentData() * 60:
+            return False
+        halten = float(self.app.E.m.get("AnruferMinuten", 60) or 0) * 60
+        return not (s.get("rief_mich") and jetzt - s["rief_mich"] <= halten)
+
     def sichtbar(self):
         """Stationen, die gerade gezeigt werden (für Karte und Erdkugel)."""
-        grenze = time.time() - self.alter.currentData() * 60
         band = self._band()
         return [s for s in list(self.stationen.values()) + self._empf_sichtbar()
-                if s["t"] >= grenze and (not self.cbNurBand.isChecked() or s["band"] == band) and self.pos(s)
+                if (s.get("empf") or not self._zu_alt(s)) and (not self.cbNurBand.isChecked() or s["band"] == band) and self.pos(s)
                 and s["call"] not in self.app.E.m.get("Ignorieren", []) and self._cq_filter(s)]
 
     def _cq_filter(self, s):
-        if not self.cbNurCQ.isChecked() or s.get("empf") or s.get("cq"):
+        if not self.cbNurCQ.isChecked() or s.get("empf") or s.get("cq") or s.get("rief_mich"):
             return True
         return self.kategorie(s) == "me"
 
@@ -1065,7 +1077,7 @@ class Karte(QWidget):
             return
         if call in self.app.E.m.get("Ignorieren", []):
             return
-        if time.time() - s["t"] > self.alter.currentData() * 60:
+        if self._zu_alt(s):
             return
         p = self.pos(s)
         if not p:

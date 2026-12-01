@@ -93,7 +93,12 @@ if exist "%~dp0piper\de_DE-thorsten-medium.onnx.json" (
 )
 :piper_da
 
+rem ---- 5. Verknuepfung mit eigenem Symbol auf dem Desktop -----------------------
+if exist "%~dp0dxmonitor.ico" (
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "$d=[Environment]::GetFolderPath('Desktop'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'WSJT-X DX Expedition.lnk')); $s.TargetPath='%~dp0WSJT-X DX Expedition starten.bat'; $s.WorkingDirectory='%~dp0.'; $s.IconLocation='%~dp0dxmonitor.ico,0'; $s.WindowStyle=7; $s.Description='WSJT-X DX Expedition by DN9REH'; $s.Save()" && echo  Verknuepfung "WSJT-X DX Expedition" mit Symbol liegt auf dem Desktop.
+)
+
 echo.
-echo  Fertig. Jetzt "WSJT-X DX Expedition starten" doppelklicken.
+echo  Fertig. Jetzt "WSJT-X DX Expedition" auf dem Desktop doppelklicken.
 echo.
 pause

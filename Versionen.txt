@@ -3,6 +3,63 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.19  (30.11.2026 19:30)
+  - S-Meter „hell“: ohne Rand – im hellen Modus komplett weiß, im Dunkelmodus komplett im Blau des
+    Programmhintergrunds. Der Griff zum Größerziehen unten rechts ist dort jetzt grau, damit man ihn
+    noch findet.
+
+v1.3.18  (30.11.2026 19:20)
+  - S-Meter ausschalten: kleines ✕ oben rechts im S-Meter (bei Maus darauf rot). Ein Klick schaltet
+    es aus. Wieder einschalten: Menü Ansicht → „S-Meter (Funkgerät)“. Der Rechtsklick-Eintrag heißt
+    jetzt „S-Meter ausschalten“. Die Einstellung bleibt nach einem Neustart erhalten.
+
+v1.3.17  (30.11.2026 19:10)
+  - S-Meter nur noch beim ersten Reiter (Band Activity / Rx Frequency). Bei Karte, Gesucht & Alarm,
+    Stationen und Logbuch wird es ausgeblendet und beim Zurückwechseln an derselben Stelle und in
+    derselben Größe wieder gezeigt. Die Einstellung „S-Meter anzeigen“ bleibt dabei unverändert.
+
+v1.3.16  (30.11.2026 19:00)
+  - S-Meter: oben links steht jetzt „S-Meter“ statt nur „S“ (englische Oberfläche: „S-meter“).
+    Etwas kleinere Schrift, damit es auch bei kleinem Fenster nicht in die Skala ragt.
+
+v1.3.15  (30.11.2026 18:50)
+  - Karte: Wer dich gerufen hat, bleibt jetzt mindestens 60 Minuten auf der Karte (rot wie „ruft
+    mich“) – auch wenn oben bei „Alter“ nur 3 oder 15 Minuten eingestellt sind und auch mit „nur CQ“.
+    Bisher verschwand z. B. ein Anrufer aus Korea nach 15 Minuten von der Karte, obwohl er dich
+    gerufen hatte. Einstellbar: Einstellungen → DX Expedition → „Anrufer auf der Karte halten“
+    (0 bis 240 Min., 0 = aus).
+
+v1.3.14  (30.11.2026 18:40)
+  - S-Meter „hell“ im Dunkelmodus: Skalenfläche im selben Blau wie der Programmhintergrund,
+    Skala und Schrift hell (fast weiß), +20 … +60 und Zeiger hellrot, ALC-Zone hellgrün, Rand blau
+    wie die Reiter. Im hellen Modus bleibt es reinweiß. Beim Umschalten Hell/Dunkel wechselt das
+    S-Meter sofort mit.
+
+v1.3.13  (30.11.2026 18:30)
+  - S-Meter „hell“: Skalenfläche jetzt reinweiß wie der Programmhintergrund – kein grau-blauer
+    Verlauf mehr, statt des dicken dunklen Rahmens nur ein feiner grauer Rand. Der Spitzenwert-Zeiger
+    ist dort jetzt grau (auf Weiß war er sonst unsichtbar). Die Einstellung „warm (Bernstein)“
+    bleibt wie sie war; Umschalten wie bisher mit einem Klick auf das Instrument.
+
+v1.3.12  (30.11.2026 18:20)
+  - Neu: „Desktop-Verknuepfung.bat“ im Programmordner. Doppelklick legt die Verknüpfung
+    „WSJT-X DX Expedition“ mit dem Programmsymbol auf den Desktop (ohne Installieren.bat; das
+    schwarze Fenster der Start-Datei bleibt dabei minimiert). Eine selbst angelegte Verknüpfung zur
+    .bat-Datei zeigt nur das Zahnrad-Symbol von Windows und kann danach gelöscht werden.
+
+v1.3.11  (30.11.2026 18:15)
+  - Wer dich ruft, bekommt sofort Antwort. Bisher: Ruf um 12:50:00, Antwort erst 12:50:45 – die
+    Dekodierung kommt einen Augenblick nach Beginn deiner Sendeperiode, da lief schon das nächste CQ
+    bzw. die CQ-Pause hatte die Periode schon „verbraucht“. Jetzt:
+      * läuft dein CQ schon, wird es in den ersten 4 Sekunden abgebrochen und in derselben Periode
+        geantwortet (wie WSJT-X) – keine 15 s Lücke mehr, in die ein anderer reinfunkt;
+      * während der CQ-Pause wird ebenfalls in derselben Periode geantwortet.
+    Abschaltbar: Einstellungen → DX Expedition → „Anruf auf mein CQ sofort beantworten“.
+  - Eigenes Programmsymbol (Globus, Antenne, „DX“) – im Fenster, in der Taskleiste und bei Karte
+    und S-Meter. Installieren.bat legt außerdem die Verknüpfung „WSJT-X DX Expedition“ mit diesem
+    Symbol auf den Desktop (einfach Installieren.bat noch einmal starten – Python und Piper werden
+    nicht neu geladen, wenn sie schon da sind).
+
 v1.3.10  (30.11.2026 18:00)
   - Rx-Frequenz (rechtes Fenster): zeigt jetzt nur noch, wer DICH ruft, und die Station, die du
     gerade rufst bzw. mit der du im QSO bist – dazu deine eigenen Aussendungen. Bisher standen dort
