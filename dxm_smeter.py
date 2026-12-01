@@ -29,10 +29,10 @@ THEMEN = {
              "tinte": "#1b1206", "rot": "#b3261e", "haube": "#120c06", "text": "#ffe8b0", "spitze": "#ffffff6e"},
     # hell: reinweiß wie der Programmhintergrund, ohne Verlauf und ohne Rand
     "hell": {"name": "hell (weiß)", "rand": "#ffffff", "hell": "#ffffff", "mitte": "#ffffff", "dunkel": "#ffffff",
-             "tinte": "#111827", "rot": "#c81e1e", "haube": "#0b1220", "text": "#e5e7eb", "spitze": "#94a3b8"},
+             "tinte": "#111827", "rot": "#c81e1e", "haube": "#dde1e7", "text": "auto", "spitze": "#94a3b8"},
     # „hell“ im Dunkelmodus: dasselbe Blau wie der Programmhintergrund, helle Schrift
     "nacht": {"name": "hell (Dunkelmodus: blau)", "rand": "#0a1640", "hell": "#0a1640", "mitte": "#0a1640", "dunkel": "#0a1640",
-              "tinte": "#e8eefc", "rot": "#f87171", "haube": "#040a22", "text": "#e8eefc", "spitze": "#7c8db5",
+              "tinte": "#e8eefc", "rot": "#f87171", "haube": "#1d3473", "text": "auto", "spitze": "#7c8db5",
               "gruen": "#4ade80"},
 }
 
@@ -60,6 +60,7 @@ class SMeter(QWidget):
     geklickt = pyqtSignal()
     menue = pyqtSignal(object)          # Rechtsklick: globale Position
     schliessen = pyqtSignal()           # ✕ oben rechts: S-Meter ausschalten
+    docken = pyqtSignal()               # Knopf links neben ✕: an- bzw. abdocken
 
     def __init__(self, parent=None, thema="warm"):
         super().__init__(parent)
@@ -69,7 +70,7 @@ class SMeter(QWidget):
         self.setCursor(Qt.PointingHandCursor)
         self._tipp = ("S-Meter vom Funkgerät (CAT). Beim Senden: ALC, Leistung und SWR.\n"
                       "Klick: Beleuchtung wechseln (warm / hell). Rechtsklick: Menü.\n"
-                      "✕ oben rechts: ausschalten (wieder holen: Ansicht → S-Meter).")
+                      "Oben rechts: Knopf zum An-/Abdocken und ✕ zum Ausschalten (wieder holen: Ansicht → S-Meter).")
         self.setToolTip(self._tipp)
         self.db = None            # Empfang: dB über S9
         self.tx = None            # Senden: dict alc/swr/po
@@ -137,6 +138,18 @@ class SMeter(QWidget):
     def _auf_zu(self, pos):
         return self._zu_rect().contains(QPointF(pos))
 
+    def _dock_rect(self):
+        return self._zu_rect().translated(-self.ZU - 4, 0)
+
+    def _knopf_bei(self, pos):
+        if self._zu_rect().contains(QPointF(pos)):
+            return "zu"
+        if self._dock_rect().contains(QPointF(pos)):
+            return "dock"
+        return None
+
+    TIPPS = {"zu": "S-Meter ausschalten (wieder holen: Ansicht → S-Meter)"}
+
     def _in_ecke(self, pos):
         return self.schwebend and pos.x() > self.width() - self.ECKE and pos.y() > self.height() - self.ECKE
 
@@ -148,10 +161,12 @@ class SMeter(QWidget):
     def mouseMoveEvent(self, e):
         if self._druck is None:
             self.setCursor(Qt.SizeFDiagCursor if self._in_ecke(e.pos()) else Qt.PointingHandCursor)
-            ueber = self._auf_zu(e.pos())
-            if ueber != getattr(self, "_zu_hover", False):
-                self._zu_hover = ueber
-                self.setToolTip("S-Meter ausschalten (wieder holen: Ansicht → S-Meter)" if ueber else self._tipp)
+            ueber = self._knopf_bei(e.pos())
+            if ueber != getattr(self, "_hover", None):
+                self._hover = ueber
+                tipp = {"zu": self.TIPPS["zu"],
+                        "dock": "Wieder unten andocken" if self.schwebend else "Abdocken: als eigenes, frei verschiebbares Fenster"}
+                self.setToolTip(tipp.get(ueber, self._tipp))
                 self.update()
             return
         start, geo, ecke, bewegt = self._druck
@@ -170,9 +185,11 @@ class SMeter(QWidget):
 
     def mouseReleaseEvent(self, e):
         druck, self._druck = self._druck, None
-        if druck and not druck[3] and e.button() == Qt.LeftButton and self._auf_zu(e.pos()):
-            self._zu_hover = False
-            self.schliessen.emit()
+        knopf = self._knopf_bei(e.pos()) if druck and not druck[3] and e.button() == Qt.LeftButton else None
+        if knopf:
+            self._hover = None
+            (self.schliessen if knopf == "zu" else self.docken).emit()
+            self.update()
             return
         if druck and not druck[3] and e.button() == Qt.LeftButton:
             self.thema = "hell" if self.thema == "warm" else "warm"
@@ -180,13 +197,46 @@ class SMeter(QWidget):
             self.update()
 
     def leaveEvent(self, e):
-        if getattr(self, "_zu_hover", False):
-            self._zu_hover = False
+        if getattr(self, "_hover", None):
+            self._hover = None
             self.setToolTip(self._tipp)
             self.update()
 
     def contextMenuEvent(self, e):
         self.menue.emit(e.globalPos())
+
+    def _programm_farben(self, T):
+        """„hell“: Fläche und Haube in den Farben des Programms (Fensterfarbe / Knopffarbe aus der
+        aktuellen Palette) – hell wie dunkel passt das S-Meter dann genau zum Rest."""
+        from PyQt5.QtGui import QPalette
+        from PyQt5.QtWidgets import QApplication
+        app = QApplication.instance()
+        if app is None:
+            return T
+        pal = app.palette()
+        fenster = pal.color(QPalette.Window)
+        dunkel = fenster.lightness() < 128
+        T = dict(T)
+        f = fenster.name()
+        T["hell"] = T["mitte"] = T["dunkel"] = T["rand"] = f
+        T["haube"] = f                  # keine Haube mehr – nur die Zahlen (Schriftfarbe nach der Fläche)
+        T["ohne_haube"] = True
+        T["text"] = "auto"
+        return T
+
+    @staticmethod
+    def _schrift(T):
+        """Schriftfarbe auf der Haube: fest aus dem Thema oder – bei "auto" – nach Helligkeit der Haube
+        (relative Leuchtdichte nach WCAG), damit sie auf Grau wie auf Polarblau gut lesbar ist."""
+        if T.get("text", "auto") != "auto":
+            return QColor(T["text"])
+        c = QColor(T["haube"])
+
+        def lin(v):
+            v /= 255.0
+            return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+        L = 0.2126 * lin(c.red()) + 0.7152 * lin(c.green()) + 0.0722 * lin(c.blue())
+        return QColor("#0f172a") if L > 0.18 else QColor("#f1f5f9")
 
     @staticmethod
     def _farbe(text):
@@ -200,6 +250,8 @@ class SMeter(QWidget):
     # ---------- Zeichnen ----------
     def paintEvent(self, _):
         T = THEMEN["nacht"] if self.thema == "hell" and getattr(self, "nacht", False) else THEMEN[self.thema]
+        if self.thema == "hell":
+            T = self._programm_farben(T)
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         W, H = self.width(), self.height()
@@ -297,19 +349,21 @@ class SMeter(QWidget):
         hh = innen.height() * 0.30
         haube = QPainterPath()
         haube.addEllipse(QPointF(cx, innen.bottom() + hh * 0.35), innen.width() * 0.48, hh * 1.15)
-        p.fillPath(haube, QColor(T["haube"]))
+        if not T.get("ohne_haube"):
+            p.fillPath(haube, QColor(T["haube"]))
 
         # Nadeln: Spitzenwert blass, aktueller Wert rot
         for wert, farbe, breite in ((self.spitze, self._farbe(T.get("spitze", "#ffffff6e")), 2.0), (self.stand, QColor(T["rot"]), 2.4)):
             p.setPen(QPen(farbe, breite, Qt.SolidLine, Qt.RoundCap))
-            p.drawLine(punkt(wert, rad * 0.30), punkt(wert, r1 + 6))
-        p.fillPath(haube, QColor(T["haube"]))
+            p.drawLine(punkt(wert, rad * (0.70 if T.get("ohne_haube") else 0.30)), punkt(wert, r1 + 6))
+        if not T.get("ohne_haube"):
+            p.fillPath(haube, QColor(T["haube"]))
 
         # Werte auf der Haube
         f3 = QFont("Consolas", max(8, int(H / 12)))
         f3.setBold(True)
         p.setFont(f3)
-        p.setPen(QColor(T["text"]))
+        p.setPen(self._schrift(T))
         if tx:
             t = self.tx
             teile = []
@@ -334,11 +388,12 @@ class SMeter(QWidget):
             if p.fontMetrics().horizontalAdvance(zeile) <= innen.width() * (0.55 if tx else 0.6):
                 break
             groesse -= 1
-        p.drawText(QRectF(innen.left(), innen.bottom() - hh * 0.75, innen.width(), hh * 0.7), Qt.AlignCenter, zeile)
+        hoch = hh * (1.15 if T.get("ohne_haube") else 0.75)     # ohne Haube: Zahlen etwas höher
+        p.drawText(QRectF(innen.left(), innen.bottom() - hoch, innen.width(), hh * 0.7), Qt.AlignCenter, zeile)
         p.setClipping(False)
         # ✕ oben rechts: S-Meter ausschalten
         zr = self._zu_rect()
-        hover = getattr(self, "_zu_hover", False)
+        hover = getattr(self, "_hover", None) == "zu"
         if hover:
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(T["rot"]))
@@ -347,8 +402,27 @@ class SMeter(QWidget):
         k = zr.adjusted(6.5, 6.5, -6.5, -6.5)
         p.drawLine(k.topLeft(), k.bottomRight())
         p.drawLine(k.topRight(), k.bottomLeft())
+        # An-/Abdocken: Kästchen mit Pfeil hinaus (abdocken) bzw. hinein (andocken)
+        dr = self._dock_rect()
+        dh = getattr(self, "_hover", None) == "dock"
+        if dh:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#2563eb"))
+            p.drawRoundedRect(dr, 4, 4)
+        farbe = QColor("#ffffff" if dh else T["tinte"])
+        p.setPen(QPen(farbe, 1.5))
+        p.setBrush(Qt.NoBrush)
+        q = dr.adjusted(5, 8, -9, -5)                        # Kästchen unten links
+        p.drawRect(q)
+        a, b = QPointF(q.center().x(), q.center().y()), QPointF(dr.right() - 5, dr.top() + 5)
+        if self.schwebend:
+            a, b = b, a                                      # Pfeil zeigt hinein = andocken
+        p.drawLine(a, b)
+        wi = math.atan2(b.y() - a.y(), b.x() - a.x())
+        for d in (0.45, -0.45):
+            p.drawLine(b, QPointF(b.x() - 5 * math.cos(wi + d), b.y() - 5 * math.sin(wi + d)))
         if self.schwebend:                                   # Griff zum Größerziehen
-            p.setPen(QPen(QColor(T["spitze"][:7] if T["hell"] == T["dunkel"] else T["text"]), 1.2))
+            p.setPen(QPen(QColor(T["spitze"][:7]) if T["hell"] == T["dunkel"] else self._schrift(T), 1.2))
             for i in (5, 9, 13):
                 p.drawLine(QPointF(W - 4, H - 4 - i), QPointF(W - 4 - i, H - 4))
         p.end()

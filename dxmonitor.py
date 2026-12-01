@@ -402,6 +402,9 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.alarm.setMinimumHeight(520)
         rolle.setWidget(self.alarm)
         self.mainTabs.addTab(rolle, "Gesucht && Alarm")
+        from dxm_dxkalender import DXKalender          # DX-Kalender (NG3K, IZ5CML): Liste „DX-Expeditionen“ aktuell halten
+        self.dxkalender = DXKalender(self)
+        self.alarm.kalender_status()
         # Info-Fenster für Bandaktivität / Rx-Frequenz (Maus 2 Sekunden auf einer Zeile)
         from dxm_popup import StationPopup
         self.zeilenPopup = StationPopup(self.karte, self)
@@ -461,7 +464,10 @@ class MainWindow(QMainWindow, SendeSteuerung):
         # Uhrzeit-Kontrolle: mittlere DT der letzten 2 Minuten (fehlt in WSJT-X)
         self.dt_label = lab(170)
         self.dt_label.setToolTip("Mittlere Zeitabweichung (DT) der sicher dekodierten Stationen der letzten 2 Minuten.\n"
-                                 "Ab ±0,5 s orange, ab ±1,0 s rot: dann die PC-Uhr prüfen (z. B. mit Meinberg NTP).")
+                                 "Ab ±0,5 s orange, ab ±1,0 s rot.\n"
+                                 "Klick: Uhr jetzt mit dem Zeitserver (PTB) abgleichen und im Programm ausgleichen.")
+        self.dt_label.setCursor(Qt.PointingHandCursor)
+        self.dt_label.mousePressEvent = lambda e: self._dt_klick()
         self.dt_label.hide()
         self.dt_werte = []
         sb.addWidget(self.dt_label)
@@ -582,6 +588,12 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.knopfStil.umgeschaltet.connect(self.actionUse_Dark_Style.setChecked)
         # Uhr wie die WSJT-X-Anzeige: schwarz, Datum, deutsche Zeit gelb, UTC grün (Vorschlag C)
         self._rapport_auto_einbauen()
+        # Spalte Tx/Rx/Rapport enger zusammen: kleiner Abstand, freier Platz nach unten
+        from PyQt5.QtWidgets import QVBoxLayout as _VB
+        _sp = self.findChild(_VB, "verticalLayout_14")
+        if _sp is not None:
+            _sp.setSpacing(4)
+            _sp.addStretch(1)
         self.eckUhr = QLabel()
         self.eckUhr.setFont(QFont("Consolas", 11, QFont.Bold))
         self._eck_dunkel = None                  # Farben passend zu Hell/Dunkel, Hintergrund wie die Leiste
@@ -725,10 +737,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.dial = int(hz)
         b = band_of(self.dial)
         mhz = self.dial / 1e6
-        a, c = ("%.6f" % mhz).split(".")
-        t = "%s.%s %s" % (a, c[:3], c[3:])
-        if QLocale().decimalPoint() == ",":
-            t = t.replace(".", ",")
+        # wie am Funkgerät / ÄTHERWACHT: MHz.kHz.10-Hz, z. B. 28.074.00 – immer Punkte, kein Komma
+        t = "%d.%03d.%02d" % (self.dial // 1000000, (self.dial // 1000) % 1000, (self.dial % 1000) // 10)
         self.labDialFreq.setText(t)
         self.labDialFreq.setProperty("oob", b == "OOB")
         self.labDialFreq.style().unpolish(self.labDialFreq)
@@ -1006,13 +1016,24 @@ class MainWindow(QMainWindow, SendeSteuerung):
         if eltern is None or not einsetzen(eltern):
             self.cbRapportAuto.setParent(sb.parentWidget())
         self.cbRapportAuto.toggled.connect(self._rapport_auto_umgeschaltet)
+        from PyQt5.QtCore import QObject, QEvent
+
+        class VonHand(QObject):                     # Pfeil/Mausrad/Tippen im Feld → „Auto“ aus
+            def eventFilter(_s, obj, e):
+                if e.type() in (QEvent.MouseButtonPress, QEvent.Wheel, QEvent.KeyPress) and self.rapport_auto():
+                    self.cbRapportAuto.setChecked(False)
+                return False
+        self._rpt_filter = VonHand(sb)
+        sb.installEventFilter(self._rpt_filter)
+        sb.lineEdit().installEventFilter(self._rpt_filter)
         sb.valueChanged.connect(lambda _v: self.genStdMsgs(schritt=False) if not self.rapport_auto() else None)
         self._rapport_auto_umgeschaltet(self.cbRapportAuto.isChecked())
 
     def _rapport_auto_umgeschaltet(self, an):
         self.E.m["RapportAuto"] = bool(an)
-        self.rptSpinBox.setEnabled(not an)
-        self.rptSpinBox.setToolTip("Wird automatisch gesetzt (Haken „Auto“)" if an else "Dieser Rapport wird gesendet")
+        self.rptSpinBox.setEnabled(True)            # Pfeile immer sichtbar und bedienbar
+        self.rptSpinBox.setToolTip("Wird automatisch gesetzt (Haken „Auto“).\nPfeil, Mausrad oder Eintippen schaltet auf Hand um."
+                                   if an else "Dieser Rapport wird gesendet")
 
     def rapport_auto(self):
         cb = getattr(self, "cbRapportAuto", None)
@@ -1389,6 +1410,22 @@ class MainWindow(QMainWindow, SendeSteuerung):
                             % (tag, time.strftime("%d %b %Y" if dxm_i18n.aktiv() else "%d.%m.%Y", lo), lokal, zone, time.strftime("%H:%M:%S", lo), utc,
                                time.strftime("%H:%M:%S", ut)))
 
+    def _dt_klick(self):
+        self.status("Uhrzeit: frage den Zeitserver …", 4000)
+        self.zeit.pruefen(anwenden=True)
+
+    def dt_nach_abgleich(self, abw):
+        """Nach dem Zeitserver-Abgleich: neu messen. Stimmt die PC-Uhr schon (unter 0,2 s), die Signale
+        liegen aber trotzdem daneben, liegt es nicht an der Uhr – dann Hinweis statt weiter zu stellen."""
+        alt = sorted(v for _, v in self.dt_werte)
+        m = alt[len(alt) // 2] if alt else 0.0
+        self.dt_werte = []
+        self.dt_label.setStyleSheet("")
+        self.dt_label.setText(" DT: wird neu gemessen … ")
+        if abs(abw) < 0.2 and abs(m) >= 0.5:
+            self.status("PC-Uhr stimmt (Abweichung %s s). DT %s s kommt dann von den Stationen selbst oder der "
+                        "Soundkarte – das stört den Betrieb nicht." % (dxm_zeit.zahl(abw), dxm_zeit.zahl(m)), 15000)
+
     def _dt_pruefen(self, ts, d):
         if d.get("low_confidence") or d["snr"] < -18:
             return
@@ -1414,7 +1451,9 @@ class MainWindow(QMainWindow, SendeSteuerung):
     # ---------- Uhr, Fortschritt ----------
     def _takt(self):
         now = datetime.fromtimestamp(dxm_zeit.jetzt(), timezone.utc)
-        self.labUTC.setText(now.strftime("%Y %b %d") + "\n" + now.strftime("%H:%M:%S"))
+        # Datum und Uhrzeit (UTC) nebeneinander, Schrift wie die Frequenzanzeige
+        import dxm_i18n
+        self.labUTC.setText(now.strftime("%Y %b %d" if dxm_i18n.aktiv() else "%d.%m.%Y") + "   " + now.strftime("%H:%M:%S"))
         sec = int(dxm_zeit.jetzt() % self.TRperiod)
         self.progressBar.setValue(sec)
         if self.psk and self.psk.fehler:
@@ -1691,6 +1730,14 @@ class MainWindow(QMainWindow, SendeSteuerung):
         # Mausrad über der Frequenzanzeige: 1 kHz je Raste
         self.labDialFreq.installEventFilter(self)
         self.labDialFreq.setToolTip("Mausrad: Frequenz in 1-kHz-Schritten verstellen")
+        # Frequenzanzeige größer, Schrift wie im ÄTHERWACHT-Display (Arial fett), mehr Höhe (Farben wie bisher)
+        self.labDialFreq.setMinimumHeight(80)
+        self._freq_schrift(36)
+        self.labUTC.setStyleSheet("QLabel{font-family:Arial, Helvetica, sans-serif; font-size:30px; font-weight:bold;"
+                                  " color:yellow; background-color:black; border-radius:4px; padding:4px 8px}")
+        self.labUTC.setMinimumHeight(50)
+        self.labUTC.setToolTip("Datum und Uhrzeit in UTC")
+        self._linke_spalte_umbauen()
 
     def _nachschlagen(self, url, seite):
         call = self.dxCallEntry.text().strip().upper()
@@ -1701,8 +1748,68 @@ class MainWindow(QMainWindow, SendeSteuerung):
         QDesktopServices.openUrl(_U(url % call.split("/")[0] if "/" in call and len(call.split("/")[0]) > 3 else url % call))
         self.status("%s auf %s nachgeschlagen." % (call, seite))
 
+    def _linke_spalte_umbauen(self):
+        """Links neben der Frequenz: Band oben, direkt darunter NF-Anzeige und Modus-Knöpfe über die ganze
+        Höhe – keine Lücke mehr unter dem Band, die NF-Skala wird dafür größer."""
+        from PyQt5.QtWidgets import QGridLayout, QHBoxLayout, QLayout, QVBoxLayout
+        gl = next((g for g in self.findChildren(QGridLayout) if g.indexOf(self.labDialFreq) >= 0), None)
+        if gl is None:
+            return
+        teile = {}
+        for name in ("horizontalLayout_16", "verticalLayout_11", "verticalLayout_15"):
+            lay = self.findChild(QLayout, name)
+            if lay is None or gl.indexOf(lay) < 0:
+                return
+            teile[name] = lay
+        for lay in teile.values():
+            gl.removeItem(lay)
+            lay.setParent(None)
+        spalte = QVBoxLayout()
+        spalte.setSpacing(6)
+        spalte.addLayout(teile["horizontalLayout_16"])
+        reihe = QHBoxLayout()
+        reihe.setSpacing(6)
+        reihe.addLayout(teile["verticalLayout_11"], 1)
+        reihe.addLayout(teile["verticalLayout_15"])
+        spalte.addLayout(reihe, 1)
+        gl.addLayout(spalte, 0, 2, 3, 2)
+        self._linke_spalte = spalte
+        # Modus-Knöpfe höher: sie teilen sich die Höhe, kleine Lücken statt großer
+        from PyQt5.QtWidgets import QSizePolicy, QSpacerItem
+        knoepfe = teile["verticalLayout_15"]
+        knoepfe.setSpacing(5)
+        for i in reversed(range(knoepfe.count())):
+            it = knoepfe.itemAt(i)
+            if isinstance(it, QSpacerItem):
+                knoepfe.removeItem(it)
+                continue
+            w = it.widget()
+            if w is not None:
+                w.setSizePolicy(w.sizePolicy().horizontalPolicy(), QSizePolicy.Expanding)
+                w.setMinimumHeight(26)
+                w.setMaximumHeight(46)
+
+    def _freq_schrift(self, px):
+        """Frequenzanzeige: Arial fett in px Bildpunkten, gelb auf schwarz (rot außerhalb des Bandes)."""
+        if getattr(self, "_freq_px", None) == px:
+            return
+        self._freq_px = px
+        self.labDialFreq.setStyleSheet("QLabel{font-family:Arial, Helvetica, sans-serif; font-size:%dpx; font-weight:bold;"
+                                       " color:yellow; background-color:black; border-radius:4px; padding:2px 8px}"
+                                       "QLabel[oob=\"true\"]{background-color:red}" % px)
+
     def eventFilter(self, obj, e):
         from PyQt5.QtCore import QEvent as _E
+        if obj is getattr(self, "labDialFreq", None) and e.type() == _E.Resize:
+            # Schrift so groß, wie das Feld es hergibt: höchstens 70 % der Höhe, Text mit Rand in der Breite
+            from PyQt5.QtGui import QFont, QFontMetrics
+            l = self.labDialFreq
+            f = QFont("Arial")
+            f.setBold(True)
+            f.setPixelSize(100)
+            breite100 = QFontMetrics(f).horizontalAdvance(l.text() or "28.074.00") or 1
+            px = int(min((l.height() - 8) * 0.78, (l.width() - 30) * 100.0 / breite100))
+            self._freq_schrift(max(22, min(64, px)))
         if obj is getattr(self, "labDialFreq", None) and e.type() == _E.Wheel:
             schritte = e.angleDelta().y() // 120 or (1 if e.angleDelta().y() > 0 else -1)
             self.setze_dial(max(0, self.dial + 1000 * schritte))

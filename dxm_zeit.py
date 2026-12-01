@@ -82,12 +82,16 @@ class ZeitAbgleich(QObject):
         self.t = QTimer(self)
         self.t.timeout.connect(lambda: self.pruefen(auto=True))
         self.ergebnis.connect(self._ergebnis)
+        m = app.E.m
+        if not m.get("ZeitAutoV1"):                      # einmalig: automatischer Abgleich ist jetzt Vorgabe
+            m["ZeitAutoV1"] = True
+            m["ZeitAuto"] = True
         self.einstellen()
 
     # ---------- Einstellungen ----------
     def einstellen(self):
         m = self.app.E.m
-        if m.get("ZeitAuto", False):
+        if m.get("ZeitAuto", True):
             self.t.start(int(m.get("ZeitMinuten", 30)) * 60 * 1000)
             if time.time() - self.letzte_zeit > 60:
                 QTimer.singleShot(4000, lambda: self.pruefen(auto=True))
@@ -95,10 +99,12 @@ class ZeitAbgleich(QObject):
             self.t.stop()
 
     # ---------- Zeitserver ----------
-    def pruefen(self, auto=False):
+    def pruefen(self, auto=False, anwenden=False):
+        """anwenden=True: Ergebnis sofort im Programm ausgleichen (Klick auf „Uhr prüfen“)."""
         if self.laeuft:
             return
         self.laeuft = True
+        self._anwenden = anwenden
         server = self.app.E.m.get("ZeitServer") or SERVER[0]
         threading.Thread(target=self._abfragen, args=(server, auto), daemon=True).start()
 
@@ -127,9 +133,14 @@ class ZeitAbgleich(QObject):
         self.text = "PC-Uhr geht %s s %s (%s, Laufzeit %s ms, geprüft %s)" % (
             ("%.2f" % abs(abw)).replace(".", ","), "nach" if abw > 0 else "vor", server, lauf, time.strftime("%H:%M:%S"))
         m = self.app.E.m
-        if auto and m.get("ZeitAuto", False):
+        if (auto and m.get("ZeitAuto", True)) or getattr(self, "_anwenden", False):
             korrektur = abw                              # im Programm ausgleichen
             self.text += " – im Programm ausgeglichen"
+        self._anwenden = False
+        try:
+            self.app.dt_nach_abgleich(abw)
+        except Exception:
+            pass
         self.log("Uhrzeit: " + self.text)
         self.app.status("Uhrzeit: " + self.text, 8000)
         self.app.zeit_anzeigen()

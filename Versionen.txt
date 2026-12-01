@@ -3,6 +3,122 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.37  (01.12.2026 14:55)
+  - Modus-Knöpfe (H, FT8, FT4, FT2, MSK, Q65, JT65) höher: sie teilen sich die ganze Höhe neben
+    der NF-Skala, dazwischen nur noch kleine Abstände.
+
+v1.3.36  (01.12.2026 14:50)
+  - Linke Spalte neben der Frequenz: Band oben, direkt darunter die NF-Eingangsanzeige und die
+    Modus-Knöpfe (H, FT8, FT4 …) – die Lücke unter dem Band ist weg, die NF-Skala nutzt dafür
+    die ganze Höhe und ist deutlich größer.
+
+v1.3.35  (01.12.2026 14:40)
+  - Datum und Uhrzeit (UTC) unten nebeneinander statt untereinander, in derselben Schrift wie die
+    Frequenzanzeige (Arial fett, gelb auf schwarz): „01.12.2026   12:38:32“
+    (englische Oberfläche: „2026 Dec 01   12:38:32“).
+
+v1.3.34  (01.12.2026 14:30)
+  - Frequenzanzeige wie am Funkgerät: 28.074.00 (MHz.kHz.10 Hz) – immer Punkte, kein Komma mehr.
+
+v1.3.33  (01.12.2026 14:25)
+  - Frequenzanzeige noch größer: Feld 80 Bildpunkte hoch, die Schrift (Arial fett) passt sich
+    der Feldgröße an – so groß, wie Höhe und Breite es hergeben (22 bis 64 px).
+
+v1.3.32  (01.12.2026 14:15)
+  - Frequenzanzeige in der Schrift des ÄTHERWACHT-Displays: Arial fett (dort 58 px, hier 24 pt).
+
+v1.3.31  (01.12.2026 14:10)
+  - Frequenzanzeige größer: 24 pt fett statt 16 pt, Feld höher (48 Bildpunkte), Ecken leicht
+    abgerundet. Farben wie bisher (gelb auf schwarz, rot außerhalb des Bandes), Mausrad wie bisher.
+
+v1.3.30  (01.12.2026 14:00)
+  - „Uhr prüfen: DT …“ unten in der Statuszeile: ein Klick darauf fragt sofort den Zeitserver
+    (PTB Braunschweig) und gleicht die Abweichung im Programm aus – ohne Administratorrechte,
+    die Windows-Uhr bleibt unverändert. Danach wird DT neu gemessen.
+    Stimmt die PC-Uhr schon und DT liegt trotzdem daneben, kommt ein Hinweis statt weiter zu stellen
+    (dann liegt es an den Stationen oder der Soundkarte, nicht an der Uhr).
+  - Automatischer Uhr-Abgleich mit dem Zeitserver (alle 30 Minuten und beim Start) ist jetzt
+    Vorgabe und wird einmalig eingeschaltet. Abschaltbar: Einstellungen → DX Expedition → Uhrzeit.
+
+v1.3.29  (01.12.2026 13:45)
+  - Gesucht & Alarm: „ALARM, TÖNE UND SPRACHE“ ist jetzt eingeklappt (Klick auf die Überschrift
+    klappt auf und zu, wird gemerkt) – die Liste „DX-Expeditionen“ bekommt den Platz.
+  - DX-Kalender: IZ5CML meldete „HTTP Error 406: Not Acceptable“. Jetzt wird die Adresse mit
+    „www.“ benutzt (alte Einstellung wird umgestellt), und lehnt ein Server die Anfrage ab, folgt
+    ein zweiter Versuch wie ein gewöhnlicher Browser, notfalls mit bzw. ohne „www.“.
+
+v1.3.28  (01.12.2026 13:30)
+  - DX-Kalender: die Liste „DX-Expeditionen“ (Gesucht & Alarm) pflegt sich jetzt selbst.
+    Quellen: NG3K „Announced DX Operations“ (www.ng3k.com/misc/adxo.html) und der ICS-Kalender
+    von IZ5CML / Hamradioweb (iz5cml.it/icalendar.ics). Abfrage im Hintergrund höchstens alle
+    12 Stunden, der letzte Stand ist auch ohne Internet da.
+    * Laufende Expeditionen (heute zwischen Beginn und Ende, je 1 Tag Spielraum) kommen von selbst
+      in die Liste – blau-kursiv mit „Land · bis TT.MM. · Kalender“ – und gehen nach dem Ende
+      wieder heraus. Markierung, Ton und Hervorhebung wie bei von Hand eingetragenen.
+    * Von Hand eingetragene Rufzeichen bleiben immer stehen; ist eins schon von Hand drin
+      (auch DL1MGB für FS/DL1MGB), kommt es nicht doppelt.
+    * Kalender-Eintrag abgehakt = bleibt abgehakt; mit ✕ gelöscht = kommt nicht wieder.
+    * „Kalender …“: alle angekündigten Expeditionen (läuft / bald / später / vorbei) mit Land,
+      Zeitraum, QSL, Info und Quelle, Suche und Filter, Doppelklick öffnet die Webseite.
+      Dort auch: weitere ICS-Adressen oder ICS-Dateien vom PC hinzufügen, Quellen an/aus.
+    * Abschaltbar: Haken „Automatisch aus dem DX-Kalender“ unter der Liste.
+
+v1.3.27  (01.12.2026 13:05)
+  - S-Meter „hell“: die Zahlen unten („S7  -12 dB“ / „ALC … W … SWR …“) sitzen ein Stück höher,
+    näher an der Skala; die Zeiger enden entsprechend etwas früher.
+
+v1.3.26  (01.12.2026 13:00)
+  - S-Meter „hell“: die ovale Haube unten ist weg – nur noch die Zahlen („S7  -10 dB“ bzw.
+    „ALC 15 %  50 W  SWR 1.3“) direkt auf der Fläche. Die Zeiger sind kürzer und enden über
+    den Zahlen. „warm (Bernstein)“ behält seine Haube.
+
+v1.3.25  (01.12.2026 12:50)
+  - S-Meter „hell“ nimmt die Farben jetzt direkt aus dem Programm: Fläche = Fensterfarbe des
+    Programms (hell: Grau des Fensters, dunkel: Polarblau), Haube unten = etwas dunkleres Grau bzw.
+    die Polarblau-Knopffarbe. Das S-Meter geht damit nahtlos in den Hintergrund über, egal ob
+    angedockt oder als Fenster. Schriftfarbe auf der Haube wird weiter automatisch gewählt.
+
+v1.3.24  (01.12.2026 12:40)
+  - Spalte Tx / Rx / Rapport enger zusammen: kleinere Abstände, der freie Platz bleibt unten.
+  - Rapport: die Pfeile hoch/runter sind jetzt immer da (vorher grau, weil das Feld bei „Auto“
+    gesperrt war). Pfeil, Mausrad oder Eintippen schaltet „Auto“ von selbst aus – dann wird genau
+    dieser Wert gesendet. Haken „Auto“ wieder setzen: Rapport kommt wieder aus dem echten SNR.
+
+v1.3.23  (01.12.2026 12:30)
+  - S-Meter „hell“: der Balken unten (Haube mit den Werten) hat jetzt die Farben des Programms –
+    im hellen Modus Grau, im Dunkelmodus Polarblau wie die Knöpfe. Die Schriftfarbe darauf wird
+    aus der Helligkeit der Haube berechnet (dunkle Schrift auf Grau, helle auf Polarblau), damit
+    sie immer gut lesbar ist. „warm (Bernstein)“ bleibt unverändert.
+
+v1.3.22  (01.12.2026 12:20)
+  - S-Meter unten angedockt: steht jetzt direkt unter dem Kasten „Automatik“ (neue Vorgabe).
+    Oben rechts im S-Meter ein Knopf zum Abdocken (wird dann ein frei verschiebbares, in der
+    Größe ziehbares Fenster) und im schwebenden Fenster derselbe Knopf zum Wieder-Andocken.
+    Auch per Rechtsklick: „Unten andocken“, „Abdocken: schwebendes Fenster“, „Unter DX Call“.
+    Ein- und ausschalten: Ansicht → „S-Meter (Funkgerät)“ oder ✕ im S-Meter.
+    Einstellungen → DX Expedition → „S-Meter (Funkgerät)“ hat die neue Wahl „unten angedockt“.
+  - NASA-Karten (Tag & Nacht, Satellit): Graulinie gut sichtbar – goldenes Dämmerungsband
+    (Sonne 6° über bis 6° unter dem Horizont) und die Tag-Nacht-Grenze als gelbe Linie mit
+    dunklem Rand, wie bei OpenStreetMap deutlich erkennbar.
+
+v1.3.21  (01.12.2026 12:05)
+  - Karte: die Leiste nutzt jetzt den Platz. Bei breitem Fenster steht alles direkt da, in Gruppen:
+    Karte: … | nur CQ, nur akt. Band, Alter: … | Rufzeichen, Zeiten, Graulinie, Funkwellen |
+    PSK Reporter ↻ | Gearbeitet … rechts: Alle zeigen, Welt, Als Bild, Karten laden, Reset, ⛶.
+    Kein Umweg mehr über „Anzeige ▾“ und „⋯“. Wird das Fenster schmal, wandern die Häkchen und
+    „Als Bild / Karten laden“ automatisch wieder in diese beiden Menüs (beide bleiben gekoppelt).
+    „Gearbeitet“ wird nicht mehr abgeschnitten.
+
+v1.3.20  (01.12.2026 11:50)
+  - Locator-Prüfung: Passt der gesendete Locator nicht zum Land des Rufzeichens, wird die Station
+    nicht mehr an den falschen Ort gesetzt. Beispiel: JS0WLL (Japan) sendete „HL00“ – das liegt
+    mitten im Atlantik, westlich der Kapverden, da gibt es nicht einmal eine Insel. Ursache ist
+    meist ein falsch eingestellter Locator beim anderen oder eine Fehldekodierung.
+    Jetzt: Station in der Landesmitte (hier Japan), Entfernung und Richtung dorthin, im Fenster
+    der Station steht „HL00 passt nicht zu Japan · gezeigt: Landesmitte“. Geprüft wird gegen die
+    Landesumrisse (Toleranz 1000 km); /MM und /AM werden nicht geprüft.
+    Abschaltbar: Einstellungen → DX Expedition → „Locator prüfen“.
+
 v1.3.19  (30.11.2026 19:30)
   - S-Meter „hell“: ohne Rand – im hellen Modus komplett weiß, im Dunkelmodus komplett im Blau des
     Programmhintergrunds. Der Griff zum Größerziehen unten rechts ist dort jetzt grau, damit man ihn

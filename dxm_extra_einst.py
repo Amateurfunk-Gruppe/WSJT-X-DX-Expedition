@@ -331,7 +331,7 @@ class Reiter(QScrollArea):
         f.addRow("", zz)
         zz = QHBoxLayout()
         self.zeit_auto = QCheckBox("Automatisch abgleichen alle")
-        self.zeit_auto.setChecked(bool(m.get("ZeitAuto", False)))
+        self.zeit_auto.setChecked(bool(m.get("ZeitAuto", True)))
         self.zeit_min = QComboBox()
         for mi in (15, 30, 60, 120):
             self.zeit_min.addItem("%d Minuten" % mi, mi)
@@ -435,14 +435,18 @@ class Reiter(QScrollArea):
         self.anrufer_min.setToolTip("Wer dich gerufen hat, bleibt so lange auf der Karte – auch wenn dort\n"
                                     "„Alter“ kürzer eingestellt ist. 0 = aus (wie alle anderen Stationen).")
         f.addRow("Anrufer auf der Karte halten:", self.anrufer_min)
+        self.loc_pruefen = QCheckBox("Locator prüfen: passt er nicht zum Land des Rufzeichens (z. B. Japaner mit "
+                                     "Locator im Atlantik), Station in der Landesmitte zeigen")
+        self.loc_pruefen.setChecked(bool(m.get("LocatorPruefen", True)))
+        f.addRow(self.loc_pruefen)
         self.log73 = QCheckBox("Automatisch ins Logbuch, sobald ich oder die Gegenstation 73 / RR73 sendet (ohne Rückfrage)")
         self.log73.setChecked(bool(m.get("Log73", True)))
         f.addRow(self.log73)
         self.smeter = QComboBox()
-        for code, text in (("fenster", "schwebendes Fenster"), ("dx", "unter DX Call (statt Datum/Uhrzeit)"),
-                           ("aus", "aus")):
+        for code, text in (("unten", "unten angedockt (unter „Automatik“)"), ("fenster", "schwebendes Fenster"),
+                           ("dx", "unter DX Call (statt Datum/Uhrzeit)"), ("aus", "aus")):
             self.smeter.addItem(text, code)
-        self.smeter.setCurrentIndex(max(0, self.smeter.findData(m.get("SMeterPlatz", "fenster"))))
+        self.smeter.setCurrentIndex(max(0, self.smeter.findData(m.get("SMeterPlatz", "unten"))))
         self.smeter.setToolTip("S-Meter vom Funkgerät über CAT (z. B. IC-7300). Beim Senden: ALC, Leistung, SWR.")
         f.addRow("S-Meter (Funkgerät):", self.smeter)
         # Funkgerät schonen
@@ -586,6 +590,7 @@ class Reiter(QScrollArea):
         m["RxNurMich"] = self.rxnurmich.isChecked()
         m["SofortAntworten"] = self.sofort.isChecked()
         m["AnruferMinuten"] = self.anrufer_min.value()
+        m["LocatorPruefen"] = self.loc_pruefen.isChecked()
         m["SendeGrenze"] = self.sendegrenze.currentData()
         m["ALCWaechter"] = self.alcw.currentData()
         if getattr(self.app, "cbAutoALC", None) is not None:

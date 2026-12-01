@@ -25,6 +25,8 @@ FUNKTIONEN = [
         "Rapport „Auto“: immer das zuletzt gehörte SNR der Gegenstation – oder von Hand",
         "Kasten „Automatik“: Auto-Seq, Antwort auf CQ (erster, größte Entfernung, stärkstes/schwächstes Signal) und CQ-Pause: nach jedem CQ 1–5 eigene Perioden nur hören (Funkgerät schonen), Anrufe werden sofort beantwortet – auch wenn das nächste CQ schon läuft: es wird in den ersten Sekunden abgebrochen und gleich geantwortet",
         "Karte: wer dich gerufen hat, bleibt mindestens 60 Minuten sichtbar (einstellbar), auch bei kurzem „Alter“",
+        "DX-Kalender (NG3K, IZ5CML, eigene ICS): laufende DX-Expeditionen kommen automatisch in die Liste und gehen nach dem Ende wieder heraus",
+        "Locator-Prüfung: passt der Locator nicht zum Land (z. B. Japaner mitten im Atlantik), steht die Station in der Landesmitte",
         "Eigenes Programmsymbol (Fenster, Taskleiste, Desktop-Verknüpfung über Installieren.bat)",
         "CQ-Zusatz einstellbar, z. B. „CQ QRP DN9REH JN59“ oder „CQ DX …“",
         "Pwr-Regler (NF-Pegel für die ALC) und NF-Regler für den Eingang: schlank, giftgrün von unten, feste Breite für die dB-Zahlen",

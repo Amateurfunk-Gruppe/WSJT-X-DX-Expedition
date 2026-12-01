@@ -233,17 +233,49 @@ class KachelEbene(QGraphicsItem):
         self.licht.clear()
         self.update()
 
-    def _graulinie(self, p, off, T):
-        """Tag-Nacht-Grenze als feine Linie (für die Satellitenkarte)."""
-        import math
+    def _breite_bei(self, lon, hoehe):
+        """Breitengrad (Grad), an dem die Sonne bei Länge `lon` genau `hoehe` Grad hoch steht."""
         dec, h0 = self.sp
-        t = math.tan(dec) if abs(dec) > 1e-4 else 1e-4
-        pfad = QPainterPath()
-        for i, lon in enumerate(range(-180, 181)):
-            lat = math.degrees(math.atan(-math.cos(math.radians(h0 + lon)) / t))
-            q = T.map(xy(max(-85.0, min(85.0, lat)), lon) + QPointF(off, 0))     # Painter steht auf Geräte-Koordinaten
-            pfad.moveTo(q) if i == 0 else pfad.lineTo(q)
+        A = math.sin(dec)
+        B = math.cos(dec) * math.cos(math.radians(h0 + lon))
+        R = math.hypot(A, B) or 1e-9
+        x = max(-1.0, min(1.0, math.sin(math.radians(hoehe)) / R))
+        phi = math.atan2(B, A)
+        beste = None
+        for c in (math.asin(x) - phi, math.pi - math.asin(x) - phi):
+            c = (c + math.pi) % (2 * math.pi) - math.pi
+            if abs(c) <= math.pi / 2 + 1e-9 and (beste is None or abs(c) < abs(beste)):
+                beste = c
+        if beste is None:
+            beste = math.copysign(math.pi / 2, -phi)
+        return max(-85.0, min(85.0, math.degrees(beste)))
+
+    def _graulinie(self, p, off, T, band=False):
+        """Tag-Nacht-Grenze gut sichtbar: Dämmerungsband (Sonne 6° über bis 6° unter dem Horizont)
+        als goldener Schleier und die Grenze selbst als gelbe Linie mit dunklem Rand."""
+        k = (self.sp, "gl")
+        if getattr(self, "_gl_cache", (None,))[0] != k:
+            lons = list(range(-180, 181))
+            self._gl_cache = (k, [(self._breite_bei(l, 0), self._breite_bei(l, 6), self._breite_bei(l, -6)) for l in lons], lons)
+        _, werte, lons = self._gl_cache
         p.setRenderHint(QPainter.Antialiasing, True)
+        if band:
+            oben = [T.map(xy(w[1], l) + QPointF(off, 0)) for w, l in zip(werte, lons)]
+            unten = [T.map(xy(w[2], l) + QPointF(off, 0)) for w, l in zip(werte, lons)]
+            flaeche = QPainterPath()
+            flaeche.moveTo(oben[0])
+            for q in oben[1:]:
+                flaeche.lineTo(q)
+            for q in reversed(unten):
+                flaeche.lineTo(q)
+            flaeche.closeSubpath()
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 196, 70, 52))
+            p.drawPath(flaeche)
+        pfad = QPainterPath()
+        for i, (w, l) in enumerate(zip(werte, lons)):
+            q = T.map(xy(w[0], l) + QPointF(off, 0))     # Painter steht auf Geräte-Koordinaten
+            pfad.moveTo(q) if i == 0 else pfad.lineTo(q)
         for farbe, breite in ((QColor(0, 0, 0, 150), 3.4), (QColor(255, 200, 60, 230), 1.6)):
             pen = QPen(farbe, breite)
             pen.setCosmetic(True)
@@ -309,7 +341,7 @@ class KachelEbene(QGraphicsItem):
         # Satellit: immer Tagbild ohne Nachtseite – die Graulinie nur als Linie
         if karte.stil == "nasa":
             if karte.cbGray.isChecked():
-                self._graulinie(p, off, T)
+                self._graulinie(p, off, T, band=True)
             p.restore()
             return
         # 2. Nachtseite und 3. Stadtlichter
@@ -340,6 +372,8 @@ class KachelEbene(QGraphicsItem):
                     if len(self.licht) > 300:
                         self.licht.clear()
                 p.drawImage(ziel, li)
+        if karte.stil in ("night", "nasa"):                  # NASA: Grenze deutlich zeigen, wie bei OpenStreetMap
+            self._graulinie(p, off, T, band=True)
         p.restore()
 
 
@@ -630,11 +664,13 @@ class Karte(QWidget):
             k.setMenu(QMenu(k))
             return k
         self.anzeige = menue_knopf("Anzeige", "Was auf der Karte gezeigt wird: Rufzeichen, Zeiten, Graulinie, Band, Funkwellen")
+        # Menü mit Häkchen, die mit den Kästchen in der Leiste gekoppelt sind (für schmale Fenster)
         for cb in (self.cbNamen, self.cbZeiten, self.cbGray, self.cbNurBand, self.cbWellen):
-            wa = QWidgetAction(self.anzeige.menu())
-            cb.setStyleSheet("QCheckBox{padding:4px 12px}")
-            wa.setDefaultWidget(cb)
-            self.anzeige.menu().addAction(wa)
+            act = self.anzeige.menu().addAction(cb.text())
+            act.setCheckable(True)
+            act.setChecked(cb.isChecked())
+            act.toggled.connect(cb.setChecked)
+            cb.toggled.connect(lambda an, a=act: a.setChecked(an) if a.isChecked() != an else None)
         self.mehr = menue_knopf("⋯", "Karte als Bild speichern, Karten für die Nutzung ohne Internet herunterladen")
         self.mehr.menu().addAction("Als Bild speichern …", self.bild_speichern)
         self.mehr.menu().addAction("Karten herunterladen (ohne Internet) …", lambda: DownloadDialog(self).exec_())
@@ -647,26 +683,53 @@ class Karte(QWidget):
         self.pskNeu.setFixedWidth(self.pskNeu.fontMetrics().horizontalAdvance("↻ 4:59") + 22)
         self.pskNeu.setToolTip("PSK Reporter jetzt abfragen.\nPSK Reporter bittet, höchstens alle 5 Minuten zu fragen –\n"
                                "bis dahin zeigt der Knopf die Wartezeit.")
-        self.cbWer.setText("PSK")
-        self.alle.setText("Alle")
-        self.alle.setToolTip("So zoomen, dass alle gezeigten Stationen und dein Standort zu sehen sind")
+        self.cbWer.setText("PSK Reporter")
+        self.alle.setText("Alle zeigen")
         self.auswahl.setToolTip("Kartenart")
         self.alter.setToolTip("Stationen zeigen, die in dieser Zeit gehört wurden")
-        from PyQt5.QtWidgets import QSizePolicy
-        for w in (self.auswahl, self.cbNurCQ, self.alter, self.cbWer, self.pskNeu, self.gearb, self.anzeige,
-                  self.alle, self.welt, self.reset, self.mehr, self.gross):
+        self.dl.setText("Karten laden")
+        from PyQt5.QtWidgets import QSizePolicy, QFrame
+
+        def trenner():
+            t = QFrame()
+            t.setFrameShape(QFrame.VLine)
+            t.setStyleSheet("QFrame{color:#94a3b8}")
+            t.setFixedWidth(9)
+            return t
+
+        def text(t):
+            l = QLabel(t)
+            l.setStyleSheet("QLabel{color:#64748b; padding-left:2px}")
+            return l
+        # Leiste mit Platz: alles direkt sichtbar, in Gruppen. Ist das Fenster zu schmal, wandern die
+        # Anzeige-Häkchen und „Als Bild / Karten laden“ wieder in die Menüs „Anzeige ▾“ und „⋯“.
+        self._lab_karte, self._lab_alter = text("Karte:"), text("Alter:")
+        self._breit = [self._lab_karte, self.cbNurBand, self._lab_alter, self.cbNamen, self.cbZeiten, self.cbGray,
+                       self.cbWellen, self.bild, self.dl]
+        self._schmal = [self.anzeige, self.mehr]
+        self._trenner = [trenner() for _ in range(4)]
+        reihe = [self._lab_karte, self.auswahl, self._trenner[0],
+                 self.cbNurCQ, self.cbNurBand, self._lab_alter, self.alter, self._trenner[1],
+                 self.cbNamen, self.cbZeiten, self.cbGray, self.cbWellen, self.anzeige, self._trenner[2],
+                 self.cbWer, self.pskNeu, self._trenner[3], self.gearb, None,
+                 self.alle, self.welt, self.bild, self.dl, self.mehr, self.reset, self.gross]
+        for w in reihe:
+            if w is None:
+                leiste.addStretch(1)
+                continue
             w.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             if isinstance(w, QPushButton) and w is not self.pskNeu:
                 w.setFixedWidth(w.fontMetrics().horizontalAdvance(w.text()) + 26)
             leiste.addWidget(w)
-        leiste.addStretch(1)
+        self.gearb.setMinimumWidth(self.gearb.fontMetrics().horizontalAdvance("Gearbeitet 888") + 34)
+        self._leiste = leiste
+        self._kompakt = None
         lay.addLayout(leiste)
         # Anzahl Stationen oben rechts auf der Karte statt in der Leiste
         self.info.setParent(self.view)
         self.info.setStyleSheet("QLabel{background:rgba(255,255,255,200); color:#111; border-radius:4px; padding:1px 6px}")
         self.info.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.dl.hide()
-        self.bild.hide()
+        QTimer.singleShot(0, self._leiste_anpassen)
         from dxm_globus import Globus
         self.globus = Globus(self)
         self.stapel = QStackedWidget()
@@ -888,8 +951,27 @@ class Karte(QWidget):
         self.info.move(max(0, vp.width() - self.info.width() - 8), 8)
         self.info.raise_()
 
+    def _leiste_anpassen(self):
+        """Breites Fenster: alle Häkchen und Knöpfe direkt in der Leiste. Schmal: in die Menüs."""
+        if not hasattr(self, "_breit"):
+            return
+        def b(w):
+            return min(w.sizeHint().width(), w.maximumWidth()) + 6
+        noetig = sum(b(w) for w in self._breit) + 40
+        rest = sum(b(w) for w in (self.auswahl, self.cbNurCQ, self.alter, self.cbWer, self.pskNeu,
+                                                       self.gearb, self.alle, self.welt, self.reset, self.gross)) + 4 * 15 + 20
+        kompakt = self.width() < noetig + rest
+        if kompakt == self._kompakt:
+            return
+        self._kompakt = kompakt
+        for w in self._breit:
+            w.setVisible(not kompakt)
+        for w in self._schmal:
+            w.setVisible(kompakt)
+
     def resizeEvent(self, e):
         super().resizeEvent(e)
+        QTimer.singleShot(0, self._leiste_anpassen)
         QTimer.singleShot(0, self._info_platz)
         if not getattr(self, "_gezoomt", False):
             QTimer.singleShot(0, self.ganze_welt)
@@ -976,6 +1058,9 @@ class Karte(QWidget):
         grid = grid if GRID_RE.match(grid or "") else ""
         alt = self.stationen.get(call, {})
         lk = self.app.cty.lookup(call)
+        grid_falsch = alt.get("grid_falsch", "")
+        if grid and lk and self.app.E.m.get("LocatorPruefen", True) and dxm_cty.locator_falsch(self.app.cty, call, grid):
+            grid_falsch, grid = grid, ""         # z. B. JS0WLL mit HL00 (Atlantik): nicht dorthin setzen, sondern Landesmitte
         if not lk and not grid:
             return
         t = d["ts"] / 1000
@@ -985,7 +1070,8 @@ class Karte(QWidget):
         self.stationen[call] = {"call": call, "grid": grid or alt.get("grid", ""), "snr": d["snr"], "df": d["df"], "band": band,
                                 "t": t, "msg": d["msg"], "lk": lk, "cq": d["msg"].startswith(("CQ ", "QRZ ")),
                                 "dt": d.get("dt"), "mode": d.get("mode", "FT8"), "dial": d.get("dial") or self.app.dial,
-                                "erst": alt.get("erst", t), "n": alt.get("n", 0) + (1 if neu_periode else 0), "rief_mich": rief}
+                                "erst": alt.get("erst", t), "n": alt.get("n", 0) + (1 if neu_periode else 0), "rief_mich": rief,
+                                "grid_falsch": "" if grid else grid_falsch}
         if self.app.mainTabs.currentIndex() == 1:
             self._zeichnen(call)
             if self.stil == "globus":

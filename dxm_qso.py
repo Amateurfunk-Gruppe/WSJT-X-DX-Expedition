@@ -385,6 +385,11 @@ class SendeSteuerung:
         self.smeter.geklickt.connect(lambda: self.E.m.__setitem__("SMeterThema", self.smeter.thema))
         self.smeter.menue.connect(self._smeter_menue)
         self.smeter.schliessen.connect(lambda: self.smeterAktion.setChecked(False))
+        self.smeter.docken.connect(self._smeter_docken)
+        if not self.E.m.get("SMeterUntenV1"):            # einmalig: neue Vorgabe „unten angedockt“
+            self.E.m["SMeterUntenV1"] = True
+            if self.E.m.get("SMeterPlatz", "unten") == "fenster":
+                self.E.m["SMeterPlatz"] = "unten"
         self.smeterFenster = Fenster(self)
         self._smeter_gitter = None
         for gl in self.labUTC.parentWidget().findChildren(QGridLayout):
@@ -402,18 +407,18 @@ class SendeSteuerung:
         self.cat.messwerte.connect(self._smeter_werte)
         self.sender.beginn.connect(lambda _m: self.smeter.senden(True))
         self.sender.ende.connect(lambda *_: self.smeter.senden(False))
-        self.cat.meter_an = (self.E.m.get("SMeterPlatz", "fenster") != "aus"
+        self.cat.meter_an = (self.E.m.get("SMeterPlatz", "unten") != "aus"
                              or self.E.m.get("ALCWaechter", "auto") != "aus")
 
     def _smeter_menue(self, pos):
         from PyQt5.QtWidgets import QMenu
         m = QMenu(self)
         m.addAction("Beleuchtung warm / hell", self._smeter_thema_wechseln)
-        platz = self.E.m.get("SMeterPlatz", "fenster")
-        if platz == "fenster":
-            m.addAction("Unter DX Call anzeigen", lambda: self._smeter_platz("dx"))
-        else:
-            m.addAction("Als schwebendes Fenster", lambda: self._smeter_platz("fenster"))
+        platz = self.E.m.get("SMeterPlatz", "unten")
+        for code, text in (("unten", "Unten andocken (unter „Automatik“)"), ("fenster", "Abdocken: schwebendes Fenster"),
+                           ("dx", "Unter DX Call anzeigen")):
+            if code != platz:
+                m.addAction(text, lambda c=code: self._smeter_platz(c))
         m.addSeparator()
         m.addAction("S-Meter ausschalten (Ansicht → S-Meter holt es zurück)", lambda: self.smeterAktion.setChecked(False))
         m.exec_(pos)
@@ -422,6 +427,32 @@ class SendeSteuerung:
         self.smeter.thema = "hell" if self.smeter.thema == "warm" else "warm"
         self.E.m["SMeterThema"] = self.smeter.thema
         self.smeter.update()
+
+    def _smeter_docken(self):
+        """Knopf im S-Meter: angedockt ↔ schwebend."""
+        self._smeter_platz("unten" if self.E.m.get("SMeterPlatz", "unten") == "fenster" else "fenster")
+
+    def _smeter_loesen(self):
+        """S-Meter aus allen Layouts nehmen, bevor es woanders hinkommt (sonst steckt es in zweien)."""
+        from PyQt5.QtWidgets import QLayout
+        if self._smeter_gitter:
+            self._smeter_gitter[0].removeWidget(self.smeter)
+        dock = self._smeter_dock_layout()
+        if dock is not None:
+            dock.removeWidget(self.smeter)
+        lay = self.smeterFenster.layout()
+        lay.removeWidget(self.smeter)
+
+    def _smeter_dock_layout(self):
+        """Spalten-Layout, in dem der Kasten „Automatik“ steckt."""
+        box = getattr(self, "automatikBox", None)
+        if box is None:
+            return None
+        from PyQt5.QtWidgets import QBoxLayout
+        for bl in self.findChildren(QBoxLayout):
+            if bl.indexOf(box) >= 0:
+                return bl
+        return None
 
     def _smeter_platz(self, platz):
         self.E.m["SMeterPlatz"] = platz
@@ -435,8 +466,8 @@ class SendeSteuerung:
 
     def _smeter_umschalten(self, an):
         self.E.m["SMeterSichtbar"] = bool(an)
-        if an and self.E.m.get("SMeterPlatz", "fenster") == "aus":
-            self.E.m["SMeterPlatz"] = "fenster"
+        if an and self.E.m.get("SMeterPlatz", "unten") == "aus":
+            self.E.m["SMeterPlatz"] = "unten"
         self.smeter_zeigen()
 
     def _smeter_geo_merken(self):
@@ -447,7 +478,9 @@ class SendeSteuerung:
         if not getattr(self, "smeter", None):
             return
         import dxm_cat
-        platz = self.E.m.get("SMeterPlatz", "fenster")              # fenster / dx / aus
+        platz = self.E.m.get("SMeterPlatz", "unten")              # unten / fenster / dx / aus
+        if platz == "unten" and self._smeter_dock_layout() is None:
+            platz = "fenster"                                        # Kasten „Automatik“ (noch) nicht da
         self.cat.meter_an = platz != "aus" or self.E.m.get("ALCWaechter", "auto") != "aus"
         kann = self.cat.verbunden and bool(self.cat.kann & dxm_cat.RIG_LEVEL_STRENGTH)
         sichtbar = kann and platz != "aus" and bool(self.E.m.get("SMeterSichtbar", True))
@@ -460,7 +493,10 @@ class SendeSteuerung:
             self.smeter.schwebend = sichtbar and platz == "fenster"
             if sichtbar and platz == "fenster":
                 if self.smeter.parent() is not self.smeterFenster:
+                    self._smeter_loesen()
                     self.smeterFenster.layout().addWidget(self.smeter)
+                    self.smeter.setMinimumSize(260, 128)
+                    self.smeter.setMaximumSize(16777215, 16777215)
                 self.smeter.show()
                 if not self.smeterFenster.isVisible():
                     geo = self.E.m.get("SMeterGeo")
@@ -473,19 +509,33 @@ class SendeSteuerung:
                         self.smeterFenster.move(g.right() - 480, g.top() + 90)
                     self.smeterFenster.show()
                 self.labUTC.show()
+            elif sichtbar and platz == "unten":
+                self._smeter_geo_merken()
+                self.smeterFenster.hide()
+                dock = self._smeter_dock_layout()
+                i = dock.indexOf(self.automatikBox)
+                if dock.indexOf(self.smeter) != i + 1:
+                    self._smeter_loesen()
+                    self.smeter.setMinimumSize(200, 150)
+                    self.smeter.setMaximumSize(16777215, 190)
+                    dock.insertWidget(dock.indexOf(self.automatikBox) + 1, self.smeter)
+                self.smeter.show()
+                self.labUTC.show()
             elif sichtbar and platz == "dx" and self._smeter_gitter:
                 self._smeter_geo_merken()
                 self.smeterFenster.hide()
                 gl, r, c, rs, cs = self._smeter_gitter
-                if self.smeter.parent() is self.smeterFenster or self.smeter.parent() is None:
+                if gl.indexOf(self.smeter) < 0:
+                    self._smeter_loesen()
+                    self.smeter.setMinimumSize(260, 128)
+                    self.smeter.setMaximumSize(16777215, 16777215)
                     gl.addWidget(self.smeter, r, c, rs, cs)
                 self.smeter.show()
                 self.labUTC.hide()
             else:
                 self._smeter_geo_merken()
                 self.smeterFenster.hide()
-                if self.smeter.parent() is not self.smeterFenster:
-                    self.smeter.hide()
+                self.smeter.hide()
                 self.labUTC.show()
         finally:
             self._smeter_intern = False

@@ -123,6 +123,15 @@ class MusterListe(QGroupBox):
             p.setMinimumWidth(80)
             n = QLabel(w.get("note", ""))
             n.setToolTip(w.get("note", ""))
+            if w.get("auto"):
+                n.setStyleSheet("color:#2563eb; font-style:italic")
+                tipp = "Automatisch aus dem DX-Kalender – verschwindet nach dem Ende von selbst."
+                if w.get("info"):
+                    tipp += "\n" + w["info"]
+                if w.get("url"):
+                    tipp += "\n" + w["url"]
+                n.setToolTip(tipp)
+                p.setToolTip(tipp)
             x = QToolButton()
             x.setText("✕")
             x.setToolTip("Löschen")
@@ -172,6 +181,10 @@ class MusterListe(QGroupBox):
         self.setTitle("%s (%d)" % (self.titel, aktiv))
 
     def _weg(self, i):
+        w = self.eintraege()[i]
+        if w.get("auto"):                       # Kalender-Eintrag: nicht beim nächsten Abgleich wiederholen
+            m = self.reiter.app.E.m
+            m["DXKalenderWeg"] = sorted(set(m.get("DXKalenderWeg", [])) | {w["p"]})
         del self.eintraege()[i]
         self.reiter.geaendert()
 
@@ -254,8 +267,25 @@ class AlarmReiter(QWidget):
         self.dxe = MusterListe(self, "DX-EXPEDITIONEN", "DXExpeditionen", "z. B. VK9XY",
                                "VK9XY ; Weihnachtsinsel\n3Y0* ; Bouvet")
         rechts.addWidget(self.dxe, 1)
-        g = QGroupBox("ALARM, TÖNE UND SPRACHE")
+        self._kalender_zeile(m)
+        # eingeklappt (Vorgabe) – ein Klick auf die Überschrift klappt auf; die Liste darüber bekommt den Platz
+        offen = bool(m.get("AlarmToeneOffen", False))
+        self.toene_knopf = QToolButton()
+        self.toene_knopf.setCheckable(True)
+        self.toene_knopf.setChecked(offen)
+        self.toene_knopf.setAutoRaise(True)
+        self.toene_knopf.setStyleSheet("QToolButton{font-weight:bold; padding:4px 2px}")
+        self.toene_knopf.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        g = QGroupBox()
         g.setStyleSheet(GRUPPE_QSS)
+        g.setVisible(offen)
+
+        def klappen(an):
+            g.setVisible(an)
+            self.toene_knopf.setText(("▾ " if an else "▸ ") + "ALARM, TÖNE UND SPRACHE")
+            self._setze("AlarmToeneOffen", an)
+        self.toene_knopf.toggled.connect(klappen)
+        self.toene_knopf.setText(("▾ " if offen else "▸ ") + "ALARM, TÖNE UND SPRACHE")
         f = QGridLayout(g)
         import dxm_extra_einst as X
         reihen = (("TonCall", "Ton bei gesuchtem Rufzeichen", "Rufzeichen"),
@@ -291,12 +321,58 @@ class AlarmReiter(QWidget):
         f.addLayout(z, r + 1, 0, 1, 2)
         hinweis = QLabel("Stimme, Tempo, eigene Töne: Einstellungen → DX Expedition")
         f.addWidget(hinweis, r + 2, 0, 1, 2)
+        rechts.addWidget(self.toene_knopf, 0, Qt.AlignLeft)
         rechts.addWidget(g)
         h.addLayout(rechts, 1)
 
         self._laender_aufbauen()
         self.gesucht.zeigen()
         self.dxe.zeigen()
+
+    # ---------- DX-Kalender ----------
+    def _kalender_zeile(self, m):
+        """Unter der Liste: DX-Kalender an/aus, Stand, Aktualisieren, ganzen Kalender zeigen, ICS hinzufügen."""
+        v = self.dxe.layout()
+        z = QHBoxLayout()
+        self.kal_an = QCheckBox("Automatisch aus dem DX-Kalender (NG3K, IZ5CML)")
+        self.kal_an.setToolTip("Laufende DX-Expeditionen kommen von selbst in diese Liste und gehen nach dem Ende\n"
+                               "wieder heraus. Abgefragt wird höchstens alle 12 Stunden.\n"
+                               "Von Hand eingetragene Rufzeichen bleiben immer stehen.")
+        self.kal_an.setChecked(bool(m.get("DXKalender", True)))
+        self.kal_an.toggled.connect(self._kalender_an)
+        z.addWidget(self.kal_an)
+        z.addStretch(1)
+        neu = QPushButton("Aktualisieren")
+        neu.setToolTip("Kalender jetzt neu laden")
+        neu.clicked.connect(lambda: self.app.dxkalender.laden())
+        zeig = QPushButton("Kalender …")
+        zeig.setToolTip("Alle angekündigten DX-Expeditionen: laufend, bald, später")
+        zeig.clicked.connect(self._kalender_fenster)
+        z.addWidget(neu)
+        z.addWidget(zeig)
+        v.addLayout(z)
+        self.kal_stand = QLabel("")
+        self.kal_stand.setStyleSheet("color:#64748b")
+        self.kal_stand.setWordWrap(True)
+        v.addWidget(self.kal_stand)
+
+    def _kalender_an(self, an):
+        self._setze("DXKalender", an)
+        k = getattr(self.app, "dxkalender", None)
+        if k:
+            k.liste_abgleichen()
+            if an:
+                k.pruefen()
+
+    def kalender_status(self):
+        k = getattr(self.app, "dxkalender", None)
+        if k and hasattr(self, "kal_stand"):
+            fehler = [x for x in k.meldungen if "nicht erreichbar" in x]
+            self.kal_stand.setText(k.stand_text() + ("  ·  " + "; ".join(fehler) if fehler else ""))
+
+    def _kalender_fenster(self):
+        from dxm_dxkalender_fenster import KalenderFenster
+        KalenderFenster(self.app, self).exec_()
 
     # ---------- Daten ----------
     def liste_von(self, schluessel):

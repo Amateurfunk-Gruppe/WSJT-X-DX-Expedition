@@ -275,7 +275,13 @@ class StationPopup(QFrame):
         else:
             zeile("Empfangen", "%s, %s UTC (%s)" % (tage[g.tm_wday], time.strftime("%d.%m.%Y %H:%M:%S", g), vor_txt))
             zeile("Gehört", "%d× seit %s UTC" % (s.get("n", 1), time.strftime("%H:%M", time.gmtime(s.get("erst", s["t"])))))
-        zeile("Locator", s["grid"] or "<span style='color:#94a3b8'>– (Landesmitte)</span>")
+        if s.get("grid_falsch"):
+            land = app.cty.name(s["lk"]["e"], "de") if s.get("lk") else ""
+            zeile("Locator", "<span style='color:#b45309'><b>%s</b> passt nicht zu %s</span> "
+                  "<span style='color:#94a3b8'>· gezeigt: Landesmitte</span>"
+                  % (s["grid_falsch"], land))
+        else:
+            zeile("Locator", s["grid"] or "<span style='color:#94a3b8'>– (Landesmitte)</span>")
         from dxm_karte import BAND_FARBE, HELLE_BAENDER
         bf = BAND_FARBE.get(s["band"], "#64748b")
         bt = "#10200a" if bf in HELLE_BAENDER else "#ffffff"

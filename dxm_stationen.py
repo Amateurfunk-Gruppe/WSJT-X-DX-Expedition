@@ -114,6 +114,8 @@ class Stationen(QWidget):
         if falsch and alt and not alt.get("falsch"):
             return                              # echte Dekodierung nicht durch Phantom überschreiben
         lk = self.app.cty.lookup(call)
+        if grid and lk and self.app.E.m.get("LocatorPruefen", True) and dxm_cty.locator_falsch(self.app.cty, call, grid):
+            grid = ""                            # Locator passt nicht zum Land → Entfernung zur Landesmitte
         km = ""
         a = dxm_cty.grid_to_ll(self.app.my_grid)
         p = dxm_cty.grid_to_ll(grid or (alt or {}).get("grid", "")) or ((lk["e"]["lat"], lk["e"]["lon"]) if lk else None)

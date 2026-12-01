@@ -193,3 +193,67 @@ def dist_az(a, b):
     x = math.cos(la1) * math.sin(la2) - math.sin(la1) * math.cos(la2) * math.cos(lo2 - lo1)
     az = (math.degrees(math.atan2(y, x)) + 360) % 360
     return km, az
+
+
+# ---- Plausibilität: passt der gesendete Locator zum Land des Rufzeichens? ----
+_FLAECHEN = None
+
+
+def _flaechen():
+    global _FLAECHEN
+    if _FLAECHEN is None:
+        import json, os
+        try:
+            _FLAECHEN = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dxcc_flaechen.json"),
+                                       encoding="utf-8"))
+        except Exception:
+            _FLAECHEN = {}
+    return _FLAECHEN
+
+
+def _im_ring(lat, lon, ring):
+    drin = False
+    n = len(ring) // 2
+    j = n - 1
+    for i in range(n):
+        xi, yi, xj, yj = ring[2 * i], ring[2 * i + 1], ring[2 * j], ring[2 * j + 1]
+        if (yi > lat) != (yj > lat) and lon < (xj - xi) * (lat - yi) / ((yj - yi) or 1e-12) + xi:
+            drin = not drin
+        j = i
+    return drin
+
+
+_PRUEF_CACHE = {}
+
+
+def locator_abweichung(cty, call, grid):
+    """Wie weit (km) liegt der Locator neben dem Land des Rufzeichens? 0 = passt; None = nicht prüfbar.
+    Für FT8 typisch: falsch eingestellter Locator, Fehldekodierung oder Pirat – z. B. „JS0WLL HL00“
+    (Japan, Locator mitten im Atlantik). /MM, /AM und Rufzeichen ohne Land werden nicht geprüft."""
+    g = grid_to_ll(grid or "")
+    if not g or not cty or not call or "/MM" in call or "/AM" in call:
+        return None
+    lk = cty.lookup(call)
+    if not lk:
+        return None
+    e = lk["e"]
+    k = (e["p"], (grid or "")[:4].upper())
+    if k in _PRUEF_CACHE:
+        return _PRUEF_CACHE[k]
+    ringe = _flaechen().get(e["p"]) or _flaechen().get(cty.dxcc_key(e)) or []
+    lat, lon = g
+    if ringe:
+        if any(_im_ring(lat, lon, r) for r in ringe):
+            km = 0
+        else:
+            km = min(dist_az(g, (r[i + 1], r[i]))[0] for r in ringe for i in range(0, len(r), 2))
+    else:                                     # kleine Insel ohne Umriss: Abstand zur Landesposition
+        km = max(0, dist_az(g, (e["lat"], e["lon"]))[0] - 300)
+    _PRUEF_CACHE[k] = km
+    return km
+
+
+def locator_falsch(cty, call, grid, grenze=1000):
+    """True, wenn der Locator mehr als `grenze` km neben dem Land liegt (4-stelliger Locator ≈ 100–200 km)."""
+    km = locator_abweichung(cty, call, grid)
+    return km is not None and km > grenze
