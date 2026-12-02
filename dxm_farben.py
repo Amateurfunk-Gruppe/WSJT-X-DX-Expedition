@@ -16,7 +16,9 @@ DUNKEL = {
         "aus": "#8c8c8c", "haken_rand": "#8a8a8a", "haken_aus": "#5a5a5a", "hover": "#008beb",
         "reiter_mut": "#b4b4b4", "akzent": "#008beb", "akzent_text": "#ffffff", "regler_leer": "#3c3c3c",
         "wf_knopf": "#2e2e2e", "wf_knopf_hover": "#454545", "meer": "#0b111a", "titel": "#7fb6ef",
-        "trenner": "#3a3a3a", "land": "#2b2f36", "land_rand": "#5a6270", "smeter_haube": "#1a1a1a", "smeter_spitze": "#8c8c8c",
+        "trenner": "#3a3a3a", "griff": "#222222", "griff_punkte": "#6c6c6c",
+        # Frequenzskala über dem Wasserfall: anthrazit wie der Grund, helle Schrift (oben, unten, Schrift, Striche, Linie)
+        "skala": ("#222222", "#222222", "#d9d9d9", "#8c8c8c", "#3a3a3a"), "land": "#2b2f36", "land_rand": "#5a6270", "smeter_haube": "#1a1a1a", "smeter_spitze": "#8c8c8c",
         # schwarz glänzend wie die Tasten im RS-BA1: oben grau, unten schwarz, grauer Rand
         "knopf_qss": "background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #545454, stop:0.48 #262626,"
                      " stop:0.52 #111111, stop:1 #000000); color: #f2f2f2; border: 1px solid #6c6c6c;"

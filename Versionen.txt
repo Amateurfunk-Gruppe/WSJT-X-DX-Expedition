@@ -3,6 +3,39 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.62  (02.12.2026 17:15)
+  - Dunkler Stil: die Frequenzskala über dem Wasserfall ist nicht mehr weiß, sondern anthrazit wie der Grund
+    mit heller Schrift und grauen Strichen. Im hellen Stil bleibt sie weiß wie in WSJT-X.
+
+v1.3.61  (02.12.2026 17:10)
+  - Wasserfall nur noch auf dem Hauptreiter (Band Activity / Rx Frequency): Auf Karte, Gesucht & Alarm,
+    Stationen und Logbuch verschwindet der angedockte Wasserfall (oben, Mitte, unten), der ganze Platz gehört
+    dem Reiter. Zurück auf dem Hauptreiter ist er wieder da, in derselben Größe und ohne Lücke – er rechnet
+    im Hintergrund weiter. Als eigenes Fenster („Fenster“) bleibt er wie bisher immer sichtbar.
+
+v1.3.60  (02.12.2026 17:05)
+  Wasserfall: alle Schalter haben jetzt eine Funktion (bisher waren sieben nur zum Anklicken da), wie in WSJT-X:
+  - Balken (ab Werk an): grüne Linien für den Rx-Bereich, rote für den Tx-Bereich durch den ganzen Wasserfall,
+    dazu ein weißer 50-Hz-Rahmen an der Maus – zeigt, ob an der Stelle Platz für das eigene Signal ist.
+  - Freq: die Frequenz unter der Maus läuft mit.
+  - Palette: alle 30 Paletten aus WSJT-X (Green1, Blue1, Linrad, Fldigi …), dazu „DX Expedition“ (die bisherige)
+    und „Benutzerdefiniert“. Anpassen …: eigene Palette aus fünf Farben von schwach bis stark.
+  - Abflachen: gleicht die Grundlinie über die ganze Breite aus – der Rand des Durchlassbereichs wird nicht
+    mehr dunkler.
+  - Ref.-Spek.: zieht ein gemessenes Referenzspektrum ab. Messen: Werkzeuge → Referenzspektrum messen
+    (10 Sekunden, am besten ohne Signale), löschen: Werkzeuge → Referenzspektrum löschen. Entweder Abflachen
+    oder Ref.-Spek. Im Spektrum unten zeigt „Referenz“ die gemessene Kurve.
+  - Split: wie in WSJT-X nur bei FST4/FST4W sichtbar und dort die untere Grenze fürs Dekodieren.
+  - Im Spektrum unten entfallen „Q65_Sync“ und „Total power“, die hier nichts taten.
+
+v1.3.59  (02.12.2026 16:50)
+  - Dunkler Stil: die Trennleiste über dem Wasserfall (zum Größer-/Kleinerziehen) ist kein grauer Balken mehr,
+    sondern im Grundton anthrazit mit grauen Griffpunkten. Beim Darüberfahren ICOM-Blau.
+  - Wasserfall: neu „Breite bis 3000 Hz“ (rechts über „Rufzeichen“, ab Werk an). Der Wasserfall füllt die ganze Breite
+    genau bis zu dieser Frequenz – bisher reichte die Skala auf breiten Bildschirmen bis über 5 kHz, obwohl das
+    SSB-Filter des Funkgeräts bei 3 kHz endet. Einstellbar 1000–6000 Hz; aus: Bins/Pixel wie in WSJT-X.
+    Die letzte Zahl der Skala wird am rechten Rand nicht mehr abgeschnitten.
+
 v1.3.58  (02.12.2026 16:45)
   - Dunkler Stil in den Farben der ICOM-Software RS-BA1 statt Polar Blau (Polar Blau entfällt):
     Grund anthrazit (#222222), Knöpfe schwarz glänzend mit grauem Rand, Frequenzanzeige und Uhr weiß auf

@@ -20,6 +20,7 @@ FUNKTIONEN = [
         "Wait & Pounce: gesuchte Station anrufen, sobald sie CQ ruft oder ein QSO beendet (Menü Werkzeuge)",
         "Sammelnachrichten der DXpeditionen („A RR73; DN9REH <DX> -08“) und Sonder-Rufzeichen (<HC1MD/2>) wie WSJT-X",
         "Kommt die Dekodierung knapp zu spät, wird die Nachricht in den ersten 2 Sekunden des Durchgangs noch getauscht (wie WSJT-X)",
+        "Wasserfall wie WSJT-X: Balken, Freq, 30 Paletten und eigene, Abflachen, Referenzspektrum, Breite bis 3000 Hz",
         "FT8-Mehrkern-Decoder wie WS (jt9 aus WS/WSJT-X ab 3.0): Menü Decode → Use multithreaded FT8 decoder, Einstellungen unter Decode → Parameters",
         "Alle Betriebsarten von WSJT-X: FT8, FT4, FT2, MSK144, Q65, JT65, JT9, JT4, FST4, FST4W, WSPR",
         "FT8 mit eigenem Decoder aus dem WSJT-X-Quelltext, die übrigen mit dem Original-Decoder jt9 / wsprd der WS- bzw. WSJT-X-Installation",

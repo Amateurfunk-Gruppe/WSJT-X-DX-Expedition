@@ -990,5 +990,22 @@
  "ICOM (weiß auf Schwarz, wie RS-BA1)": "ICOM (white on black, like RS-BA1)",
  "Auf Dunkel (%s) umschalten": "Switch to dark (%s)",
  "hell (Dunkelmodus: schwarz)": "light (dark mode: black)",
- "Hell/Dunkel-Schalter, dunkel in den Farben der ICOM-Software RS-BA1; Einstellungsfenster immer hellgrau": "Light/dark switch, dark in the colours of the ICOM software RS-BA1; settings window always light grey"
+ "Hell/Dunkel-Schalter, dunkel in den Farben der ICOM-Software RS-BA1; Einstellungsfenster immer hellgrau": "Light/dark switch, dark in the colours of the ICOM software RS-BA1; settings window always light grey",
+ "Breite bis": "Width up to",
+ "Wasserfall füllt die ganze Breite genau bis zu dieser Frequenz.\nAus: Breite nach Bins/Pixel wie in WSJT-X.": "The waterfall fills the whole width exactly up to this frequency.\nOff: width from bins/pixel as in WSJT-X.",
+ "Wasserfall wie WSJT-X: Balken, Freq, 30 Paletten und eigene, Abflachen, Referenzspektrum, Breite bis 3000 Hz": "Waterfall like WSJT-X: bars, freq, 30 palettes plus your own, flatten, reference spectrum, width up to 3000 Hz",
+ "Eigene Farben für den Wasserfall: fünf Stufen von schwach bis stark": "Your own waterfall colours: five steps from weak to strong",
+ "Eigene Wasserfall-Palette": "Own waterfall palette",
+ "Fünf Farben von schwach (links) bis stark (rechts). Klick auf ein Feld: Farbe wählen.": "Five colours from weak (left) to strong (right). Click a field to choose a colour.",
+ "Grüne Linien für den Rx-Bereich, rote für den Tx-Bereich durch den Wasserfall,\ndazu ein weißer 50-Hz-Rahmen an der Maus – so sieht man, ob dort Platz ist": "Green lines for the Rx range, red ones for the Tx range through the waterfall,\nplus a white 50 Hz frame at the mouse – shows whether there is room",
+ "Frequenz unter der Maus laufend anzeigen": "Show the frequency under the mouse",
+ "Grundlinie über die ganze Breite ausgleichen: der Rand des Durchlassbereichs\nwird nicht dunkler, schwache Signale am Rand sind besser zu sehen": "Flatten the baseline over the whole width: the edge of the passband\nno longer gets darker, weak signals at the edge are easier to see",
+ "Gemessenes Referenzspektrum abziehen – gleicht die Durchlasskurve des Empfängers aus": "Subtract the measured reference spectrum – evens out the receiver passband",
+ "Erst messen: Werkzeuge → Referenzspektrum messen (10 s ohne Signale, z. B. ohne Antenne)": "Measure first: Tools → Measure reference spectrum (10 s without signals, e.g. without antenna)",
+ "Referenzspektrum: 10 Sekunden messen – am besten ohne Signale (Antenne ab oder leere Frequenz).": "Reference spectrum: measuring 10 seconds – best without signals (antenna off or empty frequency).",
+ "Referenzspektrum nicht gespeichert: %s": "Reference spectrum not saved: %s",
+ "Referenzspektrum gemessen – „Ref.-Spek.“ im Wasserfall zieht es jetzt ab.": "Reference spectrum measured – „Ref Spec“ in the waterfall now subtracts it.",
+ "Referenzspektrum gelöscht.": "Reference spectrum erased.",
+ "FST4: erst ab dieser Frequenz dekodieren": "FST4: decode only above this frequency",
+ "Farbe %d": "Colour %d"
 }

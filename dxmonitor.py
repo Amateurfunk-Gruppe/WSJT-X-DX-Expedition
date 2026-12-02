@@ -656,6 +656,11 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.menuFile.insertAction(self.actionSettings, self.actionQrz)
         self.actionSettings.setShortcut("F2")
         self.actionWide_Waterfall.triggered.connect(self.wasserfall)
+        # Werkzeuge → Referenzspektrum messen / löschen (für „Ref.-Spek.“ im Wasserfall, wie WSJT-X)
+        for name, tun in (("actionMeasure_reference_spectrum", "ref_messen"), ("actionErase_reference_spectrum", "ref_loeschen")):
+            a = getattr(self, name, None)
+            if a is not None:
+                a.triggered.connect(lambda _=False, tun=tun: getattr(self.wide, tun)() if getattr(self, "wide", None) else None)
         self.actionUse_Dark_Style.setCheckable(True)
         self.actionUse_Dark_Style.setChecked(self.E.m.get("Dunkel", False))
         self.actionUse_Dark_Style.toggled.connect(self.dunkel)
@@ -925,6 +930,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         info = dxm_modi.info(mode)
         self.mode = mode
         self.E.m["Mode"] = mode
+        if getattr(self, "wide", None) is not None:
+            self.wide.modus(mode)                           # Split im Wasserfall nur bei FST4 (wie WSJT-X)
         if mode != "FT8" and getattr(self, "hound_an", lambda: False)():
             self.houndButton.setChecked(False)              # Hound gibt es nur in FT8
         # Periode: zuletzt gewählte je Betriebsart, sonst Vorgabe
@@ -1276,7 +1283,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
             return
         self.empfang.setzen({"aktiv": self.monitoring, "geraet": self.cfg("SoundInName"), "dial": self.dial, "call": self.my_call,
                              "grid": self.my_grid, "tiefe": int(self.E.m.get("NDepth") or 3) & 3 or 3, "rx_df": self.rx_freq,
-                             "tx_df": self.tx_freq, "fmin": 200, "fmax": 4000,
+                             "tx_df": self.tx_freq, "fmax": 4000,
+                             "fmin": int(self.E.m.get("WfSplit", 200) or 200) if str(self.mode).startswith("FST4") else 200,
                              "mode": self.mode, "periode": self.TRperiod, "sub": getattr(self, "submode", 0),
                              "ftol": self.sbFtol.value() if self.sbFtol.isVisible() else 0,
                              "dx_call": self.dxCallEntry.text().strip().upper(),
@@ -2184,7 +2192,13 @@ class MainWindow(QMainWindow, SendeSteuerung):
         aus.triggered.connect(self.wasserfall_aus)
         menue.addAction(aus)
         self.menuView.insertMenu(self.actionWide_Waterfall, menue)
+        # Angedockt (oben/Mitte/unten) nur auf dem Hauptreiter Bandaktivität – auf Karte, Gesucht & Alarm,
+        # Stationen und Logbuch weg, damit dort der ganze Platz frei ist. Als eigenes Fenster bleibt er stehen.
+        self._haupt_reiter = self.mainTabs.widget(0)
+        self._wf_reiter_weg = False
+        self.mainTabs.currentChanged.connect(self._wasserfall_reiter)
         self.wasserfall_platz(self.E.m.get("WfPlatz", "fenster"), zeigen=bool(self.E.m.get("WfOffen", False)))
+        self._wasserfall_reiter()
 
     def wasserfall_platz(self, platz, zeigen=True):
         if platz not in dict(self.PLAETZE):
@@ -2252,14 +2266,36 @@ class MainWindow(QMainWindow, SendeSteuerung):
             k.platz(neu)
 
     def wasserfall(self):
+        self._wf_reiter_weg = False
         self.wasserfall_platz(self.E.m.get("WfPlatz", "fenster"), zeigen=True)
+        self._wasserfall_reiter()
 
     def wasserfall_aus(self):
+        self._wf_reiter_weg = False
         self.wfDock.hide()
         self.mitteHalter.hide()
 
+    def _wasserfall_reiter(self, *_):
+        """Reiterwechsel: angedockter Wasserfall nur auf dem Hauptreiter (Bandaktivität / Rx-Frequenz)."""
+        if not hasattr(self, "_haupt_reiter"):
+            return
+        haupt = self.mainTabs.currentWidget() is self._haupt_reiter
+        angedockt = self.E.m.get("WfPlatz", "fenster") in ("oben", "mitte", "unten")
+        if not haupt and angedockt and self._wasserfall_sichtbar():
+            if self.mitteHalter.isVisible():
+                self.E.m["WfMitte"] = self.mitte.sizes()      # Aufteilung merken, für die Rückkehr
+            elif self.wfDock.isVisible() and not self.wfDock.isFloating():
+                self.E.m["WfDockHoehe"] = self.wfDock.height()
+            self.wfDock.hide()
+            self.mitteHalter.hide()
+            self._wf_reiter_weg = True
+        elif haupt and self._wf_reiter_weg:
+            self._wf_reiter_weg = False
+            if angedockt:
+                self.wasserfall_platz(self.E.m.get("WfPlatz"), zeigen=True)
+
     def _wasserfall_sichtbar(self):
-        return self.wfDock.isVisible() or self.mitteHalter.isVisible()
+        return self.wfDock.isVisible() or self.mitteHalter.isVisible() or bool(getattr(self, "_wf_reiter_weg", False))
 
     def _wasserfall_merken(self):
         self.E.m["WfOffen"] = self._wasserfall_sichtbar()
@@ -2310,6 +2346,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         for kopf in (getattr(self, "wfKopf", None), getattr(self, "wfKopfMitte", None)):
             if kopf is not None:
                 kopf.farben()
+        if getattr(self, "wide", None) is not None:
+            self.wide.farben(bool(an))                # Frequenzskala über dem Wasserfall
         if getattr(self, "knopfStil", None) is not None:
             self.knopfStil._tip()
         self._schema_menue_setzen()
@@ -2423,7 +2461,9 @@ class MainWindow(QMainWindow, SendeSteuerung):
     def _griffe_stil(self, dunkel):
         """Trennleiste zwischen Hauptfenster und angedocktem Wasserfall gut sichtbar (zum Ziehen)."""
         import dxm_farben as F
-        grund, hover = (F.d("mitte"), F.d("hover")) if dunkel else ("#b9c3d6", "#2a6bd8")
+        # dunkel: Leiste im Grundton, nur die Griffpunkte grau – kein grauer Balken quer durchs Fenster
+        grund, hover = (F.d("griff"), F.d("hover")) if dunkel else ("#b9c3d6", "#2a6bd8")
+        self.griff_punkte = QColor(F.d("griff_punkte")) if dunkel else QColor(255, 255, 255, 220)
         self.setStyleSheet("QMainWindow::separator { height: 9px; width: 9px; background: %s; }"
                            "QMainWindow::separator:hover { background: %s; }" % (grund, hover))
         if hasattr(self, "mitte"):
@@ -2830,7 +2870,8 @@ class GriffHandle(QSplitterHandle):
         p.fillRect(self.rect(), QColor(sp.hover if self._ueber else sp.grund))
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(255, 255, 255, 220))
+        punkte = getattr(sp.window(), "griff_punkte", None)
+        p.setBrush(QColor(255, 255, 255, 220) if (self._ueber or punkte is None) else punkte)
         cx, cy = self.width() / 2, self.height() / 2
         for i in range(-3, 4):                     # Griffpunkte in der Mitte
             p.drawEllipse(int(cx + i * 9 - 2), int(cy - 2), 4, 4)
