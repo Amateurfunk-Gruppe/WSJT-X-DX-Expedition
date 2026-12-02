@@ -187,9 +187,14 @@ class Reiter(QScrollArea):
         self.dxe_spr = QCheckBox("Sprachausgabe: „DX-Expedition. Victor Kilo Neun …, Weihnachtsinsel“")
         self.dxe_spr.setChecked(bool(m.get("Spr_TonDXE", True)))
         f.addRow("Ansage:", self.dxe_spr)
-        self.dxe_farbe = QCheckBox("In Bandaktivität, Karte, Stationen und Wasserfall dunkelrot hervorheben")
+        self.dxe_farbe = QCheckBox("Hervorheben: Bandaktivität dunkelrot und fett, Karte mit goldenem Stern und Leiste")
         self.dxe_farbe.setChecked(bool(m.get("DXEFarbe", True)))
         f.addRow("Farbe:", self.dxe_farbe)
+        self.dxe_puls = QCheckBox("Auf der Karte: pulsierender goldener Ring um den Stern")
+        self.dxe_puls.setChecked(bool(m.get("DXEPuls", True)))
+        self.dxe_farbe.toggled.connect(self.dxe_puls.setEnabled)
+        self.dxe_puls.setEnabled(self.dxe_farbe.isChecked())
+        f.addRow("", self.dxe_puls)
         v.addLayout(f)
         lay.addWidget(g)
 
@@ -283,6 +288,10 @@ class Reiter(QScrollArea):
         probe.clicked.connect(self._probe)
         zz.addSpacing(16)
         zz.addWidget(probe)
+        abc = QPushButton("Alphabet")
+        abc.setToolTip("Das ganze Buchstabieralphabet anhören (Alfa, Bravo, Charlie …)")
+        abc.clicked.connect(self._alphabet)
+        zz.addWidget(abc)
         f.addRow("Klang:", zz)
         if sp is not None and sp.fehler:
             f.addRow("", QLabel(sp.fehler))
@@ -297,6 +306,9 @@ class Reiter(QScrollArea):
         self.landneben = QCheckBox("Land neben dem Rufzeichen, z. B. DN9REH [Germany]")
         self.landneben.setChecked(bool(m.get("LandNebenCall", True)))
         f.addRow(self.landneben)
+        self.fahnespalte = QCheckBox("Fahnen in einer Reihe untereinander (vor der Nachricht statt vor dem Rufzeichen)")
+        self.fahnespalte.setChecked(bool(m.get("FahneSpalte", True)))
+        f.addRow(self.fahnespalte)
         lay.addWidget(g)
 
         # --- Uhrzeit ---
@@ -376,12 +388,39 @@ class Reiter(QScrollArea):
         f.addRow("Stationen zeigen, gehört in den letzten:", self.alter)
         lay.addWidget(g)
 
+        # --- PSK Reporter: eigene Station ---
+        g = QGroupBox("PSK Reporter: Angaben zu deiner Station (stehen bei deinen Spots auf pskreporter.info)")
+        f = QFormLayout(g)
+        self.psk_ant = QLineEdit(m.get("Antenne", ""))
+        self.psk_ant.setPlaceholderText("z. B. Dipol 10 m Höhe, Vertikal, Endfed 20 m")
+        self.psk_ant.setMaxLength(100)
+        f.addRow("Antenne:", self.psk_ant)
+        rig_cat = self.app.cfg("Rig") or ""
+        self.psk_rig = QLineEdit(m.get("PSKRig", ""))
+        self.psk_rig.setPlaceholderText(("leer = " + rig_cat) if rig_cat and rig_cat != "None" else "z. B. IC-7300 100 W")
+        self.psk_rig.setMaxLength(100)
+        f.addRow("Funkgerät:", self.psk_rig)
+        f.addRow("", QLabel("Gilt, wenn in den Einstellungen → Reporting „PSK Reporter Spotting“ eingeschaltet ist."))
+        lay.addWidget(g)
+
         # --- Darstellung ---
         g = QGroupBox("Darstellung")
         f = QFormLayout(g)
         self.dunkel = QCheckBox("Dunkel (Polar Blau)")
         self.dunkel.setChecked(bool(m.get("Dunkel", False)))
         f.addRow(self.dunkel)
+        import dxm_anzeige
+        self.anzeige = QComboBox()
+        for key, name in dxm_anzeige.STILE:
+            self.anzeige.addItem(name, key)
+        self.anzeige.setCurrentIndex(max(0, self.anzeige.findData(dxm_anzeige.gueltig(m.get("AnzeigeStil", dxm_anzeige.VORGABE)))))
+        self.anzeige.setToolTip("Aussehen der großen Frequenzanzeige und der Uhr im Hauptfenster.\n"
+                                "Schnell umschalten: rechte Maustaste auf der Anzeige.")
+        za = QHBoxLayout()
+        za.addWidget(QLabel("Frequenzanzeige und Uhr:"))
+        za.addWidget(self.anzeige)
+        za.addStretch(1)
+        f.addRow(za)
         self.archiv = QCheckBox("Empfangenes nach einem Neustart wiederherstellen (Karte, Stationen, Bandaktivität – bis 24 Std.)")
         self.archiv.setChecked(bool(m.get("ArchivAn", True)))
         f.addRow(self.archiv)
@@ -435,6 +474,18 @@ class Reiter(QScrollArea):
         self.anrufer_min.setToolTip("Wer dich gerufen hat, bleibt so lange auf der Karte – auch wenn dort\n"
                                     "„Alter“ kürzer eingestellt ist. 0 = aus (wie alle anderen Stationen).")
         f.addRow("Anrufer auf der Karte halten:", self.anrufer_min)
+        self.psk_min = QComboBox()
+        self.psk_min.addItem("wie „Alter“ der Karte", 0)
+        for mi in (15, 30, 60, 120, 360, 1440):
+            self.psk_min.addItem(("%d Minuten" % mi) if mi < 60 else ("1 Stunde" if mi == 60 else "%d Stunden" % (mi // 60)), mi)
+        self.psk_min.setCurrentIndex(max(0, self.psk_min.findData(int(m.get("PSKMinuten", 0) or 0) if m.get("PSKMinutenV2") else 0)))
+        self.psk_min.setToolTip("So lange bleiben die Stationen, die dich laut PSK Reporter gehört haben, auf der Karte.\n"
+                                "„wie Alter“: gezählt ab der neuesten Meldung, weil PSK Reporter 5-10 Minuten verzögert liefert.\n"
+                                "Bei 5 Min. siehst du also die letzten 5 Minuten, die PSK Reporter schon kennt.")
+        f.addRow("PSK Reporter auf der Karte:", self.psk_min)
+        self.psk_hoerer = QCheckBox("PSK Reporter: auch Hörer/SDRs ohne Rufzeichen zeigen (z. B. „WESSEX“, „SWL-HOWA“)")
+        self.psk_hoerer.setChecked(bool(m.get("PSKHoerer", False)))
+        f.addRow(self.psk_hoerer)
         self.loc_pruefen = QCheckBox("Locator prüfen: passt er nicht zum Land des Rufzeichens (z. B. Japaner mit "
                                      "Locator im Atlantik), Station in der Landesmitte zeigen")
         self.loc_pruefen.setChecked(bool(m.get("LocatorPruefen", True)))
@@ -466,6 +517,18 @@ class Reiter(QScrollArea):
                              "Zone, kommt ein Hinweis – oder der Pwr-Regler wird je Aussendung um 1 dB zurückgenommen.\n"
                              "Hochgedreht wird nie von selbst.")
         f.addRow("ALC-Wächter:", self.alcw)
+        self.swrw = QComboBox()
+        for grenze, t in ((0.0, "aus"), (2.0, "bei SWR über 2,0"), (2.5, "bei SWR über 2,5 (wie WS)"), (3.0, "bei SWR über 3,0")):
+            self.swrw.addItem(t, grenze)
+        try:
+            jetzt = float(str(m.get("SWRGrenze", 2.5)).replace(",", "."))
+        except (TypeError, ValueError):
+            jetzt = 2.5
+        self.swrw.setCurrentIndex(max(0, self.swrw.findData(jetzt)))
+        self.swrw.setToolTip("Braucht CAT mit SWR-Anzeige (z. B. IC-7300). Liegt das SWR beim Senden oder Abstimmen\n"
+                             "zweimal hintereinander über der Grenze, wird sofort aufgehört und ein Hinweis gezeigt.\n"
+                             "Die erste Sekunde jeder Aussendung zählt nicht (Einschwingen).")
+        f.addRow("Senden stoppen:", self.swrw)
         self.sprache = QComboBox()
         self.sprache.addItem("Deutsch", "de")
         self.sprache.addItem("English", "en")
@@ -539,6 +602,15 @@ class Reiter(QScrollArea):
             self.spr_stimme.insertItem(i, name, "piper:" + pfad)
         self.spr_stimme.setCurrentIndex(max(0, self.spr_stimme.findData(aktuell)))
 
+    def _alphabet(self):
+        import dxm_sprache
+        sp = getattr(self.app, "sprecher", None)
+        if sp is None:
+            return
+        sp.einstellen(self.spr_stimme.currentData() or dxm_sprache.piper_vorgabe() or None,
+                      self.spr_tempo.value(), self.spr_laut.value())
+        sp.sagen(dxm_sprache.alphabet_text())
+
     def _probe(self):
         import dxm_sprache
         sp = getattr(self.app, "sprecher", None)
@@ -558,6 +630,7 @@ class Reiter(QScrollArea):
         m = self.app.E.m
         m["TonDXE"], m["TonDXEDatei"] = self.dxe_ton.isChecked(), self.dxe_datei.currentData() or ""
         m["Spr_TonDXE"], m["DXEFarbe"] = self.dxe_spr.isChecked(), self.dxe_farbe.isChecked()
+        m["DXEPuls"] = self.dxe_puls.isChecked()
         m["SprAn"] = self.spr_an.isChecked()
         for k, cb in self.spr_was.items():
             m["Spr_" + k] = cb.isChecked()
@@ -577,6 +650,8 @@ class Reiter(QScrollArea):
         m["TonNurCQ"] = self.nur_cq.isChecked()
         m["FalseDecodes"] = self.falsch.isChecked()
         m["LandNebenCall"] = self.landneben.isChecked()
+        m["FahneSpalte"] = self.fahnespalte.isChecked()
+        m["AnzeigeStil"] = self.anzeige.currentData()
         m["KarteStil"] = self.stil.currentData()
         m["KarteGrau"], m["KarteZeiten"], m["KarteNamen"] = self.grau.isChecked(), self.zeiten.isChecked(), self.namen.isChecked()
         m["KarteAlter"] = self.alter.currentData()
@@ -590,9 +665,19 @@ class Reiter(QScrollArea):
         m["RxNurMich"] = self.rxnurmich.isChecked()
         m["SofortAntworten"] = self.sofort.isChecked()
         m["AnruferMinuten"] = self.anrufer_min.value()
+        m["PSKMinuten"] = self.psk_min.currentData()
+        m["PSKMinutenV2"] = True
+        m["PSKHoerer"] = self.psk_hoerer.isChecked()
+        m["Antenne"] = self.psk_ant.text().strip()
+        m["PSKRig"] = self.psk_rig.text().strip()
+        try:
+            self.app.empfang_einstellen()          # PSK Reporter bekommt die neuen Angaben sofort
+        except Exception:
+            pass
         m["LocatorPruefen"] = self.loc_pruefen.isChecked()
         m["SendeGrenze"] = self.sendegrenze.currentData()
         m["ALCWaechter"] = self.alcw.currentData()
+        m["SWRGrenze"] = self.swrw.currentData()
         if getattr(self.app, "cbAutoALC", None) is not None:
             self.app.cbAutoALC.blockSignals(True)
             self.app.cbAutoALC.setChecked(m["ALCWaechter"] == "auto")

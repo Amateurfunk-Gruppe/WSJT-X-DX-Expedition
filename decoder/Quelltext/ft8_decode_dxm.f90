@@ -77,7 +77,7 @@ contains
 
     la8=.true.
     if(nzhsym .eq. 41) jseq=mod(nutc/5,2)
-    if(nutc0.eq.-1) then
+    if(nutc0.eq.-1 .and. .not.dxm_a7_geladen) then   !DX-Monitor: a7-Daten aus Datei behalten
        msg0=' '
        dt0=0.
        f0=0.

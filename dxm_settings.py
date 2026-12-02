@@ -52,6 +52,11 @@ class EinstellungenDialog(QDialog):
             self.hamlib_update = dxm_hamlib.HamlibUpdate(self, app)
         except Exception as e:
             app.status("Hamlib-Update: %s" % e)
+        try:
+            import dxm_dateien                   # CTY.DAT und CALL3.TXT herunterladen wie WSJT-X
+            self.dateien = dxm_dateien.DateienDownload(self, app)
+        except Exception as e:
+            app.status("Dateien-Download: %s" % e)
         self._hell_machen()
         bb = self.findChild(QDialogButtonBox)
         if bb:
@@ -174,6 +179,11 @@ class EinstellungenDialog(QDialog):
 
     def _fuellen(self):
         c = self.c
+        # Vorgaben wie WSJT-X, wenn noch nichts eingestellt ist (sonst würde OK den UDP-Server abschalten)
+        if not str(c.get("UDPServer", "") or "").strip() and str(c.get("UDPServerPort", "") or "0").strip() in ("", "0"):
+            c["UDPServer"], c["UDPServerPort"] = "127.0.0.1", "2237"
+        if not str(c.get("UDPTTL", "") or "").strip():
+            c["UDPTTL"] = "1"
         for name, (key, meth) in self.map.items():
             if key in c:
                 self._set(name, meth, c[key])

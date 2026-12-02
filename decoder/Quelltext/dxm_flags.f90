@@ -6,4 +6,6 @@ module dxm_flags
   integer :: dxm_kind = 0
   integer :: dxm_nsync = 0
   real    :: dxm_snr = 0.0
+! a7-Daten (Decodes der vorigen Perioden) aus einer Datei geladen: nicht beim ersten Aufruf loeschen
+  logical :: dxm_a7_geladen = .false.
 end module dxm_flags

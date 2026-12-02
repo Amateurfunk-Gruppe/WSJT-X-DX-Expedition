@@ -46,7 +46,13 @@ def lesen(pfad, ab_byte=0):
         return [], ab_byte
     fertig = text[:ende + 5]
     groesse = ab_byte + len(fertig.encode("utf-8")) if ab_byte else len(roh)
-    return list(dxm_log.adif_records(fertig)), groesse
+    recs = list(dxm_log.adif_records(fertig))
+    try:
+        import dxm_lotw                           # LoTW-Bestätigungen ergänzen (nur im Speicher)
+        dxm_lotw.ergaenzen(recs)
+    except Exception:
+        pass
+    return recs, groesse
 
 
 def zeit(rec):

@@ -12,6 +12,7 @@ import sys
 import time
 
 import dxm_zeit
+import dxm_anzeige
 import traceback
 from datetime import datetime, timezone
 
@@ -189,7 +190,9 @@ class MainWindow(QMainWindow, SendeSteuerung):
         uic.loadUi(os.path.join(HIER, "ui", "mainwindow.ui"), self)
         self.E = Einstellungen()
         self.lang = self.E.m.get("Sprache", "de")
-        self.cty = dxm_cty.Cty(os.path.join(HIER, "cty.dat"), os.path.join(HIER, "meta.json"))
+        import dxm_dateien                      # neuere cty.dat: heruntergeladene (Einstellungen → Dateien) oder mitgelieferte
+        self.cty_pfad = dxm_dateien.cty_pfad()
+        self.cty = dxm_cty.Cty(self.cty_pfad, os.path.join(HIER, "meta.json"))
         self.logbook = dxm_log.LogBook(self.cty)
         self.alert_types = set()
         self.cq_only = False
@@ -221,6 +224,26 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self._extras_improved()
         self._senden_einrichten()
         self._modi_einrichten()
+        try:
+            from dxm_hopping import BandHopping         # Band-Hopping wie WS (Menü Werkzeuge)
+            self.hopping = BandHopping(self, self.band_hopping_label)
+        except Exception as e:
+            log("Band-Hopping nicht verfügbar: %s" % e)
+        try:
+            import dxm_cloudlog                          # Cloudlog / Wavelog (Datei → Log-Upload)
+            self.cloudlog = dxm_cloudlog.Cloudlog(self.E, log)
+            self.cloudlog.meldung.connect(lambda t: self.status(t, 10000))
+        except Exception as e:
+            self.cloudlog = None
+            log("Cloudlog nicht verfügbar: %s" % e)
+        self.udp = None
+        try:
+            import dxm_udp                               # UDP-Schnittstelle wie WSJT-X (GridTracker, JTAlert …)
+            self.udp = dxm_udp.UdpSchnittstelle(self, log)
+            self.decodedTextBrowser.erased.connect(lambda: self.udp.clear(0))
+            self.decodedTextBrowser2.erased.connect(lambda: self.udp.clear(1))
+        except Exception as e:
+            log("UDP-Schnittstelle nicht verfügbar: %s" % e)
         for k in ("txb4", "txrb4"):
             b = getattr(self, k, None)
             if b is not None and hasattr(b, "doubleClicked"):
@@ -404,6 +427,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.mainTabs.addTab(rolle, "Gesucht && Alarm")
         from dxm_dxkalender import DXKalender          # DX-Kalender (NG3K, IZ5CML): Liste „DX-Expeditionen“ aktuell halten
         self.dxkalender = DXKalender(self)
+
         self.alarm.kalender_status()
         # Info-Fenster für Bandaktivität / Rx-Frequenz (Maus 2 Sekunden auf einer Zeile)
         from dxm_popup import StationPopup
@@ -472,8 +496,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.dt_werte = []
         sb.addWidget(self.dt_label)
         self.band_hopping_label = lab(80)
-        if self.cfg_bool("PWRandSWR"):
-            sb.addPermanentWidget(self.band_hopping_label)
+        sb.addPermanentWidget(self.band_hopping_label)        # Band-Hopping (dxm_hopping), sonst versteckt
+        self.band_hopping_label.hide()
         from PyQt5.QtWidgets import QPushButton
         self.qrzKnopf = QPushButton()          # QRZ-Upload, wird in _qrz_starten eingerichtet
         sb.addPermanentWidget(self.qrzKnopf)
@@ -488,6 +512,37 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.config_label.setVisible(self.E.m.get("Konfiguration", "Default") != "Default")
         wd = self.cfg_int("TxWatchdog", 6)
         self.watchdog_label.setText(" WD:%dm " % wd if wd else "")
+
+    def _knopf_1500(self):
+        """Knopf „1500“ zwischen ▲ und ▼: setzt Tx und Rx zurück auf 1500 Hz."""
+        from PyQt5.QtWidgets import QLayout
+        def suche(lay):
+            for i in range(lay.count()):
+                it = lay.itemAt(i)
+                if it.widget() is self.pbT2R:
+                    return lay
+                if it.layout():
+                    r = suche(it.layout())
+                    if r:
+                        return r
+            return None
+        eltern = self.pbT2R.parentWidget()
+        lay = suche(eltern.layout()) if eltern and eltern.layout() else None
+        self.pb1500 = QPushButton("1500", eltern)
+        self.pb1500.setToolTip("Tx und Rx auf 1500 Hz zurücksetzen")
+        self.pb1500.setSizePolicy(self.pbT2R.sizePolicy())
+        self.pb1500.setMinimumHeight(self.pbT2R.minimumHeight())
+        self.pb1500.clicked.connect(self._auf_1500)
+        if lay is not None:
+            i = lay.indexOf(self.pbT2R)
+            j = lay.indexOf(self.pbR2T)
+            lay.insertWidget(max(i, j) if min(i, j) >= 0 else i + 1, self.pb1500)
+        else:
+            self.pb1500.hide()
+
+    def _auf_1500(self):
+        self.TxFreqSpinBox.setValue(1500)
+        self.RxFreqSpinBox.setValue(1500)
 
     def _modus_ft8(self):
         """MainWindow::on_actionFT8_triggered() und displayWidgets() aus WSJT-X."""
@@ -569,8 +624,22 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.actionLandNeben.setChecked(bool(self.E.m.get("LandNebenCall", True)))
         self.actionLandNeben.setToolTip("Fahne, Rufzeichen und [Land] direkt nebeneinander, z. B. DN9REH [Germany]")
         self.actionLandNeben.toggled.connect(lambda an: (self.E.m.__setitem__("LandNebenCall", an), self.E.speichern()))
+        ap = getattr(self, "actionEnable_AP_FT8", None)
+        if ap is not None:                        # Dekodieren → Enable AP (FT8), wie WSJT-X
+            ap.setCheckable(True)
+            ap.setChecked(bool(self.E.m.get("FT8AP", True)))
+            ap.setToolTip("A-priori-Dekodierung (FT8) wie WSJT-X: nutzt dein Rufzeichen, das DX-Rufzeichen und den\n"
+                          "QSO-Stand, um sehr schwache Antworten zu dekodieren (in der Bandaktivität „a1“…„a6“).\n"
+                          "Aus: wie die Vorgabe in WSJT-X – weniger schwache Decodes, keine Phantom-Anrufer.")
+            ap.toggled.connect(self.ap_umschalten)
+        self._mtd_menue()
+        self.actionFahneSpalte = QAction("Fahnen in einer Reihe", self, checkable=True)
+        self.actionFahneSpalte.setChecked(bool(self.E.m.get("FahneSpalte", True)))
+        self.actionFahneSpalte.setToolTip("Fahnen untereinander vor der Nachricht statt vor dem Rufzeichen (gilt für neue Zeilen)")
+        self.actionFahneSpalte.toggled.connect(lambda an: (self.E.m.__setitem__("FahneSpalte", an), self.E.speichern()))
         self.menuView.addSeparator()
         self.menuView.addAction(self.actionLandNeben)
+        self.menuView.addAction(self.actionFahneSpalte)
         self.actionQrz = QAction("QRZ.com-Logbuch …", self)
         self.actionQrz.triggered.connect(self.qrz_dialog)
         self.menuFile.insertAction(self.actionSettings, self.actionQrz)
@@ -634,6 +703,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.RxFreqSpinBox.valueChanged.connect(self._rx_changed)
         self.pbT2R.clicked.connect(lambda: self.RxFreqSpinBox.setValue(self.TxFreqSpinBox.value()))
         self.pbR2T.clicked.connect(lambda: self.TxFreqSpinBox.setValue(self.RxFreqSpinBox.value()))
+        self._knopf_1500()
         self.lookupButton.clicked.connect(self.nachschlagen)
         self.ignoreButton.clicked.connect(self.ignorieren)
         self.cbCQonly.toggled.connect(lambda b: setattr(self, "cq_only", b))
@@ -672,6 +742,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         # Log-Upload zu LoTW, DCL, eQSL, Club Log, QRZ.com und Log-Export in mehreren Formaten
         import dxm_upload
         self.upload = dxm_upload.Upload(self)
+        import dxm_lotw                      # LoTW automatisch: senden und Bestätigungen holen
+        self.lotw_auto = dxm_lotw.LotwAuto(self)
         self.qrzKnopf.clicked.connect(self.log_upload)
         self.qrz.neues_qso.connect(lambda r: self._qrz_zaehler())
         self.qrz.neues_qso.connect(lambda r: self.logbuch.neues_qso(r) if hasattr(self, "logbuch") else None)
@@ -970,6 +1042,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         call = self.dxCallEntry.text().strip().upper()
         grid = self.dxGridEntry.text().strip().upper()
         self.E.m["DXcall"], self.E.m["DXgrid"] = call, grid
+        if getattr(self, "empfang", None):
+            self.empfang.setzen({"dx_call": call, "dx_grid": grid})     # für die AP-Dekodierung (wie WSJT-X)
         t = ""
         a, b = dxm_cty.grid_to_ll(self.my_grid), dxm_cty.grid_to_ll(grid)
         if a and b:
@@ -1090,6 +1164,17 @@ class MainWindow(QMainWindow, SendeSteuerung):
         cur.select(cur.LineUnderCursor)
         self.zeile_uebernehmen(cur.selectedText(), mods)
 
+    def wasserfall_qso(self, call, df):
+        """Doppelklick auf ein Rufzeichen im Wasserfall (wie WS): die letzte Nachricht dieser Station
+        übernehmen wie beim Doppelklick in der Bandaktivität."""
+        s = self.karte.stationen.get(call) if getattr(self, "karte", None) else None
+        if not s:
+            self.status("%s: keine Nachricht mehr gespeichert." % call)
+            return
+        line = "%s %3d %4.1f %4d ~  %s" % (time.strftime("%H%M%S", time.gmtime(s["t"])), int(s.get("snr", 0)),
+                                         float(s.get("dt") or 0.0), int(s.get("df", df)), s["msg"])
+        self.zeile_uebernehmen(line)
+
     def zeile_uebernehmen(self, line, mods=Qt.NoModifier):
         """Eine Zeile aus Bandaktivität / Rx-Frequenz übernehmen (Knopf „Übernehmen“ im Info-Fenster):
         Rufzeichen, Locator, Rapport, Frequenz, Periode und Tx-Schritt wie beim Doppelklick in WSJT-X."""
@@ -1144,6 +1229,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
 
     def empfang_einstellen(self):
         if not self.empfang:
+            self.psk_einstellen()
             return
         self.empfang.setzen({"aktiv": self.monitoring, "geraet": self.cfg("SoundInName"), "dial": self.dial, "call": self.my_call,
                              "grid": self.my_grid, "tiefe": int(self.E.m.get("NDepth") or 3) & 3 or 3, "rx_df": self.rx_freq,
@@ -1151,10 +1237,131 @@ class MainWindow(QMainWindow, SendeSteuerung):
                              "mode": self.mode, "periode": self.TRperiod, "sub": getattr(self, "submode", 0),
                              "ftol": self.sbFtol.value() if self.sbFtol.isVisible() else 0,
                              "dx_call": self.dxCallEntry.text().strip().upper(),
-                             "dx_grid": self.dxGridEntry.text().strip().upper()})
+                             "dx_grid": self.dxGridEntry.text().strip().upper(),
+                             "ap": 1 if self.E.m.get("FT8AP", True) else 0, "fortschritt": self.qso_fortschritt(),
+                             "mtd": 1 if self.E.m.get("MTD", False) else 0, "mtd_param": self.mtd_parameter()})
+        self.psk_einstellen()
+
+    def qso_fortschritt(self):
+        """Stand des QSOs wie m_QSOProgress in WSJT-X: 0 CQ (Tx6), 1 Tx1 … 5 Tx5 – für die AP-Dekodierung."""
+        return {6: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5}.get(getattr(self, "ntx", 6), 0)
+
+    def ap_umschalten(self, an):
+        """Menü Dekodieren → „Enable AP“ (FT8): wie WSJT-X, hier aber standardmäßig an."""
+        self.E.m["FT8AP"] = bool(an)
+        self.E.speichern()
+        self.empfang_einstellen()
+        self.status("AP-Dekodierung (FT8) %s." % ("an" if an else "aus"))
+
+    # ----- FT8-Mehrkern-Decoder (Menü Decode wie WS) -----
+    MTD_GRUPPEN = {          # Schlüssel: (Aktionen in der Reihenfolge der Werte, Werte)
+        "threads": (["actionMTAuto"] + ["actionMT%d" % i for i in range(1, 13)], list(range(0, 13))),
+        "zyklen": (["actionDecFT8cycles1", "actionDecFT8cycles2", "actionDecFT8cycles3"], [1, 2, 3]),
+        "rx_empf": (["actionRXfLow", "actionRXfMedium", "actionRXfHigh"], [1, 2, 3]),
+        "empf": (["actionFT8SensMin", "actionlowFT8thresholds", "actionFT8subpass"], [1, 2, 3]),
+    }
+    MTD_VORGABE = {"threads": 0, "zyklen": 3, "rx_empf": 2, "empf": 3}
+
+    def mtd_parameter(self):
+        p = {}
+        for k, v in self.MTD_VORGABE.items():
+            try:
+                p[k] = int(self.E.m.get("MTD_" + k, v))
+            except (TypeError, ValueError):
+                p[k] = v
+        p["breit_dx"] = bool(self.E.m.get("MTD_breit_dx", False))
+        p["dupes_aus"] = bool(self.E.m.get("MTD_dupes_aus", True))
+        return p
+
+    def _mtd_menue(self):
+        """Decode → „Use multithreaded FT8 decoder“ und Decode → Parameters wie in WS 3.2.1.
+
+        Der Mehrkern-Decoder ist jt9 -8 -M aus der WS- bzw. WSJT-X-Installation (ab WSJT-X 3.0).
+        Fehlt er oder läuft er nicht, dekodiert der eigene Decoder wie bisher."""
+        haupt = getattr(self, "actionUse_multithreaded_FT8_decoder", None)
+        if haupt is None:
+            return
+        haupt.setCheckable(True)
+        haupt.setChecked(bool(self.E.m.get("MTD", False)))
+        haupt.setToolTip("FT8 mit dem Mehrkern-Decoder aus WS/WSJT-X (jt9 -M): verteilt die Dekodierung auf\n"
+                         "mehrere Prozessorkerne und dekodiert in bis zu drei Durchgängen. Braucht eine installierte\n"
+                         "WS- oder WSJT-X-Version ab 3.0. Fehlt sie, dekodiert der eigene Decoder wie bisher.")
+        haupt.toggled.connect(self.mtd_umschalten)
+        p = self.mtd_parameter()
+        for k, (namen, werte) in self.MTD_GRUPPEN.items():
+            grp = QActionGroup(self)
+            grp.setExclusive(True)
+            for n, v in zip(namen, werte):
+                a = getattr(self, n, None)
+                if a is None:
+                    continue
+                grp.addAction(a)
+                a.setCheckable(True)
+                a.setChecked(v == p[k])
+                a.triggered.connect(lambda _=False, k=k, v=v: self._mtd_setzen(k, v))
+        tipps = {"actionFT8SensMin": "Normale Schwellen, ohne Zusatzdurchgang (schnell, wenig Fehldecodes)",
+                 "actionlowFT8thresholds": "Niedrigere Schwellen: mehr schwache Signale",
+                 "actionFT8subpass": "Niedrigere Schwellen und Zusatzdurchgang: die meisten Decodes (Vorgabe)",
+                 "actionRXfLow": "Empfindlichkeit um die Rx-Frequenz: niedrig",
+                 "actionRXfMedium": "Empfindlichkeit um die Rx-Frequenz: mittel (Vorgabe)",
+                 "actionRXfHigh": "Empfindlichkeit um die Rx-Frequenz: hoch (mehr schwache Antworten, mehr Fehldecodes)",
+                 "actionMTAuto": "Anzahl der Kerne automatisch – ein bis drei Kerne bleiben für das Programm frei"}
+        for n, t in tipps.items():
+            a = getattr(self, n, None)
+            if a is not None:
+                a.setToolTip(t)
+        for n, k in (("actionFT8WidebandDXCallSearch", "breit_dx"), ("actionHide_FT8_dupe_messages", "dupes_aus")):
+            a = getattr(self, n, None)
+            if a is None:
+                continue
+            a.setCheckable(True)
+            a.setChecked(p[k])
+            a.toggled.connect(lambda an, k=k: self._mtd_setzen(k, bool(an)))
+        breit = getattr(self, "actionFT8WidebandDXCallSearch", None)
+        if breit is not None:
+            breit.setToolTip("Sucht das DX-Rufzeichen auf dem ganzen Band, nicht nur um die Rx-Frequenz")
+        # „Decoder start“ steuert in WS, wann im Live-Betrieb dekodiert wird. Hier wird die fertige Periode
+        # auf einmal dekodiert (immer bis zum Periodenende), darum ausgeblendet.
+        start = getattr(self, "menuDecoder_start", None)
+        if start is not None:
+            start.menuAction().setVisible(False)
+        menue = getattr(self, "menuParameters", None)
+        if menue is not None:
+            menue.setEnabled(haupt.isChecked())
+            haupt.toggled.connect(menue.setEnabled)
+
+    def _mtd_setzen(self, k, v):
+        self.E.m["MTD_" + k] = v
+        self.E.speichern()
+        self.empfang_einstellen()
+
+    def mtd_umschalten(self, an):
+        self.E.m["MTD"] = bool(an)
+        self.E.speichern()
+        self.empfang_einstellen()
+        if an:
+            import dxm_modi
+            prog = dxm_modi.jt9_mtd()
+            if prog:
+                self.status("FT8: Mehrkern-Decoder an (%s)." % prog)
+            else:
+                self.status("FT8: Mehrkern-Decoder an – aber kein jt9 mit Mehrkern-Decoder gefunden (WS oder "
+                            "WSJT-X ab 3.0). Es dekodiert weiter der eigene Decoder.")
+        else:
+            self.status("FT8: eigener Decoder.")
+
+    def psk_einstellen(self):
         if self.psk:
             self.psk.setzen(self.cfg_bool("PSKReporter"), self.cfg_bool("PSKReporterTCPIP"), self.my_call, self.my_grid,
-                            self.E.m.get("Antenne", ""), "WSJT-X DX Expedition v" + VERSION)
+                            self.E.m.get("Antenne", ""), "WSJT-X DX Expedition v" + VERSION, self._psk_rig())
+
+    def _psk_rig(self):
+        """Funkgerät für PSK Reporter: eigener Text oder der Funkgerätename aus den CAT-Einstellungen."""
+        r = (self.E.m.get("PSKRig") or "").strip()
+        if not r:
+            r = self.cfg("Rig") or ""
+            r = "" if r in ("None", "Keines", "") else r
+        return r
 
     def _ereignis(self, art, d):
         try:
@@ -1231,6 +1438,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         band = band_of(int(d.get("dial") or self.dial))
         self._archiv_merken(d, band)
         self._zeile_zeigen(d, band)
+        if getattr(self, "udp", None):
+            self.udp.decode(d)
         try:
             self.auto_seq(d)
         except Exception as e:
@@ -1480,6 +1689,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
             self._dx_changed()
             wd = self.cfg_int("TxWatchdog", 6)
             self.watchdog_label.setText(" WD:%dm " % wd if wd else "")
+            if getattr(self, "udp", None):
+                self.udp.einstellen()                   # UDP-Server / Port geändert
 
     # ---------- Einstellungen der ersten Version (Reiter „DX Expedition“) ----------
     def extras_anwenden(self, dunkel):
@@ -1498,6 +1709,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
             cb.setChecked(bool(m.get(key, True)))
         k.alter.setCurrentIndex(max(0, k.alter.findData(int(m.get("KarteAlter", 15)))))
         self.actionLandNeben.setChecked(bool(m.get("LandNebenCall", True)))
+        self.actionFahneSpalte.setChecked(bool(m.get("FahneSpalte", True)))
+        self.anzeige_stil()
         if dunkel != bool(m.get("Dunkel")):
             self.actionUse_Dark_Style.setChecked(dunkel)
         k.aktualisieren()
@@ -1521,8 +1734,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
             gehoert.add(schluessel)
         spr = m.get("SprAn", False)
         arten = []
-        if self.my_call and worte and worte[0] == self.my_call:
-            arten.append("TonMich")
+        if self.my_call and worte and worte[0] == self.my_call and not dxm_cty.phantom_anrufer(self.cty, call, grid):
+            arten.append("TonMich")          # Falschdekodierung (ohne Land, Locator weit daneben): kein Alarm
         dxe = self.dxe_sender(d["msg"])
         if dxe:
             call = dxe
@@ -1584,6 +1797,19 @@ class MainWindow(QMainWindow, SendeSteuerung):
             if a and p:
                 text += ". %d Kilometer" % int(round(dxm_cty.dist_az(a, p)[0], -1))
         return text
+
+    def cty_neu_laden(self):
+        """Nach dem Herunterladen einer neuen cty.dat: Länder sofort neu, ohne Neustart."""
+        import dxm_dateien
+        pfad = dxm_dateien.cty_pfad()
+        neu = dxm_cty.Cty(pfad, os.path.join(HIER, "meta.json"))
+        self.cty_pfad, self.cty = pfad, neu
+        if hasattr(self.logbook, "cty"):
+            self.logbook.cty = neu
+        for cache in (getattr(dxm_cty, "_PRUEF_CACHE", None), getattr(dxm_cty, "_LAND_CACHE", None)):
+            if isinstance(cache, dict):
+                cache.clear()
+        log("cty.dat neu geladen: %s (Version %s)" % (pfad, neu.version))
 
     # ---------- DX-Expeditionen ----------
     def dx_expedition(self, call):
@@ -1730,13 +1956,21 @@ class MainWindow(QMainWindow, SendeSteuerung):
         # Mausrad über der Frequenzanzeige: 1 kHz je Raste
         self.labDialFreq.installEventFilter(self)
         self.labDialFreq.setToolTip("Mausrad: Frequenz in 1-kHz-Schritten verstellen")
-        # Frequenzanzeige größer, Schrift wie im ÄTHERWACHT-Display (Arial fett), mehr Höhe (Farben wie bisher)
+        # Frequenzanzeige größer, Schrift wie im ÄTHERWACHT-Display (Arial fett), mehr Höhe;
+        # Farben nach dem gewählten Anzeige-Stil (rechte Maustaste auf der Anzeige)
         self.labDialFreq.setMinimumHeight(80)
         self._freq_schrift(36)
-        self.labUTC.setStyleSheet("QLabel{font-family:Arial, Helvetica, sans-serif; font-size:30px; font-weight:bold;"
-                                  " color:yellow; background-color:black; border-radius:4px; padding:4px 8px}")
+        if not self.E.m.get("AnzeigeStilV2"):           # einmalig: neue Vorgabe „Automatisch“
+            self.E.m["AnzeigeStilV2"] = True
+            self.E.m["AnzeigeStil"] = "auto"
+        self.labUTC.setStyleSheet(dxm_anzeige.uhr_qss(self.E.m.get("AnzeigeStil", dxm_anzeige.VORGABE),
+                                                      bool(self.E.m.get("Dunkel"))))
         self.labUTC.setMinimumHeight(50)
-        self.labUTC.setToolTip("Datum und Uhrzeit in UTC")
+        self.labUTC.setToolTip("Datum und Uhrzeit in UTC\nRechte Maustaste: Aussehen der Anzeige")
+        self.labDialFreq.setToolTip("Mausrad: Frequenz in 1-kHz-Schritten verstellen\nRechte Maustaste: Aussehen der Anzeige")
+        for lab in (self.labDialFreq, self.labUTC):
+            lab.setContextMenuPolicy(Qt.CustomContextMenu)
+            lab.customContextMenuRequested.connect(lambda pos, l=lab: self._anzeige_menue(l, pos))
         self._linke_spalte_umbauen()
 
     def _nachschlagen(self, url, seite):
@@ -1790,13 +2024,37 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 w.setMaximumHeight(46)
 
     def _freq_schrift(self, px):
-        """Frequenzanzeige: Arial fett in px Bildpunkten, gelb auf schwarz (rot außerhalb des Bandes)."""
+        """Frequenzanzeige: Arial fett in px Bildpunkten, Farben nach Anzeige-Stil (rot außerhalb des Bandes)."""
         if getattr(self, "_freq_px", None) == px:
             return
         self._freq_px = px
-        self.labDialFreq.setStyleSheet("QLabel{font-family:Arial, Helvetica, sans-serif; font-size:%dpx; font-weight:bold;"
-                                       " color:yellow; background-color:black; border-radius:4px; padding:2px 8px}"
-                                       "QLabel[oob=\"true\"]{background-color:red}" % px)
+        self.labDialFreq.setStyleSheet(dxm_anzeige.freq_qss(self.E.m.get("AnzeigeStil", dxm_anzeige.VORGABE), px,
+                                                            bool(self.E.m.get("Dunkel"))))
+
+    def anzeige_stil(self, stil=None):
+        """Aussehen von Frequenzanzeige und Uhr setzen (None = gespeicherten Stil neu anwenden)."""
+        if stil is not None:
+            self.E.m["AnzeigeStil"] = dxm_anzeige.gueltig(stil)
+            self.E.speichern()
+        st = self.E.m.get("AnzeigeStil", dxm_anzeige.VORGABE)
+        px = getattr(self, "_freq_px", None) or 36
+        self._freq_px = None
+        self._freq_schrift(px)
+        self.labUTC.setStyleSheet(dxm_anzeige.uhr_qss(st, bool(self.E.m.get("Dunkel"))))
+
+    def _anzeige_menue(self, lab, pos):
+        from PyQt5.QtWidgets import QActionGroup, QMenu
+        menue = QMenu(self)
+        menue.addSection("Aussehen der Anzeige")
+        grp = QActionGroup(menue)
+        jetzt = dxm_anzeige.gueltig(self.E.m.get("AnzeigeStil", dxm_anzeige.VORGABE))
+        for key, name in dxm_anzeige.STILE:
+            act = menue.addAction(name)
+            act.setCheckable(True)
+            act.setChecked(key == jetzt)
+            grp.addAction(act)
+            act.triggered.connect(lambda _=False, k=key: self.anzeige_stil(k))
+        menue.exec_(lab.mapToGlobal(pos))
 
     def eventFilter(self, obj, e):
         from PyQt5.QtCore import QEvent as _E
@@ -1974,6 +2232,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
             self.smeter.update()
         for b in (self.decodedTextBrowser, self.decodedTextBrowser2):
             b.farben_pruefen()
+        self.anzeige_stil()                       # „Automatisch“: Frequenzanzeige und Uhr wechseln mit
         self.setze_dial(self.dial, still=True)
         if self.karte:
             self.karte.neu_zeichnen()
@@ -2205,6 +2464,11 @@ class MainWindow(QMainWindow, SendeSteuerung):
 
     def closeEvent(self, e):
         self._beenden = True
+        if getattr(self, "udp", None):
+            try:
+                self.udp.schliessen()
+            except Exception:
+                pass
         if self._karte_fenster is not None:
             self._karte_fenster.close()
         try:

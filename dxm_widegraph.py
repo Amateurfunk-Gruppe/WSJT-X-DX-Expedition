@@ -53,6 +53,7 @@ class WideGraph(QDialog):
         self.cbControls.setChecked(m.get("WfControls", True))
         p.rxClicked.connect(lambda f: app.RxFreqSpinBox.setValue(f) or (not app.cbHoldTxFreq.isChecked() and app.TxFreqSpinBox.setValue(f)))
         p.txClicked.connect(lambda f: app.TxFreqSpinBox.setValue(f))
+        p.rufzeichenDoppelklick.connect(lambda call, f: app.wasserfall_qso(call, f))   # wie WS: Doppelklick = QSO
         # Zeitstempel (Aus/Links/Rechts) wie WSJT-X, mit Band wie WS 3.2.1
         self.timestampComboBox.setCurrentIndex(int(m.get("WfZeit", 2)))
         p.zeitstempel = self.timestampComboBox.currentIndex()

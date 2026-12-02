@@ -91,6 +91,7 @@ class SendeSteuerung:
         import dxm_schutz
         self.schutz = dxm_schutz.SendeSchutz(self)
         self.cat.messwerte.connect(self.schutz.alc)
+        self.cat.messwerte.connect(self.schutz.swr)        # SWR-Wächter (auch beim Abstimmen)
         from PyQt5.QtWidgets import QLabel
         self.sendeAnteil = QLabel("")
         self.sendeAnteil.setToolTip("Sende-Anteil der letzten 10 Minuten. Grenze und Verhalten:\n"
@@ -572,6 +573,8 @@ class SendeSteuerung:
             except Exception:
                 pass
         self.ntx = n
+        if getattr(self, "empfang", None):      # QSO-Stand für die AP-Dekodierung (wie WSJT-X)
+            self.empfang.setzen({"fortschritt": self.qso_fortschritt()})
         getattr(self, "txrb%d" % n).setChecked(True)
 
     def _jetzt(self, n):
@@ -768,6 +771,8 @@ class SendeSteuerung:
 
     def _tx_beginn(self, gesendet):
         self._tx_msg_gesendet = gesendet
+        if getattr(self, "schutz", None):
+            self.schutz.swr_start()
         if getattr(self, "schutz", None) and not self.tuneButton.isChecked():
             self.schutz.tx_start()
         if not self.tuneButton.isChecked():
@@ -786,6 +791,7 @@ class SendeSteuerung:
     def _tx_ende(self, gesendet, abgebrochen):
         if getattr(self, "schutz", None):
             self.schutz.tx_ende()
+            self.schutz.swr_ende()
         self.tx_status_label.setText(" " + self.tr("Receiving") + " ")
         self.tx_status_label.setStyleSheet("QLabel{color: #000000; background-color: #00ff00}")
         if self.tuneButton.isChecked():
@@ -863,6 +869,13 @@ class SendeSteuerung:
         if his != dx:
             # jemand antwortet auf mein CQ
             if self.ntx == 6 and (rest == "" or GRID4_RE.match(rest) or RPT_RE.match(rest)) and self.autoButton.isChecked():
+                if dxm_cty.phantom_anrufer(self.cty, his, rest if GRID4_RE.match(rest) else ""):
+                    try:                         # nicht auf eine Falschdekodierung antworten
+                        from dxmonitor import log
+                        log("Anruf von %s nicht beantwortet: vermutlich Falschdekodierung (%s)" % (his, d["msg"]))
+                    except Exception:
+                        pass
+                    return
                 self._anrufer.append(d)
                 self._cq_sofort_umschalten()
             return
@@ -1198,6 +1211,15 @@ class SendeSteuerung:
             QMessageBox.warning(self, "Loggen", "Konnte nicht ins Log schreiben: %s" % e)
             return False
         self.logbook.add(rec["CALL"], rec.get("GRIDSQUARE", ""), rec.get("BAND", ""), rec.get("SUBMODE") or rec.get("MODE") or "FT8")
+        self._letztes_qso = dict(rec)
+        if getattr(self, "cloudlog", None):               # Cloudlog / Wavelog (Datei → Log-Upload)
+            self.cloudlog.senden(rec)
+        if getattr(self, "udp", None):                    # QSO Logged + Logged ADIF an Logbuchprogramme (UDP)
+            try:
+                self.udp.qso_geloggt(rec)
+            except Exception as e:
+                from dxmonitor import log
+                log("UDP: QSO nicht gemeldet (%s)" % e)
         return True
 
 

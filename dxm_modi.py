@@ -190,6 +190,121 @@ def wsprd_zeilen(text, dial):
 
 
 # ---------------------------------------------------------------------------
+# FT8-Mehrkern-Decoder (MTD) aus WS bzw. WSJT-X 3.x: jt9 -8 -M
+# ---------------------------------------------------------------------------
+# Vorgaben wie im Menü Decode → Parameters von WS; start 4 („Late“): die ganze Periode auswerten
+MTD_VORGABE = {"threads": 0, "zyklen": 3, "rx_empf": 2, "empf": 3, "start": 4, "breit_dx": False, "dupes_aus": True}
+_mtd_cache = {}
+
+
+def jt9_mit_mtd(pfad):
+    """Kann dieses jt9 den Mehrkern-Decoder (Schalter -M)? Ältere Versionen (WSJT-X 2.x) können es nicht."""
+    if not pfad or not os.path.isfile(pfad):
+        return False
+    try:
+        schluessel = (pfad, os.path.getsize(pfad), os.path.getmtime(pfad))
+    except OSError:
+        return False
+    if schluessel not in _mtd_cache:
+        try:
+            with open(pfad, "rb") as f:
+                _mtd_cache[schluessel] = b"multithreadft8" in f.read()
+        except OSError:
+            _mtd_cache[schluessel] = False
+    return _mtd_cache[schluessel]
+
+
+def jt9_mtd():
+    """Pfad zum ersten jt9 mit Mehrkern-Decoder (eigener Ordner decoder, WS, WSJT-X) oder „“."""
+    if os.environ.get("DXM_JT9"):
+        return os.environ["DXM_JT9"] if jt9_mit_mtd(os.environ["DXM_JT9"]) else ""
+    exe = "jt9" + (".exe" if os.name == "nt" else "")
+    for ordner in [os.path.join(HIER, "decoder")] + _ws_bin_ordner():
+        p = os.path.join(ordner, exe)
+        if jt9_mit_mtd(p):
+            return p
+    p = shutil.which("jt9") or ""
+    return p if jt9_mit_mtd(p) else ""
+
+
+def allcall7(prog):
+    """ALLCALL7.TXT (Rufzeichenliste gegen Fehldecodes) liegt bei WS/WSJT-X neben jt9.exe oder unter share."""
+    basis = os.path.dirname(prog)
+    for p in (os.path.join(basis, "ALLCALL7.TXT"),
+              os.path.join(basis, "..", "share", "wsjtx", "ALLCALL7.TXT"),
+              os.path.join(basis, "..", "share", "ALLCALL7.TXT")):
+        if os.path.isfile(p):
+            return os.path.normpath(p)
+    return ""
+
+
+def ft8_mtd_aufruf(prog, e, wav, ordner, m=None):
+    """Kommandozeile für den Mehrkern-Decoder (jt9 -8 -M) im Dateimodus.
+
+    e: Empfangseinstellungen (tiefe, rx_df, fmin, fmax, call, grid, dx_call, dx_grid, ap, fortschritt),
+    m: Parameter wie im WS-Menü Decode → Parameters (siehe MTD_VORGABE)."""
+    p = dict(MTD_VORGABE)
+    p.update(m or {})
+
+    def zahl(k, lo, hi):
+        try:
+            return str(max(lo, min(hi, int(p.get(k, MTD_VORGABE[k])))))
+        except (TypeError, ValueError):
+            return str(MTD_VORGABE[k])
+
+    args = [prog, "-8", "-M", "-N", zahl("threads", 0, 12), "-C", zahl("zyklen", 1, 3), "-R", zahl("rx_empf", 1, 3),
+            "-E", zahl("empf", 1, 3), "-D", zahl("start", 0, 4),
+            "-p", "15", "-d", str(max(1, min(3, int(e.get("tiefe", 3) or 3)))),
+            "-f", str(int(e.get("rx_df", 1500))), "-L", str(int(e.get("fmin", 200))), "-H", str(int(e.get("fmax", 4000))),
+            "-a", ordner, "-t", ordner, "-e", os.path.dirname(prog)]
+    if p.get("dupes_aus", True):
+        args.append("-U")
+    if not p.get("breit_dx", True):
+        args.append("-Z")
+    # jt9 dekodiert im Dateimodus immer mit AP. „Enable AP“ aus heißt hier: eigenes Rufzeichen und
+    # DX-Rufzeichen nicht übergeben – dann gibt es keine AP-Decodes für diese beiden.
+    if int(e.get("ap", 1)):
+        call = (e.get("call") or "").strip().upper()
+        if call:
+            args += ["-c", call[:12]]
+            grid = (e.get("grid") or "").strip().upper()
+            if len(grid) >= 4:
+                args += ["-G", grid[:6]]
+        dx = ((e.get("dx_call") or "").split() or [""])[0].upper()
+        if dx:
+            args += ["-x", dx[:12]]
+            dxg = (e.get("dx_grid") or "").strip().upper()
+            if len(dxg) >= 4:
+                args += ["-g", dxg[:6]]
+        args += ["-Q", str(max(0, min(5, int(e.get("fortschritt", 0) or 0))))]
+    return args + [wav]
+
+
+def ft8_mtd_zeilen(text):
+    """Ausgabe von jt9 -8 (-M): „hhmmss snr  dt freq ~  Nachricht(37 Zeichen) aN“.
+
+    → (snr, dt, df, nachricht, ap, unsicher). ap: Nummer der AP-Art (a1 … a9) oder 0;
+    unsicher: AP-Decode mit geringer Güte (jt9 setzt dann „?“ an Stelle 37 der Nachricht)."""
+    out = []
+    for z in text.splitlines():
+        z = z.rstrip("\r\n")
+        m = ZEILE.match(z)
+        if not m or m.group(5) != "~":
+            continue
+        rest = z[m.start(6):]
+        msg37, annot = rest[:37], rest[37:].strip()
+        if len(rest) < 37:
+            msg37, annot = rest, ""
+        unsicher = msg37.endswith("?") and len(msg37) >= 37
+        msg = " ".join((msg37[:36] if unsicher else msg37).split())
+        if not msg:
+            continue
+        ap = int(annot[1]) if len(annot) == 2 and annot[0] == "a" and annot[1].isdigit() else 0
+        out.append((int(m.group(2)), float(m.group(3)), int(m.group(4)), msg, ap, unsicher))
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Senden
 # ---------------------------------------------------------------------------
 def tx_exe():

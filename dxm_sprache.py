@@ -19,6 +19,13 @@ ICAO = {"A": "Alfa", "B": "Bravo", "C": "Charlie", "D": "Delta", "E": "Echo", "F
         "V": "Victor", "W": "Whiskey", "X": "X-Ray", "Y": "Yankee", "Z": "Zulu"}
 ZIFFERN = {"0": "Null", "1": "Eins", "2": "Zwo", "3": "Drei", "4": "Vier", "5": "Fünf", "6": "Sechs",
            "7": "Sieben", "8": "Acht", "9": "Neun"}
+# Internationales Buchstabieralphabet so geschrieben, wie es klingen soll – eine deutsche Stimme
+# (Piper „Thorsten“, Windows „Hedda“) liest sonst „Mike“ als „Mi-ke“, „Charlie“ als „Char-lie“ usw.
+ICAO_LAUT = {"A": "Alfa", "B": "Bravo", "C": "Tschali", "D": "Delta", "E": "Ecko", "F": "Foxtrott", "G": "Golf",
+             "H": "Hotell", "I": "Indija", "J": "Dschuliett", "K": "Kilo", "L": "Lima", "M": "Maik",
+             "N": "Nowember", "O": "Osskar", "P": "Papa", "Q": "Kebeck", "R": "Romio", "S": "Sierra",
+             "T": "Tango", "U": "Juniform", "V": "Wiktor", "W": "Wisski", "X": "Eks-Rei", "Y": "Jänki",
+             "Z": "Suulu"}
 # Einzelbuchstaben so geschrieben, dass eine deutsche Stimme sie sauber ausspricht
 BUCHSTABE = {"A": "A", "B": "Be", "C": "Ze", "D": "De", "E": "E", "F": "Eff", "G": "Ge", "H": "Ha", "I": "I",
              "J": "Jott", "K": "Ka", "L": "Ell", "M": "Emm", "N": "Enn", "O": "O", "P": "Pe", "Q": "Ku",
@@ -162,8 +169,16 @@ def _b64aus(x):
         return x
 
 
-def rufzeichen_sprechen(call, art="buchstaben"):
-    """'DN9REH' -> 'De, Enn, Neun, Err, E, Ha' bzw. 'Delta November Neun Romeo Echo Hotel'."""
+def rufzeichen_sprechen(call, art="buchstaben", englisch=None):
+    """'DN9REH' -> 'De, Enn, Neun, Err, E, Ha' bzw. 'Delta November Neun Romeo Echo Hotel'.
+    Mit deutscher Stimme wird das Alphabet in Lautschrift geschrieben (ICAO_LAUT), mit englischer original."""
+    if englisch is None:
+        try:
+            import dxm_i18n
+            englisch = dxm_i18n.aktiv()
+        except Exception:
+            englisch = False
+    icao = ICAO if englisch else ICAO_LAUT
     teile = []
     for ch in call.upper():
         if ch.isdigit():
@@ -171,8 +186,13 @@ def rufzeichen_sprechen(call, art="buchstaben"):
         elif ch == "/":
             teile.append("Strich")
         elif ch.isalpha():
-            teile.append(ICAO.get(ch, ch) if art == "icao" else BUCHSTABE.get(ch, ch))
+            teile.append(icao.get(ch, ch) if art == "icao" else BUCHSTABE.get(ch, ch))
     return (" " if art == "icao" else ", ").join(teile)
+
+
+def alphabet_text():
+    """Zum Anhören: das ganze Buchstabieralphabet, so wie es beim Rufzeichen gesprochen wird."""
+    return ". ".join(ICAO_LAUT[b] for b in sorted(ICAO_LAUT))
 
 
 class Sprecher:

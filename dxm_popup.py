@@ -270,6 +270,8 @@ class StationPopup(QFrame):
         g = time.gmtime(s["t"])
         if s.get("empf"):
             zeile("Hat dich gehört", "<b style='color:#0e7490'>%s</b> (PSK Reporter)" % ("%+d dB" % s["snr"]))
+            if s.get("swl"):
+                zeile("Empfänger", "Hörer/SDR ohne Rufzeichen – Land nach dem Locator")
             zeile("Zuletzt", "%s, %s UTC (%s)" % (tage[g.tm_wday], time.strftime("%d.%m.%Y %H:%M", g), vor_txt))
             zeile("Meldungen", "%d× seit %s UTC" % (s.get("n", 1), time.strftime("%H:%M", time.gmtime(s.get("erst", s["t"])))))
         else:

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Funkgerät schonen: Sende-Anteil und ALC-Wächter.
+"""Funkgerät schonen: Sende-Anteil, ALC-Wächter und SWR-Wächter.
 
 Sende-Anteil: wie viel der letzten 10 Minuten gesendet wurde. Liegt er über der eingestellten Grenze,
 wird beim CQ-Rufen von selbst eine Pause eingelegt (im laufenden QSO nie – das QSO geht immer zu Ende).
@@ -59,6 +59,66 @@ class SendeSchutz:
     def bremsen(self):
         g = self.grenze()
         return bool(g) and self.anteil() >= g
+
+    # ---------- SWR-Wächter (wie WS: Senden stoppen bei SWR über 2,5) ----------
+    def swr_grenze(self):
+        try:
+            return float(str(self.app.E.m.get("SWRGrenze", 2.5)).replace(",", ".") or 0)
+        except (TypeError, ValueError):
+            return 2.5
+
+    def swr_start(self):
+        """Beim Senden und beim Abstimmen (Tune) – anders als der Sende-Anteil."""
+        self._swr_seit = time.time()
+        self._swr_hoch = 0
+
+    def swr_ende(self):
+        self._swr_seit = None
+
+    def swr(self, werte):
+        """Messwerte vom Funkgerät (CAT). Zweimal hintereinander über der Grenze → Senden stoppen.
+        Die erste Sekunde zählt nicht (Einschwingen der PA)."""
+        seit = getattr(self, "_swr_seit", None)
+        if seit is None or werte.get("swr") is None:
+            return
+        g = self.swr_grenze()
+        if g <= 0 or time.time() - seit < 1.0:
+            return
+        try:
+            v = float(werte["swr"])
+        except (TypeError, ValueError):
+            return
+        if v > g:
+            self._swr_hoch = getattr(self, "_swr_hoch", 0) + 1
+            if self._swr_hoch >= 2:
+                self._swr_seit = None
+                self._swr_stopp(v, g)
+        else:
+            self._swr_hoch = 0
+
+    def _swr_stopp(self, v, g):
+        app = self.app
+        try:
+            from dxmonitor import log
+        except Exception:
+            log = print
+        log("SWR-Wächter: SWR %.1f über %.1f – Senden gestoppt" % (v, g))
+        try:
+            app.tx_anhalten()
+            if hasattr(app, "tuneButton"):
+                app.tuneButton.setChecked(False)
+        finally:
+            text = ("SWR %s über der Grenze %s – Senden gestoppt.\nBitte Antenne, Kabel und Tuner prüfen."
+                    % (("%.1f" % v).replace(".", ","), ("%.1f" % g).replace(".", ",")))
+            app.status(text.replace("\n", " "), 60000)
+            try:
+                from PyQt5.QtWidgets import QMessageBox
+                box = QMessageBox(QMessageBox.Warning, "SWR zu hoch", text, QMessageBox.Ok, app)
+                box.setModal(False)
+                box.show()
+                self._box = box
+            except Exception:
+                pass
 
     # ---------- ALC ----------
     def alc(self, werte):

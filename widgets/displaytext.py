@@ -215,9 +215,20 @@ class DisplayText(QTextBrowser):
         menu.addAction(self.erase_action)
         menu.exec_(self.mapToGlobal(pos))
 
+    LEER = "flag:leer"                   # durchsichtiger Platzhalter in Fahnengröße (Zeilen ohne Land)
+
+    def fahnen_spalte(self):
+        return bool(self.app is not None and self.app.E.m.get("FahneSpalte", True))
+
     def loadResource(self, typ, url):
         """Fahnen („flag:de“) immer liefern – nach Löschen/Leeren sind die eingebetteten Bilder sonst weg."""
         t = url.toString()
+        if t == self.LEER:
+            from PyQt5.QtGui import QImage
+            img = QImage(32, 24, QImage.Format_ARGB32)          # gleiches Format wie die Fahnen (4:3)
+            img.fill(Qt.transparent)
+            self.document().addResource(typ, url, img)
+            return img
         if t.startswith("flag:") and self.app is not None and hasattr(self.app, "flag_bild"):
             img = self.app.flag_bild(t[5:])
             if img is not None and not img.isNull():
@@ -407,12 +418,19 @@ class DisplayText(QTextBrowser):
         self.insertText(line, bg, fg, trenner=True)
 
     # ---- Einfügen wie WSJT-X, plus Fahne vor dem Rufzeichen ----
-    def insertText(self, text, bg=None, fg=None, call1="", call2="", flag=None, flag_call="", flag_tip="", trenner=False):
+    def insertText(self, text, bg=None, fg=None, call1="", call2="", flag=None, flag_call="", flag_tip="", trenner=False,
+                   dxe_call="", flag_pos=-1, kursiv=False):
+        """flag_pos >= 0: Fahne an dieser Stelle (Spalte „Fahnen in einer Reihe“) statt vor dem Rufzeichen;
+        ohne Land kommt dort ein leerer Platzhalter gleicher Breite hin, damit alle Nachrichten bündig bleiben."""
         c = self.textCursor()
         c.movePosition(QTextCursor.End)
         bf = c.blockFormat()
         f = c.blockCharFormat()
         f.setFont(self.char_font)
+        if dxe_call:
+            f.setFontWeight(QFont.Bold)          # DX-Expedition: ganze Zeile fett
+        if kursiv:
+            f.setFontItalic(True)                # vermutliche Falschdekodierung
         bf.clearBackground()
         bf.clearProperty(self.TRENNER)
         if trenner:
@@ -439,8 +457,17 @@ class DisplayText(QTextBrowser):
                 i = text.find(call)
                 if i >= 0:
                     marks.append((i, len(call), self.highlighted_calls[call]))
+        if dxe_call:                             # Rufzeichen der DX-Expedition: goldenes Kästchen
+            m = re.search(r"(?<![A-Z0-9/])<?" + re.escape(dxe_call) + r">?(?![A-Z0-9/])", text)
+            if m:
+                marks = [x for x in marks if x[0] != m.start()]
+                marks.append((m.start(), m.end() - m.start(), (QColor("#facc15"), QColor("#111111"))))
         fpos = -1
-        if flag is not None and flag_call:
+        if flag_pos >= 0:
+            fpos = min(flag_pos, len(text))
+            if flag is None:
+                flag, flag_tip = self.LEER, ""
+        elif flag is not None and flag_call:
             m = re.search(r"(?<![A-Z0-9/])<?" + re.escape(flag_call) + r">?(?![A-Z0-9/])", text)
             if m:
                 fpos = m.start()
@@ -469,6 +496,8 @@ class DisplayText(QTextBrowser):
                 if (fgc is not None and fgc.isValid()) or (b is not None and b.isValid()):
                     tf.setForeground(lesbar(fgc if fgc is not None and fgc.isValid() else
                                             (f.foreground().color() if f.hasProperty(QTextFormat.ForegroundBrush) else None), g2))
+                if fgc is not None and fgc.isValid():
+                    tf.setProperty(self.ORIG_FG, QColor(fgc))
                 c.insertText(text[i:i + n], tf)
                 pos = i + n
         c.insertText(text[pos:], f)
@@ -575,7 +604,9 @@ class DisplayText(QTextBrowser):
         is73 = any(w in ("73", "RR73") for w in words)
         s = " " + msg + " "
         cqcall = " CQ " in s or " CQDX " in s or " QRZ " in s or (is73 and app.cfg_bool("Highlight73", True))
-        if app.cq_only and not cqcall:
+        # DX-Expedition, die selbst sendet: immer zeigen (auch bei „CQ only“), fett, Rufzeichen golden
+        dxe = app.dxe_sender(msg) if app.E.m.get("DXEFarbe", True) else ""
+        if app.cq_only and not cqcall and not dxe:
             return
         dx_call, dx_grid = de_call_and_grid(msg)
         if not GRID_RE.match(dx_grid or ""):
@@ -608,11 +639,19 @@ class DisplayText(QTextBrowser):
                 app.alert_types.add("MyCall")
             else:
                 _, bg, fg = app.highlight(["Tx"])
-        # DX-Expedition: dunkelrot mit weißer Schrift (nur wenn die Expedition selbst sendet)
-        if not (my and words and my in words[0]) and app.E.m.get("DXEFarbe", True):
-            dxe = app.dxe_sender(msg)
-            if dxe:
-                bg, fg = QColor("#b91c1c"), QColor("#ffffff")
+        # „ruft mich“, aber ohne Land oder mit Locator weit neben dem Land: vermutlich Falschdekodierung
+        # (der Decoder setzt bei schwachen Signalen das eigene Rufzeichen ein und rät den Rest) – lila, kursiv, ohne Alarm
+        phantom = False
+        if my and words and words[0] == my and dx_call and not dxe:
+            import dxm_cty
+            if dxm_cty.phantom_anrufer(app.cty, dx_call, dx_grid):
+                phantom = True
+                bg, fg = None, QColor("#a855f7")
+                app.alert_types.discard("MyCall")
+        # DX-Expedition: dunkelrot mit weißer Schrift (nur wenn die Expedition selbst sendet;
+        # ruft sie DICH, bleibt die Farbe für „ruft mich“)
+        if dxe and not (my and words and my in words[0]):
+            bg, fg = QColor("#b91c1c"), QColor("#ffffff")
         # Entfernung / Richtung wie WSJT-X („Entfernung/Azimut in Nachrichten mit Locator anzeigen“)
         dist = app.distance_text(dx_call, dx_grid)
         if dist:
@@ -627,13 +666,23 @@ class DisplayText(QTextBrowser):
                     message = self.leftJustifyAppendage(message, "[" + dist + "]")
             else:
                 message = self.leftJustifyAppendage(message, "[" + dist + "]")
+        if dxe:
+            message = message.rstrip() + ("   ★ DX expedition" if app.lang != "de" else "   ★ DX-Expedition")
+        if phantom:
+            message = message.rstrip() + ("   ? probably a false decode" if app.lang != "de" else "   ? vermutlich falsch dekodiert")
         flag = app.flag_resource(dx_call) if dx_call else None
         tip = app.land_tooltip(dx_call) if flag else ""
-        self.insertText(message.rstrip(), bg, fg, "", dx_call, flag=flag, flag_call=dx_call, flag_tip=tip)
+        # Fahnen in einer Reihe: Fahne vor die Nachricht (feste Spalte nach Zeit, dB, DT, Frequenz und Modus)
+        fpos = -1
+        if self.fahnen_spalte():
+            i = line.rfind(msg)
+            fpos = i if i > 0 else -1
+        self.insertText(message.rstrip(), bg, fg, "", dx_call, flag=flag, flag_call=dx_call, flag_tip=tip, dxe_call=dxe,
+                        flag_pos=fpos, kursiv=phantom)
 
     def displayTransmittedText(self, text, mode, tx_freq, tr_period=15):
         import time
         t = time.strftime("%H%M%S", time.gmtime(int(time.time() // tr_period * tr_period)))
         line = "%s  Tx      %4d ~  %s" % (t, tx_freq, text)
         _, bg, fg = self.app.highlight(["Tx"])
-        self.insertText(line, bg, fg)
+        self.insertText(line, bg, fg, flag_pos=len(line) - len(text) if self.fahnen_spalte() else -1)

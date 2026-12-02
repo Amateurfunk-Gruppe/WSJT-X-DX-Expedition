@@ -114,6 +114,12 @@ class Stationen(QWidget):
         if falsch and alt and not alt.get("falsch"):
             return                              # echte Dekodierung nicht durch Phantom überschreiben
         lk = self.app.cty.lookup(call)
+        w0 = d["msg"].replace("<", " ").replace(">", " ").split()
+        ruft_mich = bool(self.app.my_call and w0 and w0[0] == self.app.my_call)
+        if not lk or (ruft_mich and dxm_cty.phantom_anrufer(self.app.cty, call, grid)):
+            falsch = True                        # ohne Land / Phantom-Anrufer: wie ein False Decode (lila, nur wenn eingeschaltet)
+            if alt and not alt.get("falsch"):
+                return
         if grid and lk and self.app.E.m.get("LocatorPruefen", True) and dxm_cty.locator_falsch(self.app.cty, call, grid):
             grid = ""                            # Locator passt nicht zum Land → Entfernung zur Landesmitte
         km = ""

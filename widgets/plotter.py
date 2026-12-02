@@ -28,6 +28,7 @@ def palette():
 class CPlotter(QFrame):
     rxClicked = pyqtSignal(int)
     txClicked = pyqtSignal(int)
+    rufzeichenDoppelklick = pyqtSignal(str, int)     # Rufzeichen im Wasserfall doppelt angeklickt (wie WS)
     SCALE_H = 30
 
     def __init__(self, parent=None):
@@ -46,6 +47,7 @@ class CPlotter(QFrame):
         self.zeiten = deque()
         self.linien = []          # Zeitpunkte der Periodenlinien (ms)
         self.calls = []           # (t_ms, freq, call, kat)
+        self._schilder = []       # (QRect, call, freq) – zuletzt gezeichnete Rufzeichen, zum Anklicken
         self.zeitstempel = 2      # 0 aus, 1 links, 2 rechts
         self.band = ""
         self.rufzeichen_an = True
@@ -161,6 +163,7 @@ class CPlotter(QFrame):
         fm = p.fontMetrics()
         h = fm.height() + 2
         # je Periode: Schilder unter die Linie, bei Überlappung eine Reihe tiefer (wie WS)
+        self._schilder = []
         perioden = {}
         for c in self.calls:
             perioden.setdefault(c[0], []).append(c)
@@ -187,6 +190,7 @@ class CPlotter(QFrame):
                 p.drawRect(x, y, b, h)
                 p.setPen(fg)
                 p.drawText(QRect(x, y, b, h), Qt.AlignCenter, call)
+                self._schilder.append((QRect(x, y, b, h), call, int(df)))
 
     def _zeitstempel_zeichnen(self, p, hw):
         if not self.zeitstempel:
@@ -305,7 +309,25 @@ class CPlotter(QFrame):
         p.drawPath(linie)
         p.restore()
 
+    def schild_bei(self, pos):
+        """Rufzeichen-Schild unter dem Mauszeiger: (call, freq) oder None."""
+        for r, call, df in reversed(self._schilder):
+            if r.contains(pos):
+                return call, df
+        return None
+
+    def mouseDoubleClickEvent(self, e):
+        treffer = self.schild_bei(e.pos()) if e.button() == Qt.LeftButton else None
+        if treffer:
+            self.rufzeichenDoppelklick.emit(treffer[0], treffer[1])
+            return
+        super().mouseDoubleClickEvent(e)
+
     def mousePressEvent(self, e):
+        treffer = self.schild_bei(e.pos()) if e.button() == Qt.LeftButton and not e.modifiers() else None
+        if treffer:                        # Klick auf ein Rufzeichen: Rx auf dessen Frequenz
+            self.rxClicked.emit(int(treffer[1]))
+            return
         f = int(self.fstart + e.x() * self.hz_per_px())
         if e.modifiers() & (Qt.ShiftModifier | Qt.ControlModifier) or e.button() == Qt.RightButton:
             self.txClicked.emit(f)
@@ -313,4 +335,10 @@ class CPlotter(QFrame):
             self.rxClicked.emit(f)
 
     def mouseMoveEvent(self, e):
+        treffer = self.schild_bei(e.pos())
+        if treffer:
+            self.setCursor(Qt.PointingHandCursor)
+            self.setToolTip("%s · %d Hz\nKlick: Rx dorthin · Doppelklick: QSO beginnen" % treffer)
+            return
+        self.unsetCursor()
         self.setToolTip("%d Hz" % int(self.fstart + e.x() * self.hz_per_px()))

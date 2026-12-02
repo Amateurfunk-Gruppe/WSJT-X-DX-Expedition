@@ -3,6 +3,198 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.55  (02.12.2026 16:00)
+  - FT8-Mehrkern-Decoder (MTD) wie in WS: Menü Decode → „Use multithreaded FT8 decoder“ (ab Werk aus).
+    Nimmt jt9 -M aus der installierten WS- oder WSJT-X-Version ab 3.0 und verteilt die Dekodierung auf
+    mehrere Prozessorkerne, bis zu drei Durchgänge. Rufzeichenliste ALLCALL7.TXT gegen Fehldecodes.
+    Decode → Parameters wie in WS: Anzahl der Kerne (Auto, 1–12), Durchgänge (1–3), Empfindlichkeit um die
+    Rx-Frequenz, Decoder-Empfindlichkeit, DX-Rufzeichen auf dem ganzen Band suchen, doppelte Decodes ausblenden.
+    „Decoder start“ ist ausgeblendet: hier wird immer die ganze Periode auf einmal dekodiert.
+    Fehlt jt9 mit MTD oder läuft es nicht, dekodiert der eigene Decoder weiter (nach einem Fehler 5 Minuten lang).
+    Gemessen: gleich viele Decodes wie der eigene Decoder, der Vorteil ist die Zeit auf PCs mit mehreren Kernen.
+    Mit MTD entfallen a7 (vorige Periode) und die Phantom-Markierung im Decoder; die Prüfung im Programm bleibt.
+  - F Tol (Frequenz-Toleranz) im Hauptfenster wird jetzt an jt9 übergeben (JT4, JT65, JT9, Q65, MSK144);
+    bisher galt immer die feste Vorgabe.
+  - UDP-Server: War noch nichts eingestellt, schaltete OK in den Einstellungen den UDP-Server ab (leere Adresse,
+    Port 0). Jetzt gilt dann die Vorgabe wie in WSJT-X: 127.0.0.1, Port 2237.
+
+v1.3.54  (02.12.2026 14:15)
+  Neu nach dem Vorbild von WS 3.2.1:
+  - UDP-Schnittstelle wie WSJT-X für GridTracker, JTAlert, Log4OM, N1MM, HRD-Log usw.
+    Einstellungen → Berichte → UDP-Server (Vorgabe 127.0.0.1, Port 2237), auch Multicast.
+    * gesendet: Heartbeat, Status, jede Dekodierung, Löschen, QSO geloggt (auch als ADIF), Beenden
+    * empfangen (Haken „UDP-Anfragen annehmen“): Doppelklick in GridTracker/JTAlert übernimmt die Station
+      wie ein Doppelklick in der Bandaktivität, Halt Tx, Freitext, Locator, Rufzeichen einfärben, Löschen,
+      Wiederholen der letzten 15 Minuten
+    * meldet sich als „WSJT-X“, damit die Programme es ohne Umstellung erkennen
+  - Cloudlog / Wavelog: jedes neue QSO geht gleich nach dem Loggen ins Online-Logbuch.
+    Datei → Log-Upload …, unten: Adresse, API-Schlüssel (verschlüsselt gespeichert), Stationsprofil,
+    „Verbindung prüfen“ holt die Stationsprofile, „Letztes QSO senden“ zum Ausprobieren.
+  - Band-Hopping: Menü Werkzeuge → „Band-Hopping“ und „Band-Hopping einstellen …“. Reihum über die
+    gewählten Bänder, jede Minute bis stündlich, immer zur vollen Minute. Nie beim Senden, Abstimmen, mit
+    „Enable Tx“ oder im QSO. Bleibt auf dem Band, solange dort eine DX-Expedition oder ein gesuchtes Rufzeichen
+    gehört wird (abschaltbar). Unten in der Statuszeile steht der nächste Wechsel; Rechtsklick dort: gleich wechseln.
+  - Senden stoppen bei zu hohem SWR (wie WS): Einstellungen → DX Expedition → „Senden stoppen“ – aus, über 2,0,
+    über 2,5 (Vorgabe) oder über 3,0. Gilt auch beim Abstimmen. Braucht CAT mit SWR-Anzeige (IC-7300).
+    Zweimal hintereinander zu hoch → sofort aufhören und Hinweis; die erste Sekunde zählt nicht.
+  - Wasserfall: Rufzeichen anklickbar. Klick setzt Rx auf die Station, Doppelklick beginnt das QSO wie ein
+    Doppelklick in der Bandaktivität. Beim Darüberfahren Hand-Zeiger und Hinweis.
+
+v1.3.53  (02.12.2026 14:05)
+  - FT8-Decoder: a7- und a8-Dekodierung wie in WSJT-X und WS.
+    * a7: Hat eine Station vor 30 Sekunden gesendet (z. B. „DL1ABC K1ABC -05“), sucht der Decoder gezielt
+      nach ihrer wahrscheinlichen nächsten Nachricht (RRR, RR73, 73, Rapport) an derselben Stelle – so werden
+      noch schwächere Signale lesbar. WSJT-X läuft als Dauerprogramm und merkt sich das; unser Decoder startet
+      je Periode neu, deshalb merkt er es sich jetzt in einer kleinen Datei. Nach Bandwechsel oder Pause neu.
+      Test: „DL1ABC K1ABC RR73“ bei −24,5 dB, 20 Durchgänge – ohne a7 0, mit a7 7 dekodiert.
+    * a8: mit dem Locator der Gegenstation (DX-Locator) wird ihre erwartete Antwort auf der Rx-Frequenz gesucht,
+      solange dort noch nichts dekodiert wurde – wie WSJT-X.
+    * In der Bandaktivität erkennbar an „a7“ bzw. „a8“ am Zeilenende. Beides gehört zu AP
+      (Menü Dekodieren → Enable AP).
+  - Sonst unverändert: im Test mit 60 vollen Perioden (1320 Signale) dieselben Decodes wie vorher.
+
+v1.3.52  (02.12.2026 13:55)
+  - Einstellungen → Dateien: die Knöpfe „Neueste CTY.dat herunterladen“, „CALL3.TXT für terrestrischen
+    Betrieb herunterladen“ und „CALL3.TXT für EME herunterladen“ funktionieren jetzt (wie WSJT-X):
+    * CTY.DAT von country-files.com (große Fassung „bigcty“ wie WSJT-X). Sie kommt in den eigenen
+      Datenordner (%LOCALAPPDATA%\WSJT-X DX Expedition), ein Programm-Update überschreibt sie also nicht.
+      Länder, Fahnen und Karte nutzen sie sofort ohne Neustart; beim Start wird die neuere von beiden genommen.
+      Daneben steht die Version, z. B. „CTY-Dateiversion: 14.11.2026“.
+    * CALL3.TXT (terrestrisch oder EME) von der WS-Seite, wie WS/WSJT-X Improved. jt9 nutzt sie für die
+      Deep Search in JT65/JT4/Q65. Die vorige bleibt als CALL3_backup.TXT erhalten. Version steht daneben.
+  - FT8-Decoder: Vergleich mit dem Original-Quelltext von WSJT-X (3.0.2 bis 3.3-beta). Die Dekodierung selbst
+    ist gleich; anders war nur die A-priori-Dekodierung (AP):
+    * WSJT-X übergibt dem Decoder DX-Rufzeichen, QSO-Stand und Sendefrequenz. Damit erkennt AP sehr schwache
+      Antworten der Gegenstation („a3“…„a6“). Unser Decoder bekam bisher nur das eigene Rufzeichen und
+      konnte deshalb nur „a1“ (CQ ???) und „a2“ (DN9REH ??? ???) – genau die Art, aus der die Phantom-Anrufer
+      wie „DN9REH 3X5PVH GL84“ entstehen.
+    * Jetzt wie WSJT-X: DX-Rufzeichen, QSO-Stand und Tx-Frequenz gehen an den Decoder, AP-Breite 50 Hz.
+      Im Test mit einer schwachen Antwort einer DX-Station (−22,5 dB, 30 Durchgänge): AP aus 1 von 30,
+      AP wie bisher 5 von 30, AP wie WSJT-X mit DX-Rufzeichen 22 von 30 dekodiert.
+    * Menü Dekodieren → „Enable AP“ schaltet AP jetzt wirklich ein und aus (bisher ohne Wirkung).
+      Vorgabe hier: an (in WSJT-X ist die Vorgabe aus). Phantom-Anrufer werden seit 1.3.51 erkannt.
+    * Neuer Decoder dxm_ft8.exe aus demselben Quelltext gebaut; die vorige Fassung liegt als
+      dxm_ft8_vorher.exe daneben und springt ein, falls die neue kein Ergebnis liefert.
+
+v1.3.51  (02.12.2026 13:30)
+  - Falschdekodierungen, die „dich rufen“, werden erkannt: dein Rufzeichen vorne und dahinter ein
+    Rufzeichen ohne Land oder mit einem Locator weit neben seinem Land, z. B.
+    „DN9REH 3X5PVH GL84“ (Guinea, Locator mitten im Atlantik), „DN9REH MR4SSR R IP15“ (England, Locator
+    bei Island), „DN9REH 2L1NPF LA04“ (kein Land, Südpol). Bei schwachen Signalen setzt der Decoder das
+    eigene Rufzeichen ein und rät den Rest – dabei entstehen solche Phantom-Anrufer.
+    * Bandaktivität: lila und kursiv statt rot, am Ende „? vermutlich falsch dekodiert“
+    * kein „ruft dich“-Alarm, nicht auf der Karte, in „Stationen“ nur bei eingeschalteten False Decodes
+    * Antwort auf CQ: das Programm antwortet nicht automatisch darauf (steht im Protokoll)
+    Echte Anrufer mit passendem Locator (z. B. „DN9REH DL7UKA JO50“) bleiben rot wie bisher; /MM und /AM
+    werden nicht geprüft.
+
+v1.3.50  (02.12.2026 13:20)
+  - Frequenzanzeige und Uhr „Automatisch“ umgedreht: im hellen Fenster jetzt die helle Anzeige
+    (dunkelblaue Schrift auf Weiß), im dunklen Fenster (Polar Blau) die blaue Anzeige (weiße Schrift auf Blau).
+
+v1.3.49  (02.12.2026 13:15)
+  - Frequenzanzeige und Uhr: neue Vorgabe „Automatisch“ – im hellen Fenster weiße Schrift auf Blau,
+    im dunklen Fenster (Polar Blau) dunkelblaue Schrift auf Weiß. Beim Umschalten Hell/Dunkel wechselt
+    die Anzeige sofort mit. Wird einmalig eingestellt; die festen Stile bleiben wählbar
+    (rechte Maustaste auf der Anzeige).
+
+v1.3.48  (02.12.2026 13:10)
+  - Frequenzanzeige und Uhr (Datum/UTC) mit neuem Aussehen statt gelb auf schwarz. Vier Stile:
+    * Funkgerät – weiße Schrift auf blauem Verlauf, wie ein Funkgerätedisplay (neue Vorgabe)
+    * Hell – dunkelblaue Schrift auf Weiß, passt zum hellen Fenster
+    * Leuchtanzeige – türkis auf Schwarz, wie eine Leuchtröhren-Anzeige
+    * Klassisch – gelb auf Schwarz wie bisher
+    Umschalten: rechte Maustaste auf der Frequenzanzeige oder der Uhr, oder Einstellungen → DX Expedition →
+    Darstellung → „Frequenzanzeige und Uhr“. Ecken runder, feiner Rand; außerhalb des Bandes weiter rot.
+    Schrift bleibt Arial fett.
+
+v1.3.47  (02.12.2026 12:55)
+  - Bandaktivität und Rx-Frequenz: Fahnen in einer Reihe untereinander. Die Fahne steht jetzt in einer
+    festen Spalte direkt vor der Nachricht (nach Zeit, dB, DT, Frequenz und ~) statt vor dem Rufzeichen –
+    vorher sprang sie je nach Nachricht hin und her („CQ RM8W“ / „BG7JPT DL7UKA“). Zeilen ohne Land
+    und eigene Tx-Zeilen bekommen an der Stelle einen leeren Platz gleicher Breite, damit alle Nachrichten
+    bündig untereinander stehen.
+  - Umschaltbar: Menü Ansicht → „Fahnen in einer Reihe“ oder Einstellungen → DX Expedition →
+    „Fahnen in einer Reihe untereinander“ (gilt für neue Zeilen).
+
+v1.3.46  (02.12.2026 12:45)
+  - DX-Expeditionen auf der Karte deutlich besser sichtbar:
+    * goldener Stern mit pulsierendem goldenem Ring statt rotem Punkt – vorher war das Dunkelrot der
+      Expeditionen auf 10 m kaum vom Rot des Bandes zu unterscheiden
+    * dunkles Schild mit goldenem Rand: rotes „DX“-Kästchen, Fahne, Rufzeichen, Gegenstation (↔ DL1ABC), Land, Alter
+    * immer voll sichtbar und obenauf – auch während eines QSOs (vorher nur ein kleiner blasser Punkt ohne
+      Schild, obwohl eine Expedition fast ständig jemanden arbeitet) und auch mit Haken „nur CQ“
+    * Leiste oben links auf der Karte: „★ DX-Expedition: XU7O Kambodscha · 10m · 2 Min. | …“ –
+      Klick auf das Rufzeichen schiebt die Karte dorthin und öffnet das Info-Fenster (auch auf der Erdkugel)
+    * Pulsieren abschaltbar: Einstellungen → DX Expedition → „Auf der Karte: pulsierender goldener Ring“
+  - DX-Expeditionen in Bandaktivität und Rx-Frequenz: Zeile dunkelrot und fett, Rufzeichen der Expedition
+    in einem goldenen Kästchen, am Zeilenende „★ DX-Expedition“. Auch mit Filter „CQ only“ sichtbar.
+  - Rufzeichen, die zu keinem Land gehören (z. B. „DN9REH 2L1NPF LA04“ mit Locator am Südpol), sind
+    Falschdekodierungen – der Decoder setzt das eigene Rufzeichen vorne ein und rät den Rest. Sie erscheinen
+    nicht mehr auf der Karte, lösen keinen „ruft dich“-Alarm mehr aus und stehen in „Stationen“ nur noch bei
+    eingeschalteten False Decodes (lila). In der Bandaktivität bleiben sie wie bei WSJT-X stehen.
+
+v1.3.45  (01.12.2026 16:35)
+  - PSK Reporter: Angaben zu deiner Station einstellbar unter Einstellungen → DX Expedition →
+    „PSK Reporter: Angaben zu deiner Station“: Antenne und Funkgerät. Sie stehen bei deinen Spots auf
+    pskreporter.info (wie „Antenna: 70M_Longwire“ bei anderen). Funkgerät leer = Name aus den
+    CAT-Einstellungen (z. B. „Icom IC-7300“). Als Programm wird „WSJT-X DX Expedition v…“ gemeldet.
+    Neue Angaben gelten sofort, ohne Neustart.
+
+v1.3.44  (01.12.2026 16:20)
+  - Neuer Knopf „1500“ zwischen ▲ und ▼ (unter der Tx-Frequenz): setzt Tx und Rx mit einem Klick
+    zurück auf 1500 Hz.
+
+v1.3.43  (01.12.2026 16:20)
+  - Karte, PSK Reporter: Hörer und Web-SDRs ohne Amateurfunk-Rufzeichen („WESSEX“, „SWL-HOWA“,
+    „34RC088“ …) werden nicht mehr gezeigt. Wer sie doch sehen will: Einstellungen → DX Expedition →
+    „PSK Reporter: auch Hörer/SDRs ohne Rufzeichen zeigen“.
+
+v1.3.42  (01.12.2026 16:15)
+  - Karte, PSK Reporter: Empfänger ohne Amateurfunk-Rufzeichen (Hörer und Web-SDRs mit Namen wie
+    „WESSEX“, „SWL-HOWA“ oder „34RC088“) bekommen ihr Land jetzt aus dem Locator statt aus dem Namen.
+    Vorher wurde z. B. „WESSEX“ wegen des „W“ am Anfang als USA mit US-Flagge gezeigt, obwohl der
+    Empfänger in Südengland (IO80) steht. Im Infofenster steht dazu „Empfänger: Hörer/SDR ohne Rufzeichen“.
+
+v1.3.41  (01.12.2026 16:00)
+  - Karte, PSK Reporter: richtet sich jetzt wieder nach dem eingestellten „Alter“ (z. B. 5 Min.).
+    Gezählt wird ab der neuesten Meldung, die PSK Reporter liefert, nicht ab jetzt – PSK Reporter
+    ist 5-10 Minuten verzögert, sonst bliebe bei 5 Min. fast nichts übrig. Bei 5 Min. siehst du also
+    die letzten 5 Minuten, die PSK Reporter schon kennt; am Schild steht weiter das echte Alter
+    (z. B. „9 Min.“). Ein eigener, längerer Zeitraum ist unter Einstellungen → DX Expedition →
+    „PSK Reporter auf der Karte“ weiterhin wählbar (Standard jetzt: „wie Alter der Karte“).
+
+v1.3.40  (01.12.2026 16:05)
+  - Karte, PSK Reporter: die Stationen, die dich gehört haben, haben ein eigenes Zeitfenster
+    (Standard 1 Stunde). Vorher galt dafür das „Alter“ der Karte (z. B. 15 Min.). Da PSK Reporter
+    die Meldungen 5-10 Minuten verzögert liefert, war ein großer Teil davon beim Abholen schon
+    „zu alt“ und fehlte auf der Karte, obwohl er auf pskreporter.info zu sehen war.
+    Einstellbar unter Einstellungen → DX Expedition: „PSK Reporter auf der Karte“ (15 Min. bis 24 Std.).
+  - Zeile unter der Karte zeigt jetzt den Zeitraum und den Stand der letzten Abfrage, außerdem ob
+    deine eigenen Spots an PSK Reporter gehen („eigene Spots: 123 gesendet, zuletzt 15:58“ oder „aus“).
+  - Statuszeile nach jeder Abfrage: wie viele in 24 Std. gemeldet wurden und wie viele davon auf der Karte stehen.
+
+v1.3.39  (01.12.2026 15:20)
+  - Sprachausgabe: internationales Buchstabieralphabet mit deutscher Stimme (Piper „Thorsten“,
+    Windows „Hedda“) richtig ausgesprochen. Die Wörter werden so geschrieben, wie sie klingen sollen:
+    Tschali, Ecko, Hotell, Indija, Dschuliett, Maik, Nowember, Osskar, Kebeck, Romio, Juniform,
+    Wiktor, Wisski, Eks-Rei, Jänki, Suulu – vorher las die deutsche Stimme z. B. „Mi-ke“, „Char-lie“.
+    Mit englischer Oberfläche bleibt die englische Schreibweise.
+  - Einstellungen → DX Expedition → Sprache: neuer Knopf „Alphabet“ spielt das ganze Alphabet vor.
+
+v1.3.38  (01.12.2026 15:10)
+  - LoTW automatisch (Datei → Log-Upload …, unten bei LoTW):
+    * „LoTW automatisch“: neue QSOs gehen von selbst über TQSL zu LoTW, kurz nach dem QSO
+      (gesammelt, höchstens alle 10 Minuten). Geht es nicht (z. B. Rufzeichen-Zertifikat noch nicht
+      da), kommt eine Meldung und der nächste Versuch erst nach 2 Stunden – kein Dauerfeuer.
+    * „Bestätigungen holen“: mit dem LoTW-Kennwort (aus der ARRL-Mail) werden die bestätigten QSOs
+      alle 6 Stunden von LoTW geholt, jeweils nur das Neue. Das Logbuch zeigt dann in der Spalte
+      „LoTW“ ein Y und zählt sie in der Statistik, auf der Karte („Gearbeitet“) werden die Länder grün.
+      Die Log-Datei selbst wird dabei nicht verändert (Bestätigungen in LoTW-Bestaetigungen.json).
+    * Das Kennwort wird verschlüsselt gespeichert (Windows-DPAPI – nur dein Windows-Konto kann es lesen).
+    * „Jetzt holen“ fragt sofort ab. Beides ist zunächst aus und wird erst eingeschaltet, wenn das
+      Rufzeichen-Zertifikat (DN9REH.tq6) in TQSL geladen und ein Standort angelegt ist.
+
 v1.3.37  (01.12.2026 14:55)
   - Modus-Knöpfe (H, FT8, FT4, FT2, MSK, Q65, JT65) höher: sie teilen sich die ganze Höhe neben
     der NF-Skala, dazwischen nur noch kleine Abstände.

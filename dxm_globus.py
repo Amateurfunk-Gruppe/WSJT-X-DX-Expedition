@@ -209,7 +209,7 @@ class Globus(QWidget):
             p.drawPath(pfad)
         import dxm_wellen
         dxm_wellen.globus_boegen(self, p)
-        for s in sorted(k.sichtbar(), key=lambda s: k.kategorie(s) in ("me", "land", "call")):
+        for s in sorted(k.sichtbar(), key=lambda s: (k.ist_dxe(s), k.kategorie(s) in ("me", "land", "call"))):
             q = self.projizieren(*k.pos(s))
             if q is None:
                 continue

@@ -27,6 +27,9 @@ BAND_FARBE = {"160m": "#a855f7", "80m": "#6366f1", "60m": "#0ea5e9", "40m": "#3b
               "2m": "#f472b6", "70cm": "#94a3b8", "23cm": "#64748b"}
 HELLE_BAENDER = ("#eab308", "#84cc16", "#22c55e", "#14b8a6", "#0ea5e9", "#94a3b8", "#f472b6")
 KAT_FARBE = {"empf": "#22d3ee", "dxe": "#b91c1c", "me": "#38bdf8", "land": "#f59e0b", "call": "#ec4899"}
+# DX-Expedition auf der Karte: Gold auf Schwarz – hebt sich von jeder Bandfarbe ab (auch vom Rot für 10 m)
+DXE_GOLD, DXE_TEXT, DXE_SCHILD, DXE_ROT = "#facc15", "#fde047", "#111827", "#dc2626"
+DXE_PULS = 1.6             # Sekunden je Puls des goldenen Rings
 
 
 ALTER_MINUTEN = (5, 10, 15, 30, 60, 180, 360, 720, 1440)
@@ -53,10 +56,98 @@ def alter_text(t):
     return "%d Std." % (mi // 60)
 
 
-def blase(p, x, y, s, karte, hover_rects=None):
+def stern(x, y, aussen, innen, zacken=5):
+    pts = []
+    for i in range(zacken * 2):
+        r = aussen if i % 2 == 0 else innen
+        w = -math.pi / 2 + i * math.pi / zacken
+        pts.append(QPointF(x + r * math.cos(w), y + r * math.sin(w)))
+    return QPolygonF(pts)
+
+
+def dxe_blase(p, x, y, s, karte, kat, band):
+    """DX-Expedition: goldener Stern mit pulsierendem Ring, dunkles Schild mit goldenem Rand und „DX“ vorne.
+    Immer voll sichtbar mit Schild – auch im QSO (eine Expedition arbeitet fast immer jemanden)."""
+    import html
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setOpacity(1.0)
+    gold = QColor(DXE_GOLD)
+    if karte.app.E.m.get("DXEPuls", True):
+        t = time.time()
+        for versatz in (0.0, 0.5):                       # zwei Ringe, versetzt: ein ruhiges Pulsieren
+            ph = (t / DXE_PULS + versatz) % 1.0
+            c = QColor(gold)
+            c.setAlpha(int(235 * (1.0 - ph)))
+            p.setPen(QPen(c, 3))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(QPointF(x, y), 12 + 19 * ph, 12 + 19 * ph)
+    else:
+        p.setPen(QPen(gold, 2))
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(QPointF(x, y), 17, 17)
+    cq = bool(s.get("cq"))
+    if cq:                                               # CQ: grüner Ring wie bei allen
+        p.setPen(QPen(QColor("#16a34a"), 3))
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(QPointF(x, y), 15, 15)
+    p.setPen(QPen(QColor("#7c2d12"), 1.5))
+    p.setBrush(gold)
+    p.drawPolygon(stern(x, y, 13, 5.5))
+    p.setPen(QPen(QColor(0, 0, 0, 160), 1))
+    p.setBrush(QColor(band))                             # Bandfarbe in der Mitte des Sterns
+    p.drawEllipse(QPointF(x, y), 3, 3)
+    # Schild: DX · CQ · Fahne · Rufzeichen ↔ Gegenstation · Land · Alter
+    partner = qso_partner(s)
+    teile = [s["call"] + ("  ↔ " + partner if partner else "")]
+    lk = s.get("lk")
+    if lk:
+        teile.append(karte.app.cty.name(lk["e"], karte.app.lang))
+    if karte.cbZeiten.isChecked():
+        teile.append(alter_text(s["t"]))
+    text = " · ".join(t for t in teile if t)
+    f = QFont("Segoe UI", 9, QFont.Bold)
+    p.setFont(f)
+    fm = p.fontMetrics()
+    pm = karte.flagge(s)
+    abz = []                                             # Kästchen vorne: (Text, Hintergrund)
+    abz.append(("DX", QColor(DXE_ROT)))
+    if cq:
+        abz.append(("CQ", QColor("#16a34a")))
+    kasten_b = [fm.horizontalAdvance(a) + 8 for a, _ in abz]
+    breite = fm.horizontalAdvance(text) + 12 + sum(b + 3 for b in kasten_b) + (pm.width() + 4 if pm else 0)
+    hoehe = fm.height() + 6
+    rect = QRectF(x + 17, y - hoehe - 3, breite, hoehe)
+    rand = QColor(KAT_FARBE["me"]) if kat == "me" else gold
+    bg = QColor(DXE_SCHILD)
+    bg.setAlpha(240)
+    p.setPen(QPen(rand, 2))
+    p.setBrush(bg)
+    p.drawRoundedRect(rect, 5, 5)
+    tx = rect.left() + 5
+    for (a, farbe), b in zip(abz, kasten_b):
+        k = QRectF(tx, rect.top() + 3, b, rect.height() - 6)
+        p.setPen(Qt.NoPen)
+        p.setBrush(farbe)
+        p.drawRoundedRect(k, 3, 3)
+        p.setPen(QColor("#ffffff"))
+        p.drawText(k, Qt.AlignCenter, a)
+        tx += b + 3
+    if pm:
+        p.drawPixmap(int(tx), int(rect.center().y() - pm.height() / 2), pm)
+        tx += pm.width() + 4
+    p.setPen(QColor(DXE_TEXT))
+    p.drawText(QRectF(tx, rect.top(), rect.right() - tx, rect.height()), Qt.AlignVCenter | Qt.AlignLeft, text)
+    return rect
+
+
+def blase(p, x, y, s, karte, hover_rects=None, dxe=None):
     """Punkt und Schild einer Station zeichnen (Bildschirm-Koordinaten). Gibt das Schild-Rechteck zurück."""
     kat = karte.kategorie(s)
     band = BAND_FARBE.get(s["band"], "#9db4e6")
+    if dxe is None:
+        dxe = karte.ist_dxe(s)
+    if dxe:
+        return dxe_blase(p, x, y, s, karte, kat, band)
     treffer = kat in KAT_FARBE
     p.setRenderHint(QPainter.Antialiasing)
     # CQ oder im QSO? Wer gerade mit jemandem funkt, wird blass gezeichnet – nicht dazwischenrufen.
@@ -160,25 +251,28 @@ class StationItem(QGraphicsItem):
     def __init__(self, karte, s):
         super().__init__()
         self.karte, self.s = karte, s
+        self.dxe = karte.ist_dxe(s)
         self.setFlag(QGraphicsItem.ItemIgnoresTransformations)
-        self.setZValue(25 if karte.kategorie(s) in KAT_FARBE else (15 if qso_partner(s) else 20))
+        self.setZValue(29 if self.dxe else 25 if karte.kategorie(s) in KAT_FARBE else (15 if qso_partner(s) else 20))
         self.setData(0, s["call"])
         self.setData(1, s["grid"])
         self.setToolTip(karte.tooltip(s))
         self.setAcceptHoverEvents(True)
 
     def boundingRect(self):
+        if self.dxe:                     # Stern, pulsierender Ring (bis 31 px) und breiteres Schild
+            return QRectF(-36, -48, 520, 86)
         return QRectF(-16, -40, 330, 58)
 
     def shape(self):
         pfad = QPainterPath()
-        pfad.addEllipse(QPointF(0, 0), 9, 9)
+        pfad.addEllipse(QPointF(0, 0), 14 if self.dxe else 9, 14 if self.dxe else 9)
         if getattr(self, "_schild", None) is not None:
             pfad.addRect(self._schild)
         return pfad
 
     def paint(self, p, option, widget=None):
-        self._schild = blase(p, 0, 0, self.s, self.karte)
+        self._schild = blase(p, 0, 0, self.s, self.karte, dxe=self.dxe)
 
     def hoverEnterEvent(self, e):
         self.karte.linie_zeigen(self.s)
@@ -584,6 +678,7 @@ class Karte(QWidget):
         self.speicher.geladen.connect(self._kachel_da)
         self.stationen = {}       # call -> dict
         self.items = {}
+        self._dxe_calls = set()   # gezeichnete DX-Expeditionen (für den pulsierenden Ring)
         self.flag_pm = {}
         self.land_items = []
         gueltig = [s[0] for s in K.STILE] + ["globus"]
@@ -736,6 +831,15 @@ class Karte(QWidget):
         self.stapel.addWidget(self.view)
         self.stapel.addWidget(self.globus)
         lay.addWidget(self.stapel, 1)
+        # Leiste oben links: gehörte DX-Expeditionen, Klick auf das Rufzeichen springt hin
+        self.dxe_leiste = QLabel(self.stapel)
+        self.dxe_leiste.setTextFormat(Qt.RichText)
+        self.dxe_leiste.setStyleSheet("QLabel{background:rgba(17,24,39,235); color:#fde047; border:2px solid #facc15;"
+                                      "border-radius:6px; padding:3px 8px; font-weight:bold}")
+        self.dxe_leiste.setToolTip("Klick auf das Rufzeichen: Karte dorthin und Info-Fenster öffnen")
+        self.dxe_leiste.setCursor(Qt.PointingHandCursor)
+        self.dxe_leiste.linkActivated.connect(self._dxe_anspringen)
+        self.dxe_leiste.hide()
         self.zplus = QPushButton("+", self.view)
         self.zminus = QPushButton("−", self.view)
         for i, (b, f) in enumerate(((self.zplus, 1.25), (self.zminus, 0.8))):
@@ -771,6 +875,9 @@ class Karte(QWidget):
         self.wellen_uhr.timeout.connect(self._wellen_takt)
         self.cbWellen.toggled.connect(self._wellen_umschalten)
         self._wellen_umschalten(self.cbWellen.isChecked())
+        self.dxe_uhr = QTimer(self)                 # pulsierender Ring um DX-Expeditionen (10 Bilder je Sekunde)
+        self.dxe_uhr.timeout.connect(self._dxe_takt)
+        self.dxe_uhr.start(100)
         from dxm_gearbeitet import GearbeitetEbene
         self.gearb_ebene = GearbeitetEbene(self, W, KOPIEN, xy)
         self.scene.addItem(self.gearb_ebene)
@@ -950,6 +1057,70 @@ class Karte(QWidget):
         vp = self.view.viewport()
         self.info.move(max(0, vp.width() - self.info.width() - 8), 8)
         self.info.raise_()
+        self._dxe_leiste_platz()
+
+    # ---------- DX-Expeditionen: Leiste oben links und pulsierender Ring ----------
+    def _dxe_leiste_neu(self):
+        import html
+        if not hasattr(self, "dxe_leiste"):
+            return
+        liste = sorted((s for s in self.sichtbar() if self.ist_dxe(s)), key=lambda s: -s["t"])
+        if not liste:
+            self.dxe_leiste.hide()
+            return
+        en = self.app.lang != "de"
+        teile = []
+        for s in liste[:4]:
+            land = self.app.cty.name(s["lk"]["e"], self.app.lang) if s["lk"] else ""
+            rest = " · ".join(x for x in (land, s["band"], alter_text(s["t"])) if x)
+            teile.append("<a href='%s' style='color:#fde047; text-decoration:none'>%s</a>"
+                         "<span style='color:#e5e7eb; font-weight:normal'> %s</span>"
+                         % (html.escape(s["call"], True), html.escape(s["call"]), html.escape(rest)))
+        mehr = "<span style='color:#e5e7eb'> &nbsp;+%d</span>" % (len(liste) - 4) if len(liste) > 4 else ""
+        kopf = "★ DX expedition:" if en else "★ DX-Expedition:"
+        self.dxe_leiste.setText("<span style='color:#facc15'>%s</span>&nbsp; " % kopf
+                                + " &nbsp;<span style='color:#6b7280'>|</span>&nbsp; ".join(teile) + mehr)
+        self.dxe_leiste.adjustSize()
+        self._dxe_leiste_platz()
+        self.dxe_leiste.show()
+        self.dxe_leiste.raise_()
+
+    def _dxe_leiste_platz(self):
+        if not hasattr(self, "dxe_leiste"):
+            return
+        globus = self.stil == "globus"
+        x = 10 if globus else 44                  # neben den Knöpfen + und −
+        y = 8
+        if not globus and self.info.isVisible() and x + self.dxe_leiste.width() > self.info.x() - 8:
+            y = 8 + self.info.height() + 6        # Fenster schmal: unter die Zeile mit der Anzahl
+        self.dxe_leiste.move(x, y)
+
+    def _dxe_anspringen(self, call):
+        s = self.stationen.get(call)
+        pos = self.pos(s) if s else None
+        if not pos:
+            return
+        if self.stil == "globus":
+            self.globus.lat0, self.globus.lon0 = max(-60, min(60, pos[0])), pos[1]
+            self.globus.update()
+            return
+        mitte = self.view.mapToScene(self.view.viewport().rect().center()).x()
+        ziel = min((xy(*pos) + QPointF(off, 0) for off in KOPIEN), key=lambda q: abs(q.x() - mitte))
+        self.view.centerOn(ziel)
+        self._gezoomt = True
+        punkt = self.view.viewport().mapTo(self, self.view.mapFromScene(ziel))
+        self.popup.zeigen(call, punkt, False)
+
+    def _dxe_takt(self):
+        if not self._dxe_calls or not self.isVisible() or not self.app.E.m.get("DXEPuls", True):
+            return
+        if self.stil == "globus":
+            if not self.globus.ziehen:
+                self.globus.update()
+            return
+        for c in self._dxe_calls:
+            for it in self.items.get(c, []):
+                it.update()
 
     def _leiste_anpassen(self):
         """Breites Fenster: alle Häkchen und Knöpfe direkt in der Leiste. Schmal: in die Menüs."""
@@ -1014,6 +1185,12 @@ class Karte(QWidget):
         self.view.fitInView(r, Qt.KeepAspectRatio)
         self._gezoomt = True
 
+    def ist_dxe(self, s):
+        """Station ist eine eingetragene DX-Expedition (Liste in „Gesucht & Alarm“) und Hervorhebung ist an."""
+        if s.get("empf") or not self.app.E.m.get("DXEFarbe", True):
+            return False
+        return bool(self.app.dx_expedition(s["call"]))
+
     def kategorie(self, s):
         if s.get("empf"):
             return "empf"
@@ -1059,9 +1236,14 @@ class Karte(QWidget):
         alt = self.stationen.get(call, {})
         lk = self.app.cty.lookup(call)
         grid_falsch = alt.get("grid_falsch", "")
+        w0 = d["msg"].replace("<", " ").replace(">", " ").split()
+        if self.app.my_call and w0 and w0[0] == self.app.my_call and dxm_cty.phantom_anrufer(self.app.cty, call, grid):
+            return                               # „ruft mich“ mit Locator weit neben dem Land: Falschdekodierung
         if grid and lk and self.app.E.m.get("LocatorPruefen", True) and dxm_cty.locator_falsch(self.app.cty, call, grid):
             grid_falsch, grid = grid, ""         # z. B. JS0WLL mit HL00 (Atlantik): nicht dorthin setzen, sondern Landesmitte
-        if not lk and not grid:
+        if not lk:
+            # Rufzeichen gehört zu keinem Land (z. B. „2L1NPF“ mit LA04 am Südpol): fast immer eine
+            # Falschdekodierung – oft mit dem eigenen Rufzeichen vorne, weil der Decoder es vorgibt. Nicht zeigen.
             return
         t = d["ts"] / 1000
         my = self.app.my_call
@@ -1076,6 +1258,8 @@ class Karte(QWidget):
             self._zeichnen(call)
             if self.stil == "globus":
                 self.globus.update()
+            if call in self._dxe_calls or self.dxe_leiste.isVisible():
+                self._dxe_leiste_neu()
 
     def markiere(self, call):
         pass
@@ -1105,6 +1289,8 @@ class Karte(QWidget):
 
     def _cq_filter(self, s):
         if not self.cbNurCQ.isChecked() or s.get("empf") or s.get("cq") or s.get("rief_mich"):
+            return True
+        if self.ist_dxe(s):                  # DX-Expeditionen immer zeigen, auch wenn sie gerade jemanden arbeiten
             return True
         return self.kategorie(s) == "me"
 
@@ -1157,6 +1343,7 @@ class Karte(QWidget):
         s = self.stationen[call]
         for alt in self.items.pop(call, []):
             self.scene.removeItem(alt)
+        self._dxe_calls.discard(call)
         if self.cbNurBand.isChecked() and s["band"] != self._band():
             return
         if not self._cq_filter(s):
@@ -1174,6 +1361,8 @@ class Karte(QWidget):
             punkt.setPos(xy(*p) + QPointF(off, 0))
             self.scene.addItem(punkt)
             self.items[call].append(punkt)
+        if self.items[call] and self.items[call][0].dxe:
+            self._dxe_calls.add(call)
 
     def _band(self):
         from dxmonitor import band_of
@@ -1232,26 +1421,76 @@ class Karte(QWidget):
             return
         from dxmonitor import band_of
         self.empfaenger = {}
+        from dxm_cty import ist_rufzeichen, land_am_locator
         for m in liste:
-            lk = self.app.cty.lookup(m["call"])
-            if not m["grid"] and not lk:
+            swl = not ist_rufzeichen(m["call"])
+            if swl and not self.app.E.m.get("PSKHoerer", False):
+                continue                       # Hörer/SDR ohne Rufzeichen ausblenden (Einstellung)
+            # Hörer/SDR ohne Rufzeichen (z. B. „WESSEX“): Land nach dem Locator, nicht nach dem Namen
+            lk = land_am_locator(self.app.cty, m["grid"]) if swl else self.app.cty.lookup(m["call"])
+            if not m["grid"] and (swl or not lk):
                 continue
             band = band_of(m["freq"]) if m["freq"] else ""
             self.empfaenger[m["call"]] = {
                 "call": m["call"], "grid": m["grid"], "snr": m["snr"] if m["snr"] is not None else 0, "df": 0,
                 "band": band, "t": m["t"], "lk": lk, "cq": False, "empf": True, "mode": m["mode"] or "FT8",
-                "dial": m["freq"], "n": m["n"], "erst": m["erst"], "dt": None,
+                "dial": m["freq"], "n": m["n"], "erst": m["erst"], "dt": None, "swl": swl,
                 "msg": "hört %s mit %s" % (self.app.my_call, "%+d dB" % m["snr"] if m["snr"] is not None else "?")}
-        self.app.status("PSK Reporter: %d Stationen haben dich gehört (letzte 24 Std.)" % len(self.empfaenger))
+        self.wer_stand = time.time()
         self.aktualisieren()
+        self.app.status("PSK Reporter: %d Stationen haben dich gehört (24 Std.), auf der Karte: %d (%s)"
+                        % (len(self.empfaenger), len(self._empf_sichtbar()), self._psk_fenster()))
 
     def _empf_sichtbar(self):
         if not self.cbWer.isChecked():
             return []
-        grenze = time.time() - self.alter.currentData() * 60
+        # eigenes Zeitfenster: PSK-Reporter-Meldungen kommen 5-10 Min. verzögert an,
+        # mit „Alter“ 3-15 Min. wären sie sonst schon beim Abholen „zu alt“
+        grenze = self._psk_grenze()
         band = self._band()
         return [s for s in self.empfaenger.values()
                 if s["t"] >= grenze and (not self.cbNurBand.isChecked() or s["band"] == band) and self.pos(s)]
+
+    def _psk_minuten(self):
+        """0 = wie „Alter“ der Karte (Standard), sonst eigene Minuten aus den Einstellungen."""
+        m = self.app.E.m
+        if not m.get("PSKMinutenV2"):
+            m["PSKMinutenV2"] = True
+            m["PSKMinuten"] = 0
+        return int(m.get("PSKMinuten", 0) or 0)
+
+    def _psk_grenze(self):
+        """Bei „wie Alter“ zählt die Zeit ab der neuesten Meldung von PSK Reporter, nicht ab jetzt:
+        PSK Reporter liefert 5-10 Min. verzögert, sonst bliebe bei 5 Min. fast nichts übrig."""
+        mi = self._psk_minuten()
+        if mi:
+            return time.time() - mi * 60
+        neueste = max([e["t"] for e in self.empfaenger.values()] or [time.time()])
+        return min(time.time(), neueste) - self.alter.currentData() * 60
+
+    def _psk_fenster(self):
+        mi = self._psk_minuten()
+        if mi:
+            return "letzte " + alter_name(mi)
+        return alter_name(self.alter.currentData()) + " bis zur neuesten Meldung"
+
+    def _psk_info(self, hoeren):
+        teile = []
+        if self.cbWer.isChecked():
+            stand = getattr(self, "wer_stand", 0)
+            teile.append("PSK Reporter: %d hören dich (%s%s)" % (len(hoeren), self._psk_fenster(),
+                         ", Stand " + time.strftime("%H:%M", time.localtime(stand)) if stand else ""))
+        psk = getattr(self.app, "psk", None)
+        if psk is not None:
+            z = psk.zustand()
+            if not z["aktiv"]:
+                teile.append("eigene Spots: aus")
+            elif z["fehler"]:
+                teile.append("eigene Spots: Fehler")
+            else:
+                teile.append("eigene Spots: %d gesendet%s" % (z["gesendet"], ", zuletzt " + time.strftime(
+                    "%H:%M", time.localtime(z["letzte"] / 1000)) if z["letzte"] else ""))
+        return "".join(" · " + t for t in teile)
 
     def finde(self, call, empf=False):
         return (self.empfaenger if empf else self.stationen).get(call)
@@ -1338,6 +1577,7 @@ class Karte(QWidget):
         for c in list(self.items):
             for it in self.items.pop(c):
                 self.scene.removeItem(it)
+        self._dxe_calls = set()
         for c in self.stationen:
             self._zeichnen(c)
         n = len(self.items)
@@ -1352,9 +1592,10 @@ class Karte(QWidget):
                 self.scene.addItem(punkt)
                 self.empf_items.append(punkt)
         self.gearbeitet_neu()
-        self.info.setText("%d Stationen" % n + (" · PSK Reporter: %d hören dich" % len(hoeren) if self.cbWer.isChecked() else ""))
+        self.info.setText("%d Stationen" % n + self._psk_info(hoeren))
         self.info.adjustSize()
         self._info_platz()
+        self._dxe_leiste_neu()
         self._ich()
         self.kacheln.update()
         if self.stil == "globus":

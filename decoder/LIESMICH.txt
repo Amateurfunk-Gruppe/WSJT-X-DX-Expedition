@@ -9,6 +9,16 @@ Was ist das?
   Version 3.0.2), als eigene kleine Programme. WSJT-X DX Expedition ruft sie für jede
   15-Sekunden-Aufnahme bzw. für jede Aussendung auf.
 
+Aufruf (dxm_ft8.exe)
+  dxm_ft8 datei.wav [RxHz] [Rufzeichen] [Tiefe 1-3] [FminHz] [FmaxHz] [AP 0/1] [DXCall] [QSO 0-5] [TxHz]
+          [DXGrid] [A7Datei]
+  AP, DX-Rufzeichen, QSO-Stand (wie m_QSOProgress) und Tx-Frequenz werden wie in WSJT-X an den Decoder
+  gegeben (Menü Dekodieren → Enable AP). Fehlen sie, arbeitet er wie die vorige Fassung (AP an, ohne DX).
+  a7 und a8 wie in WSJT-X: WSJT-X läuft als Dauerprogramm und merkt sich die Decodes der vorigen Perioden.
+  Dieser Decoder startet je Periode neu – deshalb stehen sie in einer kleinen Datei (A7Datei), die er am
+  Anfang liest und am Ende schreibt (ft8_decode_dxm.f90: geladene Daten werden nicht gelöscht).
+  dxm_ft8_vorher.exe ist die vorige Fassung; das Programm nimmt sie nur, wenn die neue kein Ergebnis liefert.
+
 Was ist anders als in WSJT-X?
   Nur eine Stelle: WSJT-X wirft in lib/ft8/ft8b.f90 Decodes weg, die wahrscheinlich falsch sind
   (zu wenig Synchronisation und unter -25 dB, oder Contest-Formate außerhalb eines Contests).
@@ -20,6 +30,7 @@ Dateien
                     WSPR, MSK144): genft4/gen65/genq65/... und die Wellenform wie mainwindow.cpp
                     und Modulator.cpp. Quelltext: Quelltext/dxm_tx.f90, Bauen: bauen/resolve_tx_alle.py
   dxm_ft8.exe       Decoder
+  dxm_ft8_vorher.exe  vorige Fassung des Decoders (Rückfall)
   dxm_ft8tx.exe     Modulator (erzeugt das Sendesignal)
   libfftw3f-3.dll   FFTW (schnelle Fourier-Transformation), muss neben den exe-Dateien liegen
   Quelltext/        die eigenen bzw. geänderten Quelldateien

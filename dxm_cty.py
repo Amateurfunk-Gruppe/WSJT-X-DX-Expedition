@@ -225,6 +225,39 @@ def _im_ring(lat, lon, ring):
 
 _PRUEF_CACHE = {}
 
+import re as _re
+AMATEUR = _re.compile(r"^([A-Z0-9]{1,4}/)?([0-9][A-Z]|[A-Z][0-9A-Z]?)[0-9]{1,2}[A-Z]{1,4}(/[A-Z0-9]{1,4})?$")
+
+
+def ist_rufzeichen(call):
+    """Sieht wie ein Amateurfunk-Rufzeichen aus? PSK Reporter meldet auch Hörer/SDRs mit
+    Namen wie „WESSEX“, „SWL-HOWA“ oder „34RC088“ – die haben kein Land im Präfix."""
+    return bool(AMATEUR.match((call or "").upper()))
+
+
+_LAND_CACHE = {}
+
+
+def land_am_locator(cty, grid):
+    """Land (cty-Eintrag) an der Stelle des Locators, aus den Landesflächen; None = unbekannt."""
+    g = grid_to_ll(grid or "")
+    if not g or not cty:
+        return None
+    k = (grid or "")[:4].upper()
+    if k in _LAND_CACHE:
+        return _LAND_CACHE[k]
+    lat, lon = g
+    res = None
+    for p, ringe in _flaechen().items():
+        if any(_im_ring(lat, lon, r) for r in ringe):
+            lk = cty.lookup(p)
+            if lk and lk["e"]["p"] == p:
+                res = lk
+                break
+            res = res or lk
+    _LAND_CACHE[k] = res
+    return res
+
 
 def locator_abweichung(cty, call, grid):
     """Wie weit (km) liegt der Locator neben dem Land des Rufzeichens? 0 = passt; None = nicht prüfbar.
@@ -251,6 +284,19 @@ def locator_abweichung(cty, call, grid):
         km = max(0, dist_az(g, (e["lat"], e["lon"]))[0] - 300)
     _PRUEF_CACHE[k] = km
     return km
+
+
+def phantom_anrufer(cty, call, grid=""):
+    """Ruft mich jemand, den es so kaum geben kann? Typisch für Falschdekodierungen mit dem eigenen
+    Rufzeichen vorne – der Decoder setzt es bei schwachen Signalen ein und rät den Rest:
+    Rufzeichen ohne Land („DN9REH 2L1NPF LA04“) oder Locator weit neben dem Land
+    („DN9REH 3X5PVH GL84“: Guinea, aber Locator mitten im Atlantik). /MM und /AM zählen nicht."""
+    c = (call or "").strip("<>").upper()
+    if not c or not cty or "." in c or "/MM" in c or "/AM" in c:
+        return False
+    if not cty.lookup(c):
+        return True
+    return bool(grid) and locator_falsch(cty, c, grid)
 
 
 def locator_falsch(cty, call, grid, grenze=1000):

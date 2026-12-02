@@ -305,12 +305,17 @@ class Empfaenger:
                         self.einst[k] = float(neu[k])
                     except (TypeError, ValueError):
                         pass
-            for k in ("tiefe", "dial", "rx_df", "tx_df", "fmin", "fmax", "sub"):
+            for k in ("tiefe", "dial", "rx_df", "tx_df", "fmin", "fmax", "sub", "ap", "fortschritt", "ftol", "mtd"):
                 if k in neu:
                     try:
                         self.einst[k] = int(neu[k])
                     except (TypeError, ValueError):
                         pass
+            if isinstance(neu.get("mtd_param"), dict):
+                self.einst["mtd_param"] = dict(neu["mtd_param"])
+            if self.einst.get("mtd") and not alt.get("mtd"):     # neu eingeschaltet: gleich wieder versuchen
+                self._mtd_pause_bis = 0
+                self._mtd_fehlt_gemeldet = False
             if "aktiv" in neu:
                 self.einst["aktiv"] = bool(neu["aktiv"])
         e = self.einst
@@ -445,6 +450,8 @@ class Empfaenger:
     def decodieren(self, t0, stueck, mode="FT8", plen=PERIODE):
         if mode != "FT8":
             return self.decodieren_jt9(t0, stueck, mode, plen)
+        if self.einst.get("mtd") and self.decodieren_mtd(t0, stueck):
+            return
         exe = self.decoder_exe()
         if not os.path.isfile(exe):
             self.fehler = "Decoder fehlt (Ordner „decoder“)"
@@ -458,18 +465,45 @@ class Empfaenger:
         with wave.open(pfad, "wb") as wf:
             wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(RATE)
             wf.writeframes(stueck.tobytes())
-        try:
-            r = subprocess.run([exe, pfad, str(e["rx_df"]), e["call"] or "-", str(e["tiefe"]), str(e["fmin"]), str(e["fmax"])],
-                               capture_output=True, text=True, timeout=25,
-                               creationflags=0x08000000 if os.name == "nt" else 0)
-        except (OSError, subprocess.TimeoutExpired) as ex:
-            self.log(f"Decoder-Fehler: {ex}")
-            return
-        finally:
+        grund = [pfad, str(e["rx_df"]), e["call"] or "-", str(e["tiefe"]), str(e["fmin"]), str(e["fmax"])]
+        # AP wie WSJT-X (Decode → Enable AP): mit DX-Rufzeichen, QSO-Stand und Tx-Frequenz
+        zusatz = [str(int(e.get("ap", 1))), ((e.get("dx_call") or "-").split() or ["-"])[0][:12],
+                  str(int(e.get("fortschritt", 0))), str(int(e.get("tx_df", e["rx_df"])))]
+        # a8 (Locator der Gegenstation) und a7 (Decodes der vorigen Perioden) wie im Dauerbetrieb von WSJT-X:
+        # der Decoder startet je Periode neu und merkt sich die vorigen Perioden in a7.dat.
+        # Nach Bandwechsel oder längerer Pause (über 40 s) gilt die Datei nicht mehr.
+        a7 = os.path.join(ordner, "a7.dat")
+        if getattr(self, "_a7_dial", None) != e["dial"] or (os.path.isfile(a7) and time.time() - os.path.getmtime(a7) > 40):
             try:
-                os.remove(pfad)
+                os.remove(a7)
             except OSError:
                 pass
+        self._a7_dial = e["dial"]
+        dxg = (e.get("dx_grid") or "").strip().upper()
+        zusatz += [dxg[:6] if len(dxg) >= 4 else "-", a7]
+        vorher = os.path.join(os.path.dirname(exe), "dxm_ft8_vorher" + (".exe" if os.name == "nt" else ""))
+        r = None
+        for prog, args in ((exe, grund + zusatz), (vorher, grund)):
+            if r is not None or not os.path.isfile(prog):
+                continue
+            try:
+                r = subprocess.run([prog] + args, capture_output=True, text=True, timeout=25,
+                                   creationflags=0x08000000 if os.name == "nt" else 0)
+            except (OSError, subprocess.TimeoutExpired) as ex:
+                self.log(f"Decoder-Fehler ({os.path.basename(prog)}): {ex}")
+                r = None
+                continue
+            if "ENDE" not in r.stdout:
+                # neuer Decoder läuft nicht richtig: einmal mit dem vorigen (dxm_ft8_vorher) versuchen
+                self.log("Decoder %s ohne Ergebnis (Code %s): %s" % (os.path.basename(prog), r.returncode,
+                                                                    (r.stderr or r.stdout)[-200:].strip()))
+                r = None
+        try:
+            os.remove(pfad)
+        except OSError:
+            pass
+        if r is None:
+            return
         t_ms = int((t0 % 86400) * 1000)
         n = 0
         for zeile in r.stdout.splitlines():
@@ -496,6 +530,73 @@ class Empfaenger:
         self.decodes_letzte = n
         self.status_melden()
 
+    def decodieren_mtd(self, t0, stueck):
+        """FT8 mit dem Mehrkern-Decoder aus WS/WSJT-X (jt9 -8 -M, Menü Decode → Use multithreaded FT8 decoder).
+
+        Liefert False, wenn er fehlt oder nicht läuft – dann dekodiert der eigene Decoder diese Periode."""
+        if time.time() < getattr(self, "_mtd_pause_bis", 0):
+            return False                  # lief eben nicht: einige Minuten den eigenen Decoder nehmen
+        prog = dxm_modi.jt9_mtd()
+        if not prog:
+            if not getattr(self, "_mtd_fehlt_gemeldet", False):
+                self._mtd_fehlt_gemeldet = True
+                self.log("Mehrkern-Decoder: kein jt9 mit Mehrkern-Decoder gefunden (WS oder WSJT-X ab 3.0) – "
+                         "es dekodiert der eigene Decoder.")
+            return False
+        e = dict(self.einst)
+        ordner = os.path.join(tempfile.gettempdir(), "dxm_mtd")
+        os.makedirs(ordner, exist_ok=True)
+        # Rufzeichenliste gegen Fehldecodes: je nach Version sucht jt9 sie im Daten- oder Programmordner
+        quelle = dxm_modi.allcall7(prog)
+        ziel = os.path.join(ordner, "ALLCALL7.TXT")
+        try:
+            if quelle and (not os.path.isfile(ziel) or os.path.getsize(ziel) != os.path.getsize(quelle)):
+                import shutil
+                shutil.copyfile(quelle, ziel)
+        except OSError:
+            pass
+        name = time.strftime("%y%m%d_%H%M%S", time.gmtime(t0)) + ".wav"
+        pfad = os.path.join(ordner, name)
+        with wave.open(pfad, "wb") as wf:
+            wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(RATE)
+            wf.writeframes(stueck.tobytes())
+        args = dxm_modi.ft8_mtd_aufruf(prog, e, pfad, ordner, e.get("mtd_param"))
+        t_start = time.time()
+        try:
+            r = subprocess.run(args, capture_output=True, text=True, timeout=25, cwd=ordner,
+                               creationflags=0x08000000 if os.name == "nt" else 0)
+        except (OSError, subprocess.TimeoutExpired) as ex:
+            self._mtd_pause_bis = time.time() + 300
+            self.log("Mehrkern-Decoder: %s – für 5 Minuten dekodiert der eigene Decoder." % ex)
+            return False
+        finally:
+            try:
+                os.remove(pfad)
+            except OSError:
+                pass
+        if "<DecodeFinished>" not in r.stdout:
+            self._mtd_pause_bis = time.time() + 300
+            self.log("Mehrkern-Decoder ohne Ergebnis (Code %s): %s – für 5 Minuten dekodiert der eigene Decoder."
+                     % (r.returncode, (r.stderr or r.stdout)[-200:].strip()))
+            return False
+        self.mtd_dauer = time.time() - t_start
+        t_ms = int((t0 % 86400) * 1000)
+        n = 0
+        gesehen = set()
+        for snr, dt, df, msg, ap, unsicher in dxm_modi.ft8_mtd_zeilen(r.stdout):
+            if (msg, df // 10) in gesehen:          # mehrere Durchgänge: dieselbe Nachricht nur einmal
+                continue
+            gesehen.add((msg, df // 10))
+            d = {"ts": int(t0 * 1000), "snr": max(-25, int(snr)), "snr_roh": float(snr), "dt": round(dt, 2),
+                 "dt_roh": dt, "df": int(df), "mode": "FT8", "mode_zeichen": "~", "msg": msg, "new": True,
+                 "dial": e["dial"], "id": "DXE", "t_ms": t_ms, "ap": int(ap), "q": 0.1 if unsicher else 1.0,
+                 "nsync": 0, "art": 0, "low_confidence": bool(unsicher), "decoder": "MTD"}
+            n += 1
+            self.melden("eigen_decode", d)
+        self.decodes_letzte = n
+        self.status_melden()
+        return True
+
     def decodieren_jt9(self, t0, stueck, mode, plen):
         """Alle anderen Betriebsarten: Original-Decoder jt9 (bzw. wsprd) der WS/WSJT-X-Installation."""
         e = dict(self.einst)
@@ -506,6 +607,11 @@ class Empfaenger:
             return
         ordner = os.path.join(tempfile.gettempdir(), "dxm_jt9_%s" % mode)
         os.makedirs(ordner, exist_ok=True)
+        try:
+            import dxm_dateien
+            dxm_dateien.call3_fuer_jt9(ordner)      # CALL3.TXT (Einstellungen → Dateien) für die Deep Search
+        except Exception:
+            pass
         lo = time.gmtime(t0)
         name = time.strftime("%y%m%d_%H%M%S", lo) + ".wav"
         if mode == "WSPR":

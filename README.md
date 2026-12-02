@@ -14,6 +14,11 @@ Entwickelt von Dietmar, DN9REH.
   der installierten WS- bzw. WSJT-X-Version; Sendesignale aller Betriebsarten wie WSJT-X
 - Funkgerät-Steuerung über CAT (Hamlib), Test CAT / Test PTT, Hamlib aktualisieren
 - Auto-Seq, CQ-Antwort, Watchdog, Empfangsmeldungen an PSK Reporter
+- A-priori-Dekodierung wie WSJT-X mit DX-Rufzeichen und QSO-Stand, dazu a7 und a8
+- FT8-Mehrkern-Decoder wie WS (schaltbar, nutzt jt9 aus WS/WSJT-X ab 3.0)
+- UDP-Schnittstelle wie WSJT-X (Port 2237) für GridTracker, JTAlert, Log4OM, N1MM
+- Band-Hopping über gewählte Bänder, Senden stoppen bei zu hohem SWR
+- Rufzeichen im Wasserfall: Doppelklick beginnt das QSO
 - Fahne und Land neben jedem Rufzeichen, Info-Fenster zu jeder Zeile mit „Übernehmen“
 
 **Karte und Erdkugel**
@@ -32,7 +37,7 @@ Entwickelt von Dietmar, DN9REH.
 - Automatischer Eintrag bei 73 / RR73, keine doppelten Einträge am selben Tag
 - Suche, Filter, Statistik, QSOs nachtragen und löschen (mit Sicherung)
 - Drucken oder als PDF speichern
-- Export (ADI, ADX, Cabrillo, CSV), Upload zu LoTW, QRZ.com, DCL, eQSL, Club Log
+- Export (ADI, ADX, Cabrillo, CSV), Upload zu LoTW, QRZ.com, DCL, eQSL, Club Log, Cloudlog/Wavelog
 
 **Außerdem**
 - Uhr mit MEZ/MESZ und UTC, Uhrzeit-Abgleich (Zeitserver oder über die DT-Werte der Signale)
