@@ -1,15 +1,16 @@
 # -*- coding: utf-8 -*-
 """Aussehen der großen Frequenzanzeige und der Uhr (Datum/UTC) im Hauptfenster.
 
-Vorgabe „Automatisch“: helles Fenster → Hell, dunkles Fenster (Polar Blau) → Blau. Dazu vier feste Stile, umschaltbar mit der rechten Maustaste auf der Anzeige oder unter
+Vorgabe „Automatisch“: helles Fenster → Hell, dunkles Fenster (ICOM) → weiß auf Schwarz. Dazu fünf feste Stile, umschaltbar mit der rechten Maustaste auf der Anzeige oder unter
 Einstellungen → DX Expedition → Darstellung. Schrift bleibt Arial fett (wie im ÄTHERWACHT-Display)."""
 
 STILE = [
-    ("auto", "Automatisch (helles Fenster: Hell · dunkles Fenster: Blau)"),
+    ("auto", "Automatisch (hell: Hell · dunkel: ICOM)"),
     ("funkgeraet", "Funkgerät (weiß auf Blau)"),
     ("hell", "Hell (dunkle Schrift, passt zum Fenster)"),
     ("roehre", "Leuchtanzeige (türkis auf Schwarz)"),
     ("klassisch", "Klassisch (gelb auf Schwarz)"),
+    ("icom", "ICOM (weiß auf Schwarz, wie RS-BA1)"),
 ]
 VORGABE = "auto"
 
@@ -23,6 +24,8 @@ _FARBEN = {
                    "#2a0b0b", "#140404", "#ff7b7b", "#6b2020"),
     "klassisch":  ("#000000", "#000000", "#ffff00", "#000000", "#ffff00",
                    "#ff0000", "#ff0000", "#ffff00", "#ff0000"),
+    "icom":       ("#000000", "#000000", "#ffffff", "#5c5c5c", "#ffffff",
+                   "#2a0000", "#140000", "#ff4d4d", "#e02020"),
 }
 
 _SCHRIFT = "font-family:Arial, Helvetica, sans-serif; font-weight:bold;"
@@ -33,10 +36,10 @@ def gueltig(stil):
 
 
 def _farben(stil, dunkel):
-    """„auto“: im hellen Fenster Hell, im dunklen Polar-Blau-Fenster Blau (Funkgerät)."""
+    """„auto“: im hellen Fenster Hell, im dunklen (ICOM) weiß auf Schwarz wie die Anzeige im RS-BA1."""
     stil = gueltig(stil)
     if stil == "auto":
-        stil = "funkgeraet" if dunkel else "hell"
+        stil = "icom" if dunkel else "hell"
     return _FARBEN[stil]
 
 

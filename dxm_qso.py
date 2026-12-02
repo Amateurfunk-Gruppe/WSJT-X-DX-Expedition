@@ -36,6 +36,43 @@ def _woerter(msg):
     return msg.replace("<", "").replace(">", "").split()
 
 
+# Rufzeichen wie WSJT-X (MainWindow::stdCall, Radio::base_callsign)
+STD_CALL_RE = re.compile(r"^\s*([A-Z]{0,2}|[A-Z][0-9]|[0-9][A-Z])([0-9][A-Z]{0,3})(/R|/P)?\s*$", re.I)
+
+
+def std_call(call):
+    """Standard-Rufzeichen, das FT8/FT4 voll in eine Nachricht mit Locator/Rapport packen kann
+    (höchstens /P oder /R). Alles andere (HC1MD/2, PJ4/K1ABC, Sonderrufzeichen) geht nur als <Hash>."""
+    return bool(STD_CALL_RE.match(call or ""))
+
+
+def basis_call(call):
+    """Grundrufzeichen ohne Präfix/Suffix: HC1MD/2 → HC1MD, PJ4/K1ABC → K1ABC, DL1ABC/P → DL1ABC."""
+    c = (call or "").strip().upper().replace("<", "").replace(">", "")
+    i = c.find("/")
+    if i >= 0:
+        c = c[i + 1:] if len(c) - i - 1 >= i else c[:i]      # der längere Teil (Radio.cpp)
+    return c
+
+
+def sammel_aufloesen(msg, my):
+    """DXpedition-/MSHV-Sammelnachricht „A RR73; B <C> -08“ (C sendet an zwei Stationen gleichzeitig) in den
+    Teil für mich umschreiben – wie WSJT-X: „MY C RR73“ bzw. „MY C -08“. Sonst die Nachricht unverändert."""
+    if ";" not in msg:
+        return msg
+    teil1, _, teil2 = msg.partition(";")
+    w1, w2 = _woerter(teil1), _woerter(teil2)
+    if len(w2) < 2:
+        return msg
+    absender = w2[1]
+    meins = {my, basis_call(my)}
+    if w2[0] in meins and len(w2) >= 3:
+        return "%s %s %s" % (my, absender, w2[2])
+    if len(w1) >= 2 and w1[0] in meins:
+        return "%s %s %s" % (my, absender, w1[1])
+    return msg
+
+
 class SendeSteuerung:
     # ---------- Einrichten ----------
     def _senden_einrichten(self):
@@ -48,6 +85,7 @@ class SendeSteuerung:
         self.sender = dxm_senden.Sender(self.E.c, self.cat, log)
         self.sender.daempfung_db = self.outAttenuation.value() / 10.0
         self.sender.beginn.connect(self._tx_beginn)
+        self.sender.gewechselt.connect(self._tx_gewechselt)
         self.sender.ende.connect(self._tx_ende)
         self.sender.fehler.connect(lambda t: (self.status("Senden: " + t, 15000), self._tx_fehler_anzeige(t)))
         self._smeter_einrichten()
@@ -338,7 +376,8 @@ class SendeSteuerung:
         box = getattr(self, "automatikBox", None)
         if box is None:
             return
-        rand, titel = ("#3b5aa8", "#93c5fd") if dunkel else ("#b8c2d0", "#1d4ed8")
+        import dxm_farben as F
+        rand, titel = (F.d("rand"), F.d("titel")) if dunkel else ("#b8c2d0", "#1d4ed8")
         box.setStyleSheet("QGroupBox{border:1px solid %s; border-radius:6px; margin-top:9px; padding-top:4px;}"
                           "QGroupBox::title{subcontrol-origin:margin; left:10px; padding:0 4px; color:%s; font-weight:bold;}"
                           % (rand, titel))
@@ -682,14 +721,32 @@ class SendeSteuerung:
             self._wd_anzeige()
             self.status("Wächter: Senden nach %d Min. ohne Eingabe gestoppt." % wd, 0)
             return
-        if not self.autoButton.isChecked() or self.sender.laeuft():
+        if self.sender.laeuft():
+            self._tx_tauschen(per, t, plen)
+            return
+        if not self.autoButton.isChecked():
             return
         # spätester Sendebeginn: wie bisher 6 s bei FT8, sonst anteilig zur Periode
         if not mein_slot or self._tx_per == per or t > (TX_DAUER if plen == 15 else plen * TX_DAUER / 15.0):
             return
+        jagd = getattr(self, "jagd", None)
+        # Warteliste: nach dem QSO der Nächste, als hätte er auf mein CQ geantwortet
+        if self.ntx == 6 and not self._anrufer and jagd is not None and self.autoButton.isChecked():
+            d = jagd.naechster()
+            if d:
+                self._anrufer = [d]
         # Antworten auf mein CQ aus der vorigen Periode auswerten (WS: CQ First/Max Dist/…)
         if self._anrufer:
             self._cq_antwort_waehlen()
+        # Warteliste: statt RR73 die Doppel-Nachricht „A RR73; B <ICH> -08“ – A fertig, B hat seinen Rapport
+        weiter_msg = None
+        if self.ntx == 4 and jagd is not None and self._nachricht(4).endswith(" RR73"):
+            from dxm_jagd import dual_moeglich
+            a_call = self.dxCallEntry.text().strip().upper()
+            if dual_moeglich(a_call):
+                d = jagd.naechster(nur_dual=True)
+                if d:
+                    weiter_msg = self._uebergabe(a_call, d)
         if self.ntx in (2, 3):
             self._rapport_auffrischen(jetzt)
         # RR73 schon zweimal gesendet und kein 73 gekommen: QSO ist im Log – fertig, nicht endlos weiter
@@ -729,7 +786,7 @@ class SendeSteuerung:
                 self._cq_pause_anzeige()
             if getattr(self, "_pause_per", None) == per:
                 return
-        msg = self._nachricht(self.ntx)
+        msg = weiter_msg or self._nachricht(self.ntx)
         if not msg:
             return
         if self.ntx == 6 and getattr(self, "cqPause", None) is not None:
@@ -739,6 +796,7 @@ class SendeSteuerung:
         self._cq_pause_anzeige()
         self._tx_per = per
         self._tx_msg = msg
+        self._tx_ntx = self.ntx
         try:
             from dxmonitor import log
             log("Tx%d: %s (Rapport-Feld %d, Auto %s)" % (self.ntx, msg, self.rptSpinBox.value(), self.rapport_auto()))
@@ -746,6 +804,38 @@ class SendeSteuerung:
             pass
         self.sender.senden(msg, float(self.TxFreqSpinBox.value()), per * plen,
                            getattr(self, "mode", "FT8"), plen, getattr(self, "submode", 0))
+
+    def _uebergabe(self, a_call, d):
+        """Doppel-Nachricht wie DXpeditionen: QSO mit a_call ist mit diesem RR73 fertig (ins Logbuch),
+        der Wartende aus d bekommt im selben Durchgang seinen Rapport und ist ab jetzt die Gegenstation."""
+        from dxm_jagd import dual_rapport
+        w = _woerter(d["msg"])
+        b, rest = w[1], (w[2] if len(w) > 2 else "")
+        rpt = dual_rapport(d["snr"])
+        msg = "%s RR73; %s <%s> %+03d" % (a_call, b, self.my_call, rpt)
+        if self.qso and self.qso.get("call") == a_call and a_call not in self._geloggt:
+            self.qso_loggen(frage=False)         # ohne Rückfrage: der Durchgang muss pünktlich raus
+        self._rr73_mal = 0
+        self.dxCallEntry.setText(b)
+        self.dxGridEntry.setText(rest if GRID4_RE.match(rest) else "")
+        self.rapport_setzen(rpt)
+        self.RxFreqSpinBox.setValue(int(d["df"]))
+        self.genStdMsgs()
+        self.rapport_setzen(rpt)
+        self.genStdMsgs(schritt=False)
+        self.qso = None
+        self._qso_beginnen()
+        self.qso["rst_sent"] = "%+03d" % rpt
+        if RPT_RE.match(rest):
+            self.qso["rst_rcvd"] = rest
+        self._naechste(2)
+        try:
+            from dxmonitor import log
+            log("Warteliste: %s fertig, weiter mit %s (%s)" % (a_call, b, d["msg"]))
+        except Exception:
+            pass
+        self.status("Warteliste: RR73 an %s und gleich Rapport an %s." % (a_call, b), 10000)
+        return msg
 
     def _rapport_auffrischen(self, jetzt):
         """Vor Tx2/Tx3: Rapport = SNR, mit dem die Gegenstation ZULETZT gehört wurde (höchstens 2 Min. alt).
@@ -769,8 +859,56 @@ class SendeSteuerung:
         if self.qso and self.qso.get("call") == dx:
             self.qso["rst_sent"] = self.report()
 
+    # WSJT-X tauscht die Nachricht, wenn die Dekodierung erst nach Beginn des eigenen Durchgangs kommt
+    # (m_restart). Bis 2 s nach Periodenbeginn (FT8) – dann fehlen erst die ersten Symbole, und die
+    # gehören zur Costas-Folge, die in jeder Nachricht gleich ist. Später bliebe ein Mischsignal.
+    TAUSCH_BIS = 2.0
+
+    def _tx_tauschen(self, per, t, plen):
+        if self.tuneButton.isChecked() or getattr(self, "_tx_per", None) != per or not self.autoButton.isChecked():
+            return
+        if getattr(self, "_tx_ntx", None) in (None, self.ntx) or getattr(self, "_tausch_per", None) == per:
+            return
+        if t > self.TAUSCH_BIS * plen / 15.0 or getattr(self, "mode", "FT8") in ("WSPR", "FST4W"):
+            return
+        msg = self._nachricht(self.ntx)
+        if not msg or msg == getattr(self, "_tx_msg", ""):
+            return
+        self._tausch_per = per
+        if self.sender.wechseln(msg, float(self.TxFreqSpinBox.value()), (self.TAUSCH_BIS + 0.4) * plen / 15.0):
+            self._tx_msg = msg
+            self._tx_ntx = self.ntx
+            try:
+                from dxmonitor import log
+                log("Tx%d: Dekodierung kam %.1f s nach Periodenbeginn – Nachricht getauscht: %s" % (self.ntx, t, msg))
+            except Exception:
+                pass
+
+    def _tx_gewechselt(self, gesendet):
+        """Nachricht im laufenden Durchgang getauscht: Tx-Zeile wie WSJT-X neu schreiben, Gesendetes ersetzen."""
+        self._tx_msg_gesendet = gesendet
+        self._rapport_gesendet(gesendet)
+        if self._gesendet:
+            t, _, dial, f = self._gesendet[-1]
+            self._gesendet[-1] = (t, gesendet, dial, f)
+        zeile = "%s  Tx      %4d ~  %s" % (time.strftime("%H%M%S", time.gmtime()), self.TxFreqSpinBox.value(), gesendet)
+        _, bg, fg = self.highlight({"Tx"})
+        self.decodedTextBrowser2.insertText(zeile, bg, fg)
+        self.tx_status_label.setText(" Tx: %s " % gesendet)
+
+    def _rapport_gesendet(self, gesendet):
+        """Wie WSJT-X (m_rptSent): der Rapport fürs Logbuch ist der, der tatsächlich gesendet wurde."""
+        if not self.qso:
+            return
+        dx = basis_call(self.qso.get("call", ""))
+        teil = gesendet.partition(";")[2] if ";" in gesendet else gesendet
+        w = _woerter(teil)
+        if len(w) >= 3 and basis_call(w[0]) == dx and (RPT_RE.match(w[2]) or RRPT_RE.match(w[2])):
+            self.qso["rst_sent"] = w[2].lstrip("R")
+
     def _tx_beginn(self, gesendet):
         self._tx_msg_gesendet = gesendet
+        self._rapport_gesendet(gesendet)
         if getattr(self, "schutz", None):
             self.schutz.swr_start()
         if getattr(self, "schutz", None) and not self.tuneButton.isChecked():
@@ -809,7 +947,7 @@ class SendeSteuerung:
             self._rr73_mal = getattr(self, "_rr73_mal", 0) + 1
         # nach 73 bzw. RR73: loggen (AutoLog / PromptToLog) und Tx aus (73TxDisable)
         if letzte in ("73", "RR73") and len(w) >= 2 and w[0] != "CQ":
-            if not self.qso and len(w) >= 2 and w[0] == self.dxCallEntry.text().strip().upper():
+            if not self.qso and len(w) >= 2 and basis_call(w[0]) == basis_call(self.dxCallEntry.text()):
                 self._qso_beginnen()
             if self.qso and self.qso["call"] not in self._geloggt:
                 frage = False if self.E.m.get("Log73", True) else (self.cfg_bool("PromptToLog") and not self.cfg_bool("AutoLog"))
@@ -841,16 +979,24 @@ class SendeSteuerung:
         my = self.my_call
         if not my:
             return
+        jagd = getattr(self, "jagd", None)
+        if jagd is not None:
+            jagd.decode(d)                      # Wait & Pounce: gesuchte Station frei → anrufen
         if self.hound_an() and getattr(self, "mode", "FT8") == "FT8":
             if self.cbAutoSeq.isChecked() or my in d["msg"]:
                 self._auto_hound(d)
             return
-        w = _woerter(d["msg"])
-        if len(w) < 2 or w[0] != my:
+        # Sammelnachricht „A RR73; DN9REH <DX> -06“ bzw. „DN9REH RR73; B <DX> -04“: den Teil für mich nehmen
+        msg_fuer_mich = sammel_aufloesen(d["msg"], my)
+        w = _woerter(msg_fuer_mich)
+        if len(w) < 2 or w[0] not in (my, basis_call(my)):
             return
         his = w[1]
         rest = w[2] if len(w) > 2 else ""
         dx = self.dxCallEntry.text().strip().upper()
+        # wie WSJT-X über das Grundrufzeichen vergleichen: HC1MD/2 im DX-Feld passt zu <HC1MD/2> und HC1MD
+        if dx and his != dx and basis_call(his) == basis_call(dx):
+            his = dx
         # empfangenen Rapport immer merken (auch ohne Auto-Seq), fürs Logbuch
         if his == dx and (RPT_RE.match(rest) or RRPT_RE.match(rest)):
             if self.qso is None or self.qso["call"] != his:
@@ -876,8 +1022,11 @@ class SendeSteuerung:
                     except Exception:
                         pass
                     return
-                self._anrufer.append(d)
+                self._anrufer.append(dict(d, msg=msg_fuer_mich))
                 self._cq_sofort_umschalten()
+            elif self.ntx in (2, 3, 4, 5) and (rest == "" or GRID4_RE.match(rest) or RPT_RE.match(rest)) \
+                    and jagd is not None:
+                jagd.wartend(his, dict(d, msg=msg_fuer_mich))      # ruft mich, während ich im QSO bin
             return
         self._wd_start = time.time() if self.autoButton.isChecked() else self._wd_start
         if self.qso is None or self.qso["call"] != his:
@@ -946,6 +1095,25 @@ class SendeSteuerung:
             pass
         if wahl == 0 or not liste or self.ntx != 6:
             return
+        d = self._anrufer_waehlen(liste)
+        w = _woerter(d["msg"])
+        rest = w[2] if len(w) > 2 else ""
+        self.dxCallEntry.setText(w[1])
+        self.dxGridEntry.setText(rest if GRID4_RE.match(rest) else "")
+        self.rapport_setzen(d["snr"])
+        self.RxFreqSpinBox.setValue(int(d["df"]))
+        self.genStdMsgs()
+        self.qso = None
+        self._qso_beginnen()
+        if RPT_RE.match(rest):
+            self.qso["rst_rcvd"] = rest
+            self._naechste(3)
+        else:
+            self._naechste(2)
+
+    def _anrufer_waehlen(self, liste):
+        """Aus mehreren Anrufern einen wählen wie „Antwort auf CQ“ (WS): erster, weitester, stärkster, schwächster."""
+        wahl = self.respondComboBox.currentIndex()
         a = dxm_cty.grid_to_ll(self.my_grid)
 
         def entfernung(d):
@@ -965,20 +1133,7 @@ class SendeSteuerung:
             d = min(liste, key=lambda d: d["snr"])
         else:
             d = liste[0]
-        w = _woerter(d["msg"])
-        rest = w[2] if len(w) > 2 else ""
-        self.dxCallEntry.setText(w[1])
-        self.dxGridEntry.setText(rest if GRID4_RE.match(rest) else "")
-        self.rapport_setzen(d["snr"])
-        self.RxFreqSpinBox.setValue(int(d["df"]))
-        self.genStdMsgs()
-        self.qso = None
-        self._qso_beginnen()
-        if RPT_RE.match(rest):
-            self.qso["rst_rcvd"] = rest
-            self._naechste(3)
-        else:
-            self._naechste(2)
+        return d
 
     # ---------- Doppelklick (QuickCall) ----------
     def nach_doppelklick(self, zeile, msg):
@@ -989,9 +1144,9 @@ class SendeSteuerung:
             sek = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
             seine_gerade = int(sek // float(getattr(self, "TRperiod", PERIODE) or PERIODE)) % 2 == 0
             self.txFirstCheckBox.setChecked(False if self.hound_an() else not seine_gerade)
-        w = _woerter(msg)
+        w = _woerter(sammel_aufloesen(msg, self.my_call))
         n = 1
-        if len(w) >= 3 and w[0] == self.my_call:
+        if len(w) >= 3 and w[0] in (self.my_call, basis_call(self.my_call)):
             r = w[2]
             if RRPT_RE.match(r):
                 n = 4
@@ -1051,15 +1206,24 @@ class SendeSteuerung:
         my = self.my_call
         call = call.upper()
         ereignisse = []                                     # (Zeit, Richtung, Wort, Dial, Freq)
+        cb = basis_call(call)
         for d in getattr(self, "_archiv", []):
-            w = _woerter(d.get("msg", ""))
-            if len(w) >= 2 and w[0] == my and w[1] == call:            # er an mich
+            w = _woerter(sammel_aufloesen(d.get("msg", ""), my))
+            if len(w) >= 2 and w[0] == my and basis_call(w[1]) == cb:            # er an mich
                 ereignisse.append((d["ts"] / 1000.0, "rx", w[2] if len(w) > 2 else "", d.get("dial") or self.dial, d.get("df", 0)))
-            elif len(w) >= 2 and w[0] == call and w[1] == my:          # ich an ihn (eigenes Signal mitgehört)
+            elif len(w) >= 2 and basis_call(w[0]) == cb and w[1] == my:          # ich an ihn (eigenes Signal mitgehört)
                 ereignisse.append((d["ts"] / 1000.0, "tx", w[2] if len(w) > 2 else "", d.get("dial") or self.dial, d.get("df", 0)))
         for t, msg, dial, f in self._gesendet:
+            if ";" in msg:                                      # eigene Doppel-Nachricht „A RR73; B <ICH> -08“
+                t1, _, t2 = msg.partition(";")
+                w1, w2 = _woerter(t1), _woerter(t2)
+                if len(w1) >= 2 and basis_call(w1[0]) == cb:
+                    ereignisse.append((t, "tx", w1[1], dial, f))
+                elif len(w2) >= 3 and basis_call(w2[0]) == cb:
+                    ereignisse.append((t, "tx", w2[2], dial, f))
+                continue
             w = _woerter(msg)
-            if len(w) >= 2 and w[0] == call and w[1] == my:
+            if len(w) >= 2 and basis_call(w[0]) == cb and w[1] == my:
                 ereignisse.append((t, "tx", w[2] if len(w) > 2 else "", dial, f))
         if bis:
             ereignisse = [e for e in ereignisse if e[0] <= bis + 60]
@@ -1112,7 +1276,7 @@ class SendeSteuerung:
         grenze = time.time() - stunden * 3600
         partner = []
         for d in getattr(self, "_archiv", []):
-            w = _woerter(d.get("msg", ""))
+            w = _woerter(sammel_aufloesen(d.get("msg", ""), my))
             if d["ts"] / 1000.0 >= grenze and len(w) >= 3 and w[0] == my and w[1] not in partner \
                     and (RPT_RE.match(w[2]) or RRPT_RE.match(w[2]) or w[2] in ("RR73", "RRR", "73")):
                 partner.append(w[1])

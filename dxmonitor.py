@@ -189,6 +189,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         super().__init__()
         uic.loadUi(os.path.join(HIER, "ui", "mainwindow.ui"), self)
         self.E = Einstellungen()
+        import dxm_farben
+        dxm_farben.setzen(self.E.m.get("DunkelStil", "icom"))     # Farbschema für den dunklen Stil
         self.lang = self.E.m.get("Sprache", "de")
         import dxm_dateien                      # neuere cty.dat: heruntergeladene (Einstellungen → Dateien) oder mitgelieferte
         self.cty_pfad = dxm_dateien.cty_pfad()
@@ -229,6 +231,12 @@ class MainWindow(QMainWindow, SendeSteuerung):
             self.hopping = BandHopping(self, self.band_hopping_label)
         except Exception as e:
             log("Band-Hopping nicht verfügbar: %s" % e)
+        try:
+            from dxm_jagd import Jagd                   # Warteliste und Wait & Pounce (Menü Werkzeuge)
+            self.jagd = Jagd(self, self.jagd_label)
+        except Exception as e:
+            self.jagd = None
+            log("Warteliste / Wait & Pounce nicht verfügbar: %s" % e)
         try:
             import dxm_cloudlog                          # Cloudlog / Wavelog (Datei → Log-Upload)
             self.cloudlog = dxm_cloudlog.Cloudlog(self.E, log)
@@ -498,6 +506,9 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.band_hopping_label = lab(80)
         sb.addPermanentWidget(self.band_hopping_label)        # Band-Hopping (dxm_hopping), sonst versteckt
         self.band_hopping_label.hide()
+        self.jagd_label = lab(80)
+        sb.addPermanentWidget(self.jagd_label)                # Warteliste / Wait & Pounce (dxm_jagd), sonst versteckt
+        self.jagd_label.hide()
         from PyQt5.QtWidgets import QPushButton
         self.qrzKnopf = QPushButton()          # QRZ-Upload, wird in _qrz_starten eingerichtet
         sb.addPermanentWidget(self.qrzKnopf)
@@ -648,6 +659,18 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.actionUse_Dark_Style.setCheckable(True)
         self.actionUse_Dark_Style.setChecked(self.E.m.get("Dunkel", False))
         self.actionUse_Dark_Style.toggled.connect(self.dunkel)
+        import dxm_farben
+        from PyQt5.QtWidgets import QActionGroup
+        schema_menue = self.menuView.addMenu("Farbschema")
+        grp = QActionGroup(self)
+        self._schema_aktionen = {}
+        for k, n in dxm_farben.SCHEMATA:
+            a = schema_menue.addAction(n)
+            a.setCheckable(True)
+            grp.addAction(a)
+            a.triggered.connect(lambda _=False, k=k: self.farbschema(k))
+            self._schema_aktionen[k] = a
+        self._schema_menue_setzen()
         # Schalter oben rechts: Tag (Sonne) / Nacht (Mond)
         from PyQt5.QtWidgets import QHBoxLayout, QWidget
         ecke = QWidget()
@@ -1136,7 +1159,26 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 w = getattr(self, "tx%d" % i)
                 w.setCurrentText("") if hasattr(w, "setCurrentText") else w.setText("")
         else:
-            msgs = ["%s %s %s" % (dx, my, g4), "%s %s %s" % (dx, my, rpt), "%s %s R%s" % (dx, my, rpt), "%s %s %s" % (dx, my, "RR73" if self.E.m.get("TxRR73", True) and getattr(self, "mode", "FT8") not in ("JT65", "JT9", "JT4") else "RRR"), "%s %s 73" % (dx, my)]
+            rr = "RR73" if self.E.m.get("TxRR73", True) and getattr(self, "mode", "FT8") not in ("JT65", "JT9", "JT4") else "RRR"
+            msgs = ["%s %s %s" % (dx, my, g4), "%s %s %s" % (dx, my, rpt), "%s %s R%s" % (dx, my, rpt), "%s %s %s" % (dx, my, rr), "%s %s 73" % (dx, my)]
+            if my and getattr(self, "mode", "FT8") in ("FT8", "FT4", "FT2", "MSK144", "FST4", "Q65"):
+                # Sonder-Rufzeichen (HC1MD/2, PJ4/K1ABC …) gehen in FT8 nur als <Hash> – genau wie
+                # MainWindow::genStdMsgs in WSJT-X: „<HC1MD/2> DN9REH JN59“, am Ende „HC1MD/2 <DN9REH> RR73“
+                from dxm_qso import std_call
+                b_my, b_his = std_call(my), std_call(dx)
+                t0a, t0b = "<%s> %s " % (dx, my), "%s <%s> " % (dx, my)
+                if not b_his:
+                    msgs[:3] = [t0a + g4, t0a + rpt, t0a + "R" + rpt]
+                elif not b_my:
+                    msgs[:3] = [t0a.strip(), t0b + rpt, t0b + "R" + rpt]
+                if not b_his and b_my:
+                    msgs[3:] = [t0b + rr, t0b + "73"]
+                elif b_his and not b_my:
+                    msgs[3:] = [t0a + rr, t0a + "73"]
+                elif not b_his and not b_my:
+                    from dxm_qso import basis_call
+                    t0 = "%s %s " % (basis_call(dx), basis_call(my))
+                    msgs[3:] = [t0 + rr, t0 + "73"]
             for i, m in enumerate(msgs, 1):
                 w = getattr(self, "tx%d" % i)
                 if hasattr(w, "setCurrentText"):
@@ -1182,7 +1224,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         # Fahne (Bild-Platzhalter), schmale Leerzeichen und [Land] entfernen – dann wie WSJT-X auswerten
         line = line.replace("\ufffc\u2009", "").replace("\ufffc", "").replace("\u2009", "").replace("\xa0", " ")
         line = re.sub(r"\s*\[[^\]]*\]", "", line)
-        m = re.match(r"^(\d{6})\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+~\s+(.*)$", line.strip())
+        # Betriebsart-Zeichen wie WSJT-X: ~ FT8, + FT4/FT2, # JT65, @ JT9, $ JT4, : Q65, & MSK144, ` FST4
+        m = re.match(r"^(\d{6})\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+[~+#@$:&`^]{1,2}\s+(.*)$", line.strip())
         if not m:
             return
         snr, df = int(m.group(2)), int(m.group(4))
@@ -1711,8 +1754,14 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.actionLandNeben.setChecked(bool(m.get("LandNebenCall", True)))
         self.actionFahneSpalte.setChecked(bool(m.get("FahneSpalte", True)))
         self.anzeige_stil()
+        import dxm_farben
+        if m.get("DunkelStil", "icom") != dxm_farben.variante():
+            dxm_farben.setzen(m.get("DunkelStil", "icom"))
+            if dunkel and bool(m.get("Dunkel")):
+                self.dunkel(True)                 # dunkel bleibt, aber anderes Schema: alles neu einfärben
         if dunkel != bool(m.get("Dunkel")):
             self.actionUse_Dark_Style.setChecked(dunkel)
+        self._schema_menue_setzen()
         k.aktualisieren()
 
     def _ansage(self, d):
@@ -2222,6 +2271,32 @@ class MainWindow(QMainWindow, SendeSteuerung):
         if self.mitteHalter.isVisible():
             self.E.m["WfMitte"] = self.mitte.sizes()
 
+    def farbschema(self, schema):
+        """Menü Ansicht → Farbschema: Hell oder Dunkel (ICOM)."""
+        import dxm_farben
+        if schema == "hell":
+            self.actionUse_Dark_Style.setChecked(False)
+            self._schema_menue_setzen()
+            return
+        alt = dxm_farben.variante()
+        self.E.m["DunkelStil"] = schema
+        dxm_farben.setzen(schema)
+        if self.actionUse_Dark_Style.isChecked():
+            if alt != schema:
+                self.dunkel(True)
+        else:
+            self.actionUse_Dark_Style.setChecked(True)
+        self.E.speichern()
+
+    def _schema_menue_setzen(self):
+        import dxm_farben
+        akt = getattr(self, "_schema_aktionen", {})
+        jetzt = dxm_farben.variante() if self.E.m.get("Dunkel") else "hell"
+        for k, a in akt.items():
+            a.blockSignals(True)
+            a.setChecked(k == jetzt)
+            a.blockSignals(False)
+
     def dunkel(self, an):
         self.E.m["Dunkel"] = bool(an)
         self.E.speichern()
@@ -2232,6 +2307,12 @@ class MainWindow(QMainWindow, SendeSteuerung):
             self.smeter.update()
         for b in (self.decodedTextBrowser, self.decodedTextBrowser2):
             b.farben_pruefen()
+        for kopf in (getattr(self, "wfKopf", None), getattr(self, "wfKopfMitte", None)):
+            if kopf is not None:
+                kopf.farben()
+        if getattr(self, "knopfStil", None) is not None:
+            self.knopfStil._tip()
+        self._schema_menue_setzen()
         self.anzeige_stil()                       # „Automatisch“: Frequenzanzeige und Uhr wechseln mit
         self.setze_dial(self.dial, still=True)
         if self.karte:
@@ -2291,20 +2372,23 @@ class MainWindow(QMainWindow, SendeSteuerung):
         """Reiter als Karteikarten: oben rund, der aktive mit giftgrünem Balken oben (Vorschlag B)."""
         if not hasattr(self, "mainTabs"):
             return
-        c = dict(tab="#1d3473", fg="#e8eefc", mut="#b8c6ea", rand="#3b5aa8", aktiv="#10214f") if dunkel else \
-            dict(tab="#e3e6ea", fg="#1f2937", mut="#3f4a59", rand="#b9c0ca", aktiv="#f8f8f8")
+        import dxm_farben as F
+        c = dict(tab=F.d("knopf"), fg=F.d("text"), mut=F.d("reiter_mut"), rand=F.d("rand"), aktiv=F.d("fenster"),
+                 akzent=F.d("akzent")) if dunkel else \
+            dict(tab="#e3e6ea", fg="#1f2937", mut="#3f4a59", rand="#b9c0ca", aktiv="#f8f8f8", akzent="#39ff14")
         self.mainTabs.setStyleSheet(("""
             QTabWidget::tab-bar {{ left: 6px; }}
             QTabBar::tab {{ background: {tab}; color: {mut}; border: 1px solid {rand}; border-bottom: none;
                 border-top-left-radius: 8px; border-top-right-radius: 8px; padding: 5px 18px; margin-right: 3px; margin-top: 4px; }}
-            QTabBar::tab:selected {{ background: {aktiv}; color: {fg}; border-top: 4px solid #39ff14; margin-top: 0px; }}
-            QTabBar::tab:hover:!selected {{ border-top: 2px solid #39ff14; margin-top: 2px; color: {fg}; }}
+            QTabBar::tab:selected {{ background: {aktiv}; color: {fg}; border-top: 4px solid {akzent}; margin-top: 0px; }}
+            QTabBar::tab:hover:!selected {{ border-top: 2px solid {akzent}; margin-top: 2px; color: {fg}; }}
         """).format(**c))
 
     def _regler_stil(self, dunkel):
         if not hasattr(self, "nfRegler"):
             return
-        leer = "#3a4a63" if dunkel else "#b8c0cc"
+        import dxm_farben as F
+        leer = F.d("regler_leer") if dunkel else "#b8c0cc"
         for sl in (self.outAttenuation, self.nfRegler):
             # grün ist bei beiden Reglern der Teil unterhalb des Griffs
             voll, rest = "add-page", "sub-page"
@@ -2338,7 +2422,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
 
     def _griffe_stil(self, dunkel):
         """Trennleiste zwischen Hauptfenster und angedocktem Wasserfall gut sichtbar (zum Ziehen)."""
-        grund, hover = ("#2a4a96", "#4f86f7") if dunkel else ("#b9c3d6", "#2a6bd8")
+        import dxm_farben as F
+        grund, hover = (F.d("mitte"), F.d("hover")) if dunkel else ("#b9c3d6", "#2a6bd8")
         self.setStyleSheet("QMainWindow::separator { height: 9px; width: 9px; background: %s; }"
                            "QMainWindow::separator:hover { background: %s; }" % (grund, hover))
         if hasattr(self, "mitte"):
@@ -2346,7 +2431,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
 
     def _knoepfe_stil(self, dunkel):
         """Knöpfe mit eigenem Stylesheet (nur :checked) bekämen im dunklen Stil einen hellen Grund – Grundfarbe ergänzen."""
-        basis = "QPushButton {background-color: #1d3473; color: #e8eefc; border: 1px solid #3b5aa8; border-radius: 3px; padding: 3px;} "
+        import dxm_farben as F
+        basis = "QPushButton {%s} " % F.d("knopf_qss")
         ausnahmen = set(BAND_BTN) | {"ft8Button", "DX_Call_Button", "readFreq"}
         self._ecke_stil(dunkel)
         self._griffe_stil(dunkel)
@@ -2359,6 +2445,20 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 b.setMinimumWidth(b.sizeHint().width())
         self._regler_stil(dunkel)
         self._reiter_stil(dunkel)
+        # Bandaktivität, Rx-Frequenz, Stationen und Logbuch: im dunklen Stil anthrazit wie der ICOM-Grund,
+        # Eingabefelder bleiben schwarz wie die Anzeigen
+        flaechen = [getattr(self, "decodedTextBrowser", None), getattr(self, "decodedTextBrowser2", None),
+                    getattr(getattr(self, "stationen", None), "t", None), getattr(getattr(self, "logbuch", None), "tab", None)]
+        for wdg in flaechen:
+            if wdg is None:
+                continue
+            pal = QPalette(QApplication.palette())
+            if dunkel:
+                pal.setColor(QPalette.Base, QColor(F.d("nachrichten")))
+                pal.setColor(QPalette.AlternateBase, QColor(F.d("basis2")))
+            wdg.setPalette(pal)
+            if hasattr(wdg, "viewport"):
+                wdg.viewport().setPalette(pal)        # die Fläche mit den Zeilen hat eine eigene Palette
         # Spaltenüberschriften (grauer Balken aus der WSJT-X-Vorlage): Schrift passend zum Grau
         from widgets.displaytext import lesbar
         for lab in (self.lh_decodes_headings_label, self.rh_decodes_headings_label):
@@ -2374,6 +2474,20 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 b.setProperty("dxm_orig_ss", orig)
             if orig:
                 b.setStyleSheet((basis + orig) if dunkel else orig)
+            elif F.d("knopf_an_qss"):
+                # ICOM: auch die übrigen Knöpfe schwarz glänzend – Breite wie vorher (das Stylesheet ließe sie schrumpfen)
+                if dunkel:
+                    if b.property("dxm_min_w") is None:
+                        b.setProperty("dxm_min_w", b.minimumWidth())
+                        b.setProperty("dxm_hint_w", b.sizeHint().width())
+                    b.setStyleSheet("QPushButton {%s} QPushButton:hover {%s} QPushButton:checked {%s}"
+                                    % (F.d("knopf_qss"), F.d("knopf_hover_qss"), F.d("knopf_an_qss")))
+                    if b.maximumWidth() > 10000:
+                        b.setMinimumWidth(max(int(b.property("dxm_min_w")), int(b.property("dxm_hint_w"))))
+            if not dunkel or not F.d("knopf_an_qss"):
+                if not orig and b.property("dxm_min_w") is not None:
+                    b.setStyleSheet("")
+                    b.setMinimumWidth(int(b.property("dxm_min_w")))
 
     def sprache(self, code):
         if code == self.E.m.get("Sprache", "de"):
@@ -2518,14 +2632,7 @@ class WasserfallKopf(_QWidget):
         self.app = app
         self.setObjectName("wfKopf")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet(
-            "#wfKopf{background:#1d3473; border-bottom:1px solid #3b5aa8}"
-            "#wfKopf QLabel{color:#e8eefc; font-weight:bold; background:transparent}"
-            "#wfKopf QToolButton{color:#e8eefc; background:#24407f; border:1px solid #3b5aa8; border-radius:4px; padding:1px 8px}"
-            "#wfKopf QToolButton:hover{background:#2d4e9a}"
-            "#wfKopf QToolButton:checked{background:#39ff14; color:#0a1a00; border-color:#2bd10c; font-weight:bold}"
-            "#wfKopf QToolButton#zu{background:transparent; border:none; font-size:14px}"
-            "#wfKopf QToolButton#zu:hover{background:#dc2626; color:#ffffff}")
+        self.farben()
         h = QHBoxLayout(self)
         h.setContentsMargins(8, 2, 4, 2)
         h.setSpacing(4)
@@ -2557,6 +2664,23 @@ class WasserfallKopf(_QWidget):
         h.addSpacing(6)
         h.addWidget(zu)
 
+
+    def farben(self):
+        """Kopfleiste des Wasserfalls: blau im hellen Stil, schwarz-grau im dunklen (ICOM)."""
+        icom = bool(self.app.E.m.get("Dunkel"))
+        c = dict(grund="#1d3473", rand="#3b5aa8", text="#e8eefc", knopf="#24407f", hover="#2d4e9a",
+                 an="#39ff14", an_text="#0a1a00", an_rand="#2bd10c")
+        if icom:
+            c = dict(grund="#1a1a1a", rand="#494949", text="#f2f2f2", knopf="#2e2e2e", hover="#454545",
+                     an="#008beb", an_text="#ffffff", an_rand="#5fb3ff")
+        self.setStyleSheet((
+            "#wfKopf{{background:{grund}; border-bottom:1px solid {rand}}}"
+            "#wfKopf QLabel{{color:{text}; font-weight:bold; background:transparent}}"
+            "#wfKopf QToolButton{{color:{text}; background:{knopf}; border:1px solid {rand}; border-radius:4px; padding:1px 8px}}"
+            "#wfKopf QToolButton:hover{{background:{hover}}}"
+            "#wfKopf QToolButton:checked{{background:{an}; color:{an_text}; border-color:{an_rand}; font-weight:bold}}"
+            "#wfKopf QToolButton#zu{{background:transparent; border:none; font-size:14px}}"
+            "#wfKopf QToolButton#zu:hover{{background:#dc2626; color:#ffffff}}").format(**c))
     def platz(self, key):
         b = self.knoepfe.get(key)
         if b is not None:
@@ -2580,7 +2704,8 @@ class StilSchalter(_QWidget):
         self._tip()
 
     def _tip(self):
-        self.setToolTip("Auf Hell umschalten" if self._dunkel else "Auf Dunkel (Polar Blau) umschalten")
+        import dxm_farben
+        self.setToolTip("Auf Hell umschalten" if self._dunkel else "Auf Dunkel (%s) umschalten" % dxm_farben.name())
 
     def getPos(self):
         return self._pos
@@ -2724,7 +2849,7 @@ class GriffSplitter(QSplitter):
 
 
 # ---------------------------------------------------------------------------
-# Dunkler Stil (Polarblau)
+# Dunkler Stil (ICOM-Farben, dxm_farben)
 # ---------------------------------------------------------------------------
 def _haken_bild():
     """Weißer Haken als PNG (für das grüne Häkchenkästchen), einmal pro Start erzeugt."""
@@ -2751,9 +2876,10 @@ def haken_stil(app, dunkel):
         except Exception:
             app._haken_png = ""
         app._grund_qss = app.styleSheet()
-    rand, grund, aus = ("#8aa0d8", "#e8eefc", "#7d8fbf") if dunkel else ("#7a8699", "#ffffff", "#e5e7eb")
+    import dxm_farben as F
+    rand, grund, aus = (F.d("haken_rand"), F.d("text"), F.d("haken_aus")) if dunkel else ("#7a8699", "#ffffff", "#e5e7eb")
     bild = ("image: url(%s);" % app._haken_png) if app._haken_png else ""
-    app.setStyleSheet(app._grund_qss + """
+    app.setStyleSheet(app._grund_qss + (F.d("app_qss") if dunkel else "") + """
 QCheckBox::indicator { width: 13px; height: 13px; border: 1px solid %s; border-radius: 3px; background: %s; }
 QCheckBox::indicator:hover { border: 1px solid #16a34a; }
 QCheckBox::indicator:checked { background: #16a34a; border: 1px solid #0f6b31; %s }
@@ -2763,28 +2889,31 @@ QCheckBox::indicator:checked:disabled { background: #6b9f7e; border: 1px solid #
 
 
 def stil_setzen(app, dunkel):
-    """Hell = Windows-Stil wie WSJT-X; Dunkel = Polarblau (Fusion mit eigener Palette, Pfeile und Reiter bleiben erhalten)."""
+    """Hell = Windows-Stil wie WSJT-X; Dunkel = ICOM-Farben (dxm_farben) – Fusion mit eigener Palette,
+    Pfeile und Reiter bleiben erhalten."""
     if not hasattr(app, "_std_stil"):
         app._std_stil = app.style().objectName()
         app._std_pal = QPalette(app.palette())
     if dunkel:
         app.setStyle("Fusion")
         p = QPalette()
-        farben = {QPalette.Window: "#10214f", QPalette.WindowText: "#e8eefc", QPalette.Base: "#0a1640", QPalette.AlternateBase: "#12245a",
-                  QPalette.ToolTipBase: "#12245a", QPalette.ToolTipText: "#e8eefc", QPalette.Text: "#e8eefc", QPalette.Button: "#1d3473",
-                  QPalette.ButtonText: "#e8eefc", QPalette.BrightText: "#ff6b6b", QPalette.Highlight: "#2a6bd8", QPalette.HighlightedText: "#ffffff",
-                  QPalette.Link: "#7cb7ff", QPalette.Light: "#3b5aa8", QPalette.Midlight: "#2a4a96", QPalette.Mid: "#1d3473", QPalette.Dark: "#081233",
-                  QPalette.Shadow: "#000000"}
+        import dxm_farben as F
+        farben = {QPalette.Window: F.d("fenster"), QPalette.WindowText: F.d("text"), QPalette.Base: F.d("basis"),
+                  QPalette.AlternateBase: F.d("basis2"), QPalette.ToolTipBase: F.d("basis2"), QPalette.ToolTipText: F.d("text"),
+                  QPalette.Text: F.d("text"), QPalette.Button: F.d("knopf"), QPalette.ButtonText: F.d("text"),
+                  QPalette.BrightText: "#ff6b6b", QPalette.Highlight: F.d("markierung"), QPalette.HighlightedText: "#ffffff",
+                  QPalette.Link: F.d("link"), QPalette.Light: F.d("rand"), QPalette.Midlight: F.d("mitte"), QPalette.Mid: F.d("knopf"),
+                  QPalette.Dark: F.d("tief"), QPalette.Shadow: "#000000"}
         for rolle, f in farben.items():
             p.setColor(rolle, QColor(f))
         for rolle in (QPalette.Text, QPalette.ButtonText, QPalette.WindowText):
-            p.setColor(QPalette.Disabled, rolle, QColor("#9fb0d8"))       # ausgegraute Knöpfe bleiben lesbar
+            p.setColor(QPalette.Disabled, rolle, QColor(F.d("aus")))       # ausgegraute Knöpfe bleiben lesbar
         app.setPalette(p)
         # Häkchen- und Auswahlkästchen hell mit dunklem Haken, sonst verschwinden sie auf dem dunklen Grund
         kp = QPalette(p)
-        kp.setColor(QPalette.Base, QColor("#e8eefc"))
-        kp.setColor(QPalette.Text, QColor("#0a1640"))
-        kp.setColor(QPalette.Disabled, QPalette.Base, QColor("#7d8fbf"))
+        kp.setColor(QPalette.Base, QColor(F.d("text")))
+        kp.setColor(QPalette.Text, QColor(F.d("basis")))
+        kp.setColor(QPalette.Disabled, QPalette.Base, QColor(F.d("haken_aus")))
         for klasse in ("QCheckBox", "QRadioButton"):
             app.setPalette(kp, klasse)
     else:

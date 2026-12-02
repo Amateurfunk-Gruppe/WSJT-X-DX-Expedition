@@ -16,6 +16,7 @@ Entwickelt von Dietmar, DN9REH.
 - Auto-Seq, CQ-Antwort, Watchdog, Empfangsmeldungen an PSK Reporter
 - A-priori-Dekodierung wie WSJT-X mit DX-Rufzeichen und QSO-Stand, dazu a7 und a8
 - FT8-Mehrkern-Decoder wie WS (schaltbar, nutzt jt9 aus WS/WSJT-X ab 3.0)
+- Warteliste mit Doppel-Nachricht wie DXpeditionen, Wait & Pounce für gesuchte Stationen
 - UDP-Schnittstelle wie WSJT-X (Port 2237) für GridTracker, JTAlert, Log4OM, N1MM
 - Band-Hopping über gewählte Bänder, Senden stoppen bei zu hohem SWR
 - Rufzeichen im Wasserfall: Doppelklick beginnt das QSO

@@ -16,6 +16,10 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 FUNKTIONEN = [
     ("Empfang und Senden (wie WSJT-X)", [
         "FT8-AP-Dekodierung wie WSJT-X mit DX-Rufzeichen, QSO-Stand und Sendefrequenz, dazu a7 (vorige Periode) und a8 (DX-Locator) – Menü Dekodieren → Enable AP",
+        "Warteliste: wer während eines QSOs ruft, bekommt mit dem RR73 gleich seinen Rapport („A RR73; B <DN9REH> -08“)",
+        "Wait & Pounce: gesuchte Station anrufen, sobald sie CQ ruft oder ein QSO beendet (Menü Werkzeuge)",
+        "Sammelnachrichten der DXpeditionen („A RR73; DN9REH <DX> -08“) und Sonder-Rufzeichen (<HC1MD/2>) wie WSJT-X",
+        "Kommt die Dekodierung knapp zu spät, wird die Nachricht in den ersten 2 Sekunden des Durchgangs noch getauscht (wie WSJT-X)",
         "FT8-Mehrkern-Decoder wie WS (jt9 aus WS/WSJT-X ab 3.0): Menü Decode → Use multithreaded FT8 decoder, Einstellungen unter Decode → Parameters",
         "Alle Betriebsarten von WSJT-X: FT8, FT4, FT2, MSK144, Q65, JT65, JT9, JT4, FST4, FST4W, WSPR",
         "FT8 mit eigenem Decoder aus dem WSJT-X-Quelltext, die übrigen mit dem Original-Decoder jt9 / wsprd der WS- bzw. WSJT-X-Installation",
@@ -109,7 +113,7 @@ FUNKTIONEN = [
     ]),
     ("Sonstiges", [
         "Empfangenes bleibt über einen Neustart erhalten (24 Stunden)",
-        "Hell/Dunkel-Schalter; Einstellungsfenster immer hellgrau",
+        "Hell/Dunkel-Schalter, dunkel in den Farben der ICOM-Software RS-BA1; Einstellungsfenster immer hellgrau",
         "Aktivierte Häkchen grün mit weißem Haken – in Hell und Dunkel",
         "Oberfläche Deutsch oder Englisch (Menü Sprache, gilt nach dem Neustart)",
         "Update von GitHub: beim Start (abschaltbar) oder Hilfe → Nach Update suchen; Fenster mit den Änderungen und „Jetzt aktualisieren und neu starten“, alte Dateien werden gesichert",

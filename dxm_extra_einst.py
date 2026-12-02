@@ -406,9 +406,14 @@ class Reiter(QScrollArea):
         # --- Darstellung ---
         g = QGroupBox("Darstellung")
         f = QFormLayout(g)
-        self.dunkel = QCheckBox("Dunkel (Polar Blau)")
-        self.dunkel.setChecked(bool(m.get("Dunkel", False)))
-        f.addRow(self.dunkel)
+        import dxm_farben
+        self.schema = QComboBox()
+        for key, name in dxm_farben.SCHEMATA:
+            self.schema.addItem(name, key)
+        self.schema.setCurrentIndex(max(0, self.schema.findData("icom" if m.get("Dunkel") else "hell")))
+        self.schema.setToolTip("Hell wie WSJT-X oder dunkel in den Farben der ICOM-Software RS-BA1.\n"
+                               "Schnell umschalten: Menü Ansicht → Farbschema oder der Tag/Nacht-Schalter oben rechts.")
+        f.addRow("Farbschema:", self.schema)
         import dxm_anzeige
         self.anzeige = QComboBox()
         for key, name in dxm_anzeige.STILE:
@@ -703,5 +708,8 @@ class Reiter(QScrollArea):
         m["ZeitDT"] = self.zeit_dt.isChecked()
         if getattr(self.app, "zeit", None):
             self.app.zeit.einstellen()
-        dunkel = self.dunkel.isChecked()
+        schema = self.schema.currentData()
+        dunkel = schema != "hell"
+        if dunkel:
+            m["DunkelStil"] = schema
         self.app.extras_anwenden(dunkel)

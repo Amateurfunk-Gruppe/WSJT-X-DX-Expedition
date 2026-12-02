@@ -160,11 +160,25 @@ class TestAusgabe:
                 time.sleep(0.1 / float(os.environ.get("DXM_TXSCHNELL", "1")))
 
 
+class Puffer:
+    """Ton, den die Ausgabe gerade spielt – austauschbar, während sie läuft (siehe Sender.wechseln)."""
+
+    def __init__(self, a):
+        self.a = a
+
+    def __len__(self):
+        return len(self.a)
+
+    def __getitem__(self, k):
+        return self.a[k]
+
+
 class Sender(QObject):
     """Führt eine Aussendung aus: PTT an, Ton im richtigen Moment, PTT aus."""
     beginn = pyqtSignal(str)            # gesendete Nachricht
     ende = pyqtSignal(str, bool)        # Nachricht, abgebrochen?
     fehler = pyqtSignal(str)
+    gewechselt = pyqtSignal(str)        # Nachricht während der Aussendung getauscht (neue Nachricht)
 
     def __init__(self, c, cat, log=print):
         super().__init__()
@@ -172,6 +186,9 @@ class Sender(QObject):
         self.stop = threading.Event()
         self.thread = None
         self.daempfung_db = 0.0         # Pwr-Regler
+        self._puffer = None             # was gerade gespielt wird (ab start_ab)
+        self._lauf_info = None          # (f0, periode_start, start_ab) der laufenden Aussendung
+        self._wechsel_lock = threading.Lock()
 
     def laeuft(self):
         return self.thread is not None and self.thread.is_alive()
@@ -205,8 +222,37 @@ class Sender(QObject):
     def anhalten(self):
         self.stop.set()
 
+    def wechseln(self, nachricht, f0, spaetestens):
+        """Andere Nachricht in der laufenden Aussendung (wie WSJT-X m_restart): kommt die Dekodierung erst,
+        als der Durchgang schon lief, wird ab der aktuellen Stelle die neue Nachricht gespielt.
+        FT8/FT4 beginnen mit derselben Costas-Folge – in den ersten Symbolen ist der Tausch nahtlos.
+        spaetestens: Sekunden nach Periodenbeginn, bis zu denen getauscht wird (sonst bleibt die alte)."""
+        info = self._lauf_info
+        if not self.laeuft() or self._puffer is None or not info or abs(info[0] - f0) > 0.5:
+            return False
+
+        def arbeit():
+            try:
+                mode, plen, sub = getattr(self, "_art", ("FT8", 15.0, 0))
+                gesendet, welle = erzeugen(nachricht, f0, mode, plen, sub)
+                with self._wechsel_lock:
+                    if self.stop.is_set() or not self.laeuft() or self._lauf_info is not info:
+                        return
+                    if dxm_zeit.jetzt() - info[1] > spaetestens:
+                        self.log("Nachricht nicht mehr getauscht (zu spät): %s" % gesendet)
+                        return
+                    self._puffer.a = welle[info[2]:]
+                    self._akt_gesendet = gesendet
+                self.gewechselt.emit(gesendet)
+            except Exception as e:
+                self.log("Nachricht tauschen: %s" % e)
+
+        threading.Thread(target=arbeit, daemon=True).start()
+        return True
+
     def _lauf(self, nachricht, f0, periode_start, tune):
         gesendet = nachricht
+        self._akt_gesendet = None
         try:
             if tune:
                 welle = ton(f0, tune)
@@ -237,7 +283,10 @@ class Sender(QObject):
             else:
                 time.sleep(float(self.c.get("TxDelay", 0.2) or 0.2))
             if not self.stop.is_set() and start_ab < len(welle):
-                self._ausgabe().spielen(welle[start_ab:], self._pcm, self.stop)
+                with self._wechsel_lock:
+                    self._puffer = Puffer(welle[start_ab:])
+                    self._lauf_info = (f0, periode_start, start_ab) if not tune else None
+                self._ausgabe().spielen(self._puffer, self._pcm, self.stop)
         except Exception as e:
             self.log("Senden: %s" % e)
             try:
@@ -245,8 +294,11 @@ class Sender(QObject):
             except RuntimeError:
                 pass
         finally:
+            with self._wechsel_lock:
+                self._puffer = None
+                self._lauf_info = None
             self.cat.ptt(False)
             try:
-                self.ende.emit(gesendet, self.stop.is_set())
+                self.ende.emit(self._akt_gesendet or gesendet, self.stop.is_set())
             except RuntimeError:
                 pass

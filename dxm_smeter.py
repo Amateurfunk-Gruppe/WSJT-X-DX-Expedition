@@ -31,7 +31,7 @@ THEMEN = {
     "hell": {"name": "hell (weiß)", "rand": "#ffffff", "hell": "#ffffff", "mitte": "#ffffff", "dunkel": "#ffffff",
              "tinte": "#111827", "rot": "#c81e1e", "haube": "#dde1e7", "text": "auto", "spitze": "#94a3b8"},
     # „hell“ im Dunkelmodus: dasselbe Blau wie der Programmhintergrund, helle Schrift
-    "nacht": {"name": "hell (Dunkelmodus: blau)", "rand": "#0a1640", "hell": "#0a1640", "mitte": "#0a1640", "dunkel": "#0a1640",
+    "nacht": {"name": "hell (Dunkelmodus: schwarz)", "rand": "#0a1640", "hell": "#0a1640", "mitte": "#0a1640", "dunkel": "#0a1640",
               "tinte": "#e8eefc", "rot": "#f87171", "haube": "#1d3473", "text": "auto", "spitze": "#7c8db5",
               "gruen": "#4ade80"},
 }
@@ -227,7 +227,7 @@ class SMeter(QWidget):
     @staticmethod
     def _schrift(T):
         """Schriftfarbe auf der Haube: fest aus dem Thema oder – bei "auto" – nach Helligkeit der Haube
-        (relative Leuchtdichte nach WCAG), damit sie auf Grau wie auf Polarblau gut lesbar ist."""
+        (relative Leuchtdichte nach WCAG), damit sie auf Grau wie auf Schwarz gut lesbar ist."""
         if T.get("text", "auto") != "auto":
             return QColor(T["text"])
         c = QColor(T["haube"])
@@ -249,7 +249,12 @@ class SMeter(QWidget):
 
     # ---------- Zeichnen ----------
     def paintEvent(self, _):
-        T = THEMEN["nacht"] if self.thema == "hell" and getattr(self, "nacht", False) else THEMEN[self.thema]
+        if self.thema == "hell" and getattr(self, "nacht", False):
+            import dxm_farben as F                  # Dunkelmodus: Grund wie das Programm (ICOM)
+            T = dict(THEMEN["nacht"], rand=F.d("basis"), hell=F.d("basis"), mitte=F.d("basis"), dunkel=F.d("basis"),
+                     tinte=F.d("text"), haube=F.d("smeter_haube"), spitze=F.d("smeter_spitze"))
+        else:
+            T = THEMEN[self.thema]
         if self.thema == "hell":
             T = self._programm_farben(T)
         p = QPainter(self)

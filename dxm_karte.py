@@ -953,7 +953,8 @@ class Karte(QWidget):
     # ---------- eingebaute Karte (liegt immer unter den Kacheln) ----------
     def _land(self):
         dark = bool(self.app.E.m.get("Dunkel"))
-        self.scene.setBackgroundBrush(QColor("#0b1a46" if dark else "#a9c8ea"))
+        import dxm_farben as F
+        self.scene.setBackgroundBrush(QColor(F.d("meer") if dark else "#a9c8ea"))
         p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "world110.json")
         path = QPainterPath()
         try:
@@ -980,11 +981,11 @@ class Karte(QWidget):
         self.land_items = []
         pen = QPen(QColor(255, 255, 255, 40) if dark else QColor(0, 0, 0, 30), 0)
         for off in KOPIEN:
-            meer = self.scene.addRect(QRectF(off, 0, W, W), QPen(Qt.NoPen), QColor("#0b1a46" if dark else "#a9c8ea"))
+            meer = self.scene.addRect(QRectF(off, 0, W, W), QPen(Qt.NoPen), QColor(F.d("meer") if dark else "#a9c8ea"))
             meer.setZValue(0)
             land = QGraphicsPathItem(path)
-            land.setBrush(QColor("#1e3a7a" if dark else "#f4f1e8"))
-            land.setPen(QPen(QColor("#4a6bb8" if dark else "#9a9a8a"), 0))
+            land.setBrush(QColor(F.d("land") if dark else "#f4f1e8"))
+            land.setPen(QPen(QColor(F.d("land_rand") if dark else "#9a9a8a"), 0))
             land.setZValue(1)
             land.setPos(off, 0)
             self.scene.addItem(land)

@@ -22,7 +22,7 @@ WAE = [("Bear Is.", "Svalbard"), ("Shetland Is.", "Scotland"), ("AF Italy", "Ita
 
 # ---------------------------------------------------------------------------
 # Lesbarkeit: Schrift immer mit genug Kontrast zum Hintergrund (WCAG 4,5 : 1),
-# egal ob hell, Polarblau oder eigene Farben aus WSJT-X/WS – ohne Umstellen in den Einstellungen.
+# egal ob hell, dunkel (ICOM) oder eigene Farben aus WSJT-X/WS – ohne Umstellen in den Einstellungen.
 # ---------------------------------------------------------------------------
 def _hell(c):
     def k(v):
@@ -410,7 +410,10 @@ class DisplayText(QTextBrowser):
 
     @staticmethod
     def trenner_farben(dunkel):
-        return (QColor("#2a4a96"), QColor("#e8eefc")) if dunkel else (QColor("#d3d3d3"), None)
+        if dunkel:
+            import dxm_farben as F
+            return QColor(F.d("trenner")), QColor(F.d("text"))
+        return QColor("#d3d3d3"), None
 
     def insertLineSpacer(self, line):
         dunkel = bool(self.app and self.app.E.m.get("Dunkel"))

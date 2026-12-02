@@ -3,6 +3,47 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.58  (02.12.2026 16:45)
+  - Dunkler Stil in den Farben der ICOM-Software RS-BA1 statt Polar Blau (Polar Blau entfällt):
+    Grund anthrazit (#222222), Knöpfe schwarz glänzend mit grauem Rand, Frequenzanzeige und Uhr weiß auf
+    Schwarz, Eingabefelder schwarz. Bandaktivität, Rx-Frequenz, Stationen und Logbuch anthrazit wie der Grund.
+    Markierungen (aktiver Reiter, eingedrückte Knöpfe) im ICOM-Blau wie „USB“/„SSB“ im RS-BA1.
+    Karte im Dunkelmodus: graue Länder auf fast schwarzem Meer, Wasserfall-Kopfleiste schwarz-grau.
+  - Umschalten: Tag/Nacht-Schalter oben rechts, Menü Ansicht → Farbschema, oder
+    Einstellungen → DX Expedition → Darstellung → Farbschema. Wer bisher Polar Blau hatte, bekommt ICOM.
+
+v1.3.57  (02.12.2026 16:40)
+  Neu im Menü Werkzeuge:
+  - Warteliste („Wartende nach RR73 gleich übernehmen“, ab Werk an): Wer dich während eines QSOs ruft, kommt
+    auf die Warteliste (unten rechts in der Statuszeile: „wartet: PU2SWX“; ohne neuen Anruf nach 90 s wieder weg).
+    Ist das RR73 an den jetzigen Partner fällig, geht stattdessen die Doppel-Nachricht wie bei DXpeditionen raus:
+    „PY2DPM RR73; PU2SWX <DN9REH> -08“. PY2DPM ist fertig und kommt ohne Rückfrage ins Logbuch, PU2SWX hat im
+    selben Durchgang seinen Rapport. WSJT-X versteht das auf beiden Seiten. Bei Rufzeichen mit „/“ geht das
+    nicht: dann normales RR73 und danach der Nächste wie eine Antwort auf CQ. Nur wenn „Antwort auf CQ“ nicht
+    auf „keine“ steht. Auswahl bei mehreren Wartenden wie „Antwort auf CQ“. Rechtsklick auf die Anzeige: leeren.
+  - Wait & Pounce (nach dem Vorbild des Programms von F5UKW): Rufzeichen ins Feld „DX Call“, dann
+    „Wait & Pounce“ einschalten. Ruft die Station CQ oder beendet sie ein QSO (RR73/73), übernimmt das Programm
+    sie wie mit Doppelklick und ruft sie an. Antwortet sie nicht, ist nach der eingestellten Zeit Schluss
+    (Vorgabe 3 Minuten) und das Programm wartet auf ihr nächstes CQ, höchstens 3 Anläufe. Steht das QSO im
+    Logbuch, schaltet es sich ab. Hat der Tx-Wächter gestoppt, ebenfalls. Anzeige unten rechts (orange),
+    Klick darauf schaltet es ab.
+  - Fürs Logbuch zählt der Rapport, der tatsächlich gesendet wurde (wie WSJT-X).
+  - Doppelklick bzw. Übernehmen geht jetzt in allen Betriebsarten (bisher nur bei FT8-Zeilen mit „~“).
+
+v1.3.56  (02.12.2026 16:20)
+  QSO-Ablauf (aus den QSOs mit PY2DPM und HC1MD/2 am 02.12.):
+  - Sammelnachrichten wie „W2MM RR73; DN9REH <HC1MD/2> -06“ (DXpeditionen, MSHV) werden jetzt auch ohne
+    Hound-Betrieb ausgewertet: Rapport darin → „R-xx“, „DN9REH RR73; …“ → 73 und ins Logbuch. Bisher kam auf den
+    Rapport „+00“ statt „R+00“, und nach seinem RR73 ging weiter R-Rapport raus.
+  - Sonder-Rufzeichen (HC1MD/2, PJ4/K1ABC …) wie WSJT-X: „<HC1MD/2> DN9REH JN59“, „<HC1MD/2> DN9REH R-06“,
+    zum Schluss „HC1MD/2 <DN9REH> RR73“. Bisher wurde „HC1MD/2 DN9REH JN59“ gebaut, das sich nicht senden lässt –
+    gesendet wurde „HC1MD DN9REH JN59“ (ohne /2).
+  - Rufzeichen werden wie in WSJT-X über das Grundrufzeichen verglichen (HC1MD/2 passt zu HC1MD).
+  - Kommt die Dekodierung erst, als der eigene Durchgang schon läuft, wird die Nachricht in den ersten 2 Sekunden
+    noch getauscht (wie WSJT-X). Die ersten Symbole sind in jeder FT8-Nachricht gleich, der Tausch ist dann nahtlos.
+    Die Tx-Zeile steht danach ein zweites Mal mit der neuen Nachricht da. Bisher ging z. B. nochmal „-10“ raus,
+    obwohl „R-22“ schon da war.
+
 v1.3.55  (02.12.2026 16:00)
   - FT8-Mehrkern-Decoder (MTD) wie in WS: Menü Decode → „Use multithreaded FT8 decoder“ (ab Werk aus).
     Nimmt jt9 -M aus der installierten WS- oder WSJT-X-Version ab 3.0 und verteilt die Dekodierung auf

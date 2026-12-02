@@ -212,7 +212,8 @@ class Stationen(QWidget):
         zeilen = [s for s in self.daten.values() if self._passt(s)]
         self.t.setRowCount(len(zeilen))
         dunkel = bool(self.app.E.m.get("Dunkel"))
-        grund = QColor("#0a1640") if dunkel else QColor("#ffffff")
+        import dxm_farben as F
+        grund = QColor(F.d("nachrichten")) if dunkel else QColor("#ffffff")
         for r, s in enumerate(zeilen):
             land = self.app.cty.name(s["lk"]["e"], self.app.lang) if s["lk"] else ""
             kont = s["lk"]["cont"] if s["lk"] else ""
