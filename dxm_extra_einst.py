@@ -537,6 +537,13 @@ class Reiter(QScrollArea):
                                      "nicht von selbst (Doppelklick auf ihre Zeile geht weiterhin).\n"
                                      "Wait & Pounce und Hound haben eigene Regeln.")
         f.addRow("QSO aufgeben:", self.rpt_versuche)
+        self.stop_besetzt = QCheckBox("Gerufene Station funkt mit jemand anderem: Senden sofort einstellen")
+        self.stop_besetzt.setChecked(bool(m.get("StopBesetzt", True)))
+        self.stop_besetzt.setToolTip("Du rufst eine Station mit Tx1, und sie schickt einer anderen Station Locator, Rapport\n"
+                                     "oder RRR: Die laufende Aussendung wird sofort abgebrochen und Tx geht aus.\n"
+                                     "Beendet sie gerade ein QSO (RR73 oder 73), wird weitergerufen – gleich ist sie frei.\n"
+                                     "Mit Wait & Pounce wird sie dann von selbst wieder angerufen. Hound: nicht betroffen.")
+        f.addRow("", self.stop_besetzt)
         self.smeter = QComboBox()
         for code, text in (("unten", "unten angedockt (unter „Automatik“)"), ("fenster", "schwebendes Fenster"),
                            ("dx", "unter DX Call (statt Datum/Uhrzeit)"), ("aus", "aus")):
@@ -709,6 +716,7 @@ class Reiter(QScrollArea):
         m["ArchivAn"] = self.archiv.isChecked()
         m["Log73"] = self.log73.isChecked()
         m["RapportVersuche"] = self.rpt_versuche.currentData()
+        m["StopBesetzt"] = self.stop_besetzt.isChecked()
         m["RxNurMich"] = self.rxnurmich.isChecked()
         m["SofortAntworten"] = self.sofort.isChecked()
         m["AnruferMinuten"] = self.anrufer_min.value()

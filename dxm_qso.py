@@ -306,6 +306,20 @@ class SendeSteuerung:
         f.addRow(self.cbAutoSeq)
         f.addRow("Antwort auf CQ:", self.respondComboBox)
         f.addRow("CQ-Pause:", self.cqPause)
+        self.cqAnzahl = QComboBox()
+        for n, text in ((0, "ohne Stopp"), (1, "1 Periode"), (2, "2 Perioden"), (3, "3 Perioden"), (4, "4 Perioden"),
+                        (5, "5 Perioden")):
+            self.cqAnzahl.addItem(text, n)
+        n = min(5, int(self.E.m.get("CQAnzahl", 0) or 0))      # früher ging auch 6
+        self.cqAnzahl.setCurrentIndex(max(0, self.cqAnzahl.findData(n)))
+        self.E.m["CQAnzahl"] = self.cqAnzahl.currentData()
+        self.cqAnzahl.setToolTip("So viele Perioden wird CQ gerufen. Antwortet niemand, geht Tx danach aus und im Fenster\n"
+                                 "Rx-Frequenz steht ein Balken „CQ beendet“. Antwortet jemand, wird das QSO\n"
+                                 "gefahren und danach wieder neu gezählt; ebenso nach jedem „Tx aktivieren“.\n"
+                                 "„ohne Stopp“: CQ läuft, bis du Tx ausschaltest oder der Tx-Wächter stoppt.")
+        self.cqAnzahl.currentIndexChanged.connect(
+            lambda _: (self.E.m.__setitem__("CQAnzahl", self.cqAnzahl.currentData()), setattr(self, "_cq_mal", 0)))
+        f.addRow("CQ-Rufe:", self.cqAnzahl)
         # Auto-ALC: Haken an/aus und Ziel mit + / −
         from PyQt5.QtWidgets import QAbstractSpinBox, QCheckBox, QHBoxLayout, QSpinBox
         self.cbAutoALC = QCheckBox("an")
@@ -325,8 +339,7 @@ class SendeSteuerung:
         self.sbALCZiel.setValue(int(self.E.m.get("ALCZiel", 20) or 20))
         self.sbALCZiel.setToolTip("Höchster ALC-Ausschlag beim Senden (Anteil der Skala). Für FT8: möglichst wenig,\n"
                                   "Richtwert 10–20 %. Mit + / − einstellen. Die grüne ALC-Zone im S-Meter zeigt das Ziel.")
-        self.labALC = QLabel("")
-        self.labALC.setToolTip("ALC der letzten Aussendung (Mittelwert)")
+        self.labALC = None                     # Anzeige „letzte Aussendung“ entfällt (ALC steht im S-Meter)
         zeile = QHBoxLayout()
         zeile.setContentsMargins(0, 0, 0, 0)
         from PyQt5.QtWidgets import QPushButton
@@ -344,7 +357,6 @@ class SendeSteuerung:
         zeile.addWidget(self.sbALCZiel, 1)
         zeile.addWidget(plus)
         f.addRow("Auto-ALC:", zeile)
-        f.addRow("", self.labALC)
         self.cbAutoALC.toggled.connect(self._auto_alc_geaendert)
         self.sbALCZiel.valueChanged.connect(self._auto_alc_geaendert)
         if getattr(self, "smeter", None):
@@ -633,6 +645,8 @@ class SendeSteuerung:
                 pass
         if n == 1 and getattr(self, "ntx", None) != 1:
             self._rufe = ("", 0)                # neuer Anlauf: Anrufe neu zählen
+        if n != 6:
+            self._cq_mal = 0                    # QSO läuft: CQ danach neu zählen
         self.ntx = n
         if n in (1, 6) and self.qso:
             for k in ("rpt_raus", "rpt_mal", "rpt_art"):
@@ -705,10 +719,106 @@ class SendeSteuerung:
             lab.setToolTip(self.WD_TIPP)
 
     # ---------- Tx aktivieren / anhalten / abstimmen ----------
+    def _dx_besetzt_pruefen(self, d):
+        """Ich rufe mit Tx1, und die gerufene Station funkt mit jemand anderem (Locator, Rapport oder RRR an ihn):
+        sofort aufhören – auch eine schon laufende Aussendung. Beendet sie gerade ein QSO (RR73/73), wird
+        weitergerufen, denn gleich ist sie frei. Wait & Pounce ruft sie dann wieder an, sobald sie frei ist."""
+        if (self.ntx != 1 or not self.autoButton.isChecked() or self.hound_an() or d.get("low_confidence")
+                or not self.E.m.get("StopBesetzt", True)):
+            return
+        dx = self.dxCallEntry.text().strip().upper()
+        my = self.my_call
+        msg = d.get("msg", "")
+        if not dx or not my:
+            return
+        alle = _woerter(msg.replace(";", " "))
+        if my in alle or basis_call(my) in alle:
+            return                              # an mich (auch in einer Sammelnachricht): das macht Auto-Seq
+        w = _woerter(msg.rpartition(";")[2])    # bei „A RR73; B <DX> -05“ zählt der zweite Teil
+        if len(w) < 3 or w[0] in ("CQ", "QRZ", "DE") or basis_call(w[1]) != basis_call(dx):
+            return
+        if w[2] in ("RR73", "73"):
+            return                              # er beendet gerade ein QSO – gleich ist er frei
+        partner = w[0]
+        try:
+            from dxmonitor import log
+            log("Auto-Seq: %s funkt mit %s (%s) – Senden sofort gestoppt" % (dx, partner, msg))
+        except Exception:
+            pass
+        self.tx_anhalten()
+        self._rufe = ("", 0)
+        self._balken("⏹ %s: %s %s %s" % (self.tr_("Gestoppt"), dx, self.tr_("funkt mit"), partner), "#c2410c")
+        jagd = getattr(self, "jagd", None)
+        if jagd is not None and basis_call(getattr(jagd, "ziel", "") or "") == basis_call(dx):
+            self.status("%s funkt mit %s – Senden gestoppt. Wait & Pounce ruft ihn wieder, sobald er frei ist."
+                        % (dx, partner), 20000)
+        else:
+            self.status("%s funkt mit %s – Senden gestoppt. Tipp: Wait & Pounce ruft ihn, sobald er frei ist."
+                        % (dx, partner), 20000)
+
+    def tr_(self, text):
+        import dxm_i18n
+        return dxm_i18n.tr(text)
+
+    def _balken(self, text, farbe):
+        """Hinweisbalken im Fenster Rx-Frequenz (wie „✔ Logbuch …“): Text · Band · Uhrzeit UTC."""
+        from PyQt5.QtGui import QColor
+        try:
+            from dxmonitor import band_of
+            band = band_of(int(self.dial or 0))
+        except Exception:
+            band = ""
+        try:
+            zeile = "  %s · %s · %s UTC" % (text, band, time.strftime("%H:%M", time.gmtime(dxm_zeit.jetzt())))
+            self.decodedTextBrowser2.insertText(zeile, QColor(farbe), QColor("#ffffff"))
+            self.decodedTextBrowser2.ensureCursorVisible()
+        except Exception as e:
+            self.status("Meldung: %s" % e)
+
+    def _pause_hinweis(self, per, plen, t, grund):
+        """Eigene Periode ausgesetzt: einmal je Periode ein grauer Balken im Fenster Rx-Frequenz (bei den Tx-Zeilen).
+        Erst wenn die Dekodierung der vorigen Periode da ist – ruft mich jemand, wird in dieser Periode noch
+        geantwortet, dann ist es keine Pause."""
+        if getattr(self, "_pause_balken_per", None) == per:
+            return
+        fertig = abs(float(getattr(self, "_dekodiert_t0", -1.0) or -1.0) - (per - 1) * plen) < 0.5
+        if not fertig and t < 4.0 * plen / 15.0:
+            return
+        self._pause_balken_per = per
+        import dxm_i18n
+        from PyQt5.QtGui import QColor
+        try:
+            uhr = time.strftime(ZEIT, time.gmtime(per * plen))
+            balken = "  ⏸ %s: %s · %s · %s UTC" % (dxm_i18n.tr("Pause"), dxm_i18n.tr("nur hören"), dxm_i18n.tr(grund), uhr)
+            self.decodedTextBrowser2.insertText(balken, QColor("#475569"), QColor("#ffffff"))
+            self.decodedTextBrowser2.ensureCursorVisible()
+        except Exception as e:
+            self.status("Meldung: %s" % e)
+
+    def _aufgegeben_melden(self, call, grund, text):
+        """QSO aufgegeben: Balken im Fenster Rx-Frequenz wie „✔ Logbuch …“, aber rot – und die Statuszeile."""
+        import dxm_i18n
+        from PyQt5.QtGui import QColor
+        self.status(text, 20000)
+        try:
+            from dxmonitor import band_of
+            band = band_of(int(self.dial or 0))
+        except Exception:
+            band = ""
+        try:
+            jetzt = time.gmtime(dxm_zeit.jetzt())
+            balken = "  ✖ %s: %s · %s · %s · %s UTC" % (dxm_i18n.tr("Abgebrochen"), call, band, dxm_i18n.tr(grund),
+                                                     time.strftime("%H:%M", jetzt))
+            self.decodedTextBrowser2.insertText(balken, QColor("#dc2626"), QColor("#ffffff"))
+            self.decodedTextBrowser2.ensureCursorVisible()
+        except Exception as e:
+            self.status("Meldung: %s" % e)
+
     def _auto_umgeschaltet(self, an):
         self._benutzer()
         if an:
-            self._rufe = ("", 0)                # Tx wieder an: Anrufe neu zählen
+            self._rufe = ("", 0)                # Tx wieder an: Anrufe und CQ neu zählen
+            self._cq_mal = 0
             self.autoButton.setStyleSheet("QPushButton:checked {color:#000000; background-color:#ff0000; border-style:outset;"
                                           " border-width:1px; border-radius:5px; border-color:black; min-width:5em; padding:3px;}")
 
@@ -848,20 +958,38 @@ class SendeSteuerung:
                 if self.ntx == 1:
                     if log:
                         log("Auto-Seq: %s hat auf %d Anrufe nicht geantwortet – Tx aus" % (dx, mal))
-                    self.status("%s hat auf %d Anrufe nicht geantwortet – Tx aus (Einstellungen: „QSO aufgeben“)."
-                                % (dx, mal), 20000)
                     self._rufe = ("", 0)
                     self.autoButton.setChecked(False)
+                    self._aufgegeben_melden(dx, "%d Rufe ohne Antwort" % mal,
+                                            "%s hat auf %d Anrufe nicht geantwortet – Tx aus." % (dx, mal))
                     return
                 if log:
                     log("Auto-Seq: %s hat meinen Rapport %d-mal nicht bestätigt – QSO aufgegeben" % (dx, mal))
-                self.status("%s hat deinen Rapport %d-mal nicht bestätigt – QSO aufgegeben (Einstellungen: „QSO aufgeben“)."
-                            % (dx, mal), 20000)
+                self._aufgegeben_melden(dx, "Rapport %d-mal nicht bestätigt" % mal,
+                                        "%s hat deinen Rapport %d-mal nicht bestätigt – QSO aufgegeben." % (dx, mal))
                 self.__dict__.setdefault("_aufgegeben", {})[basis_call(dx)] = time.time()
                 self._naechste(6)
                 if self.cfg_bool("73TxDisable", True):
                     self.autoButton.setChecked(False)
                     return
+        # „CQ-Rufe“: nach so vielen CQ ohne Antwort aufhören – erst, wenn die Dekodierung der vorigen Periode da
+        # ist (die Antwort auf das letzte CQ kommt genau dann)
+        cq_max = int(self.E.m.get("CQAnzahl", 0) or 0)
+        if (cq_max and self.ntx == 6 and getattr(self, "_cq_mal", 0) >= cq_max and not self._anrufer
+                and getattr(self, "mode", "FT8") not in ("WSPR", "FST4W")):
+            fertig = abs(float(getattr(self, "_dekodiert_t0", -1.0) or -1.0) - (per - 1) * plen) < 0.5
+            if not fertig and t < 4.0 * plen / 15.0:
+                return
+            n, self._cq_mal = self._cq_mal, 0
+            try:
+                from dxmonitor import log
+                log("Auto-Seq: %d CQ ohne Antwort – Tx aus" % n)
+            except Exception:
+                pass
+            self.autoButton.setChecked(False)
+            self._balken("⏹ %s: %s" % (self.tr_("CQ beendet"), self.tr_("%d CQ ohne Antwort" % n)), "#1d4ed8")
+            self.status("%d CQ ohne Antwort – Tx aus (Automatik: „CQ-Rufe“)." % n, 20000)
+            return
         if self.hound_an():
             if not self.dxCallEntry.text().strip():
                 self._warum("Hound: erst die Fox übernehmen (DX Call fehlt)")
@@ -878,6 +1006,8 @@ class SendeSteuerung:
         if self.ntx == 6 and getattr(self, "mode", "FT8") not in ("WSPR", "FST4W") and \
                 getattr(self, "schutz", None) and self.schutz.bremsen():
             self._warum("Pause: Sende-Anteil %d %%" % self.schutz.anteil())
+            import dxm_i18n
+            self._pause_hinweis(per, plen, t, "%s %d %%" % (dxm_i18n.tr("Sende-Anteil"), self.schutz.anteil()))
             return
         # CQ-Pause: nach einem CQ einige eigene Perioden nur hören (Funkgerät schonen)
         if self.ntx == 6 and getattr(self, "mode", "FT8") not in ("WSPR", "FST4W"):
@@ -885,7 +1015,10 @@ class SendeSteuerung:
                 self._pause_per = per                             # diese eigene Periode ist eine Pausenperiode
                 self._cq_wart -= 1
                 self._cq_pause_anzeige()
+                n = int(self.cqPause.currentData() or 0) if getattr(self, "cqPause", None) is not None else 0
+                self._pause_grund = ("CQ-Pause %d/%d" % (n - self._cq_wart, n)) if n > 1 else "CQ-Pause"
             if getattr(self, "_pause_per", None) == per:
+                self._pause_hinweis(per, plen, t, getattr(self, "_pause_grund", "CQ-Pause"))
                 return
         msg = weiter_msg or self._nachricht(self.ntx)
         if not msg:
@@ -1191,6 +1324,9 @@ class SendeSteuerung:
         letzte = w[-1] if w else ""
         if letzte == "RR73" and len(w) >= 2 and w[0] != "CQ":
             self._rr73_mal = getattr(self, "_rr73_mal", 0) + 1
+        # CQ (Tx6): hintereinander gesendete CQ zählen (Automatik „CQ-Rufe“)
+        if w and w[0] == "CQ":
+            self._cq_mal = getattr(self, "_cq_mal", 0) + 1
         # Anruf (Tx1): hintereinander gesendete Anrufe an dieselbe Station zählen
         if (getattr(self, "_tx_ntx", None) == 1 and len(w) >= 2 and w[0] != "CQ" and letzte not in ("RR73", "RRR", "73")
                 and not RPT_RE.match(letzte) and not RRPT_RE.match(letzte)):
@@ -1254,6 +1390,7 @@ class SendeSteuerung:
             if self.cbAutoSeq.isChecked() or my in d["msg"]:
                 self._auto_hound(d)
             return
+        self._dx_besetzt_pruefen(d)
         # Sammelnachricht „A RR73; DN9REH <DX> -06“ bzw. „DN9REH RR73; B <DX> -04“: den Teil für mich nehmen
         msg_fuer_mich = sammel_aufloesen(d["msg"], my)
         w = _woerter(msg_fuer_mich)

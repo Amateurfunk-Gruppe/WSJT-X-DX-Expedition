@@ -3,6 +3,47 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.107  (04.12.2026 16:05)
+  - „CQ-Rufe“ im Kasten „Automatik“: Auswahl jetzt „ohne Stopp“, 1, 2, 3, 4 oder 5 Perioden (6 entfällt).
+    War 6 eingestellt, gilt jetzt 5.
+
+v1.3.106  (04.12.2026 15:40)
+  - QSOs hochladen, eQSL: „Hochladen …“ öffnet jetzt direkt die Seite „Upload ADIF Log“
+    (www.eqsl.cc/qslcard/EnterADIF.cfm) statt der Startseite. Dort „Datei auswählen“, den Pfad aus der
+    Zwischenablage einfügen (Strg+V) und „Upload“.
+
+v1.3.105  (04.12.2026 15:35)
+  - „CQ-Rufe“ im Kasten „Automatik“: Auswahl jetzt „ohne Stopp“, „3 Perioden“, „4 Perioden“, „5 Perioden“,
+    „6 Perioden“ (wie bei der CQ-Pause) statt „3, dann Stopp“ usw. Die Wirkung bleibt gleich.
+
+v1.3.104  (04.12.2026 15:30)
+  - Kasten „Automatik“: Die Zeile „letzte Aussendung: 23 %“ (ALC) ist weg – die ALC steht im S-Meter.
+  - Dafür neu „CQ-Rufe“: ohne Stopp, 3, 4, 5 oder 6, dann Stopp. Antwortet nach so vielen CQ niemand, geht
+    Tx aus und im Fenster Rx-Frequenz steht ein blauer Balken „⏹ CQ beendet: 3 CQ ohne Antwort · 10m · …“.
+    Antwortet jemand (auch noch auf das letzte CQ), wird das QSO gefahren und danach neu gezählt, ebenso
+    nach jedem „Tx aktivieren“. Pausenperioden (CQ-Pause) zählen nicht als CQ.
+
+v1.3.103  (04.12.2026 15:20)
+  - Du rufst eine Station mit Tx1, und sie funkt mit jemand anderem (schickt ihm Locator, Rapport, R-Rapport
+    oder RRR, auch in einer Sammelnachricht): Die laufende Aussendung wird sofort abgebrochen, Tx geht aus.
+    Im Fenster Rx-Frequenz steht ein Balken „⏹ Gestoppt: HK3ZM funkt mit EU7F · 10m · 14:04 UTC“.
+    Beendet sie gerade ein QSO (RR73 oder 73), wird weitergerufen – gleich ist sie frei. Mit Wait & Pounce
+    wird sie danach von selbst wieder angerufen. Nicht betroffen: Nachrichten an dich, CQ, Hound-Betrieb,
+    unsichere Dekodierungen. Abschaltbar unter Einstellungen → DX Expedition (unter „QSO aufgeben“).
+
+v1.3.102  (04.12.2026 15:15)
+  - Setzt das Programm eine eigene Periode aus, steht im Fenster Rx-Frequenz bei den Tx-Zeilen ein grauer
+    Balken, z. B. „⏸ Pause: nur hören · CQ-Pause · 14:01:45 UTC“ (bei mehreren Pausenperioden „CQ-Pause 1/2“,
+    „2/2“) oder „⏸ Pause: nur hören · Sende-Anteil 62 % · …“. Der Balken kommt erst, wenn die Dekodierung
+    der vorigen Periode da ist – ruft dich jemand, wird in dieser Periode noch geantwortet und es ist keine
+    Pause.
+
+v1.3.101  (04.12.2026 15:05)
+  - „QSO aufgeben“: Wird nach 3 Anrufen (bzw. 3 Rapporten) ohne Antwort aufgehört, steht jetzt im Fenster
+    Rx-Frequenz direkt unter den eigenen Tx-Zeilen ein roter Balken wie der grüne „✔ Logbuch …“, z. B.
+    „✖ Abgebrochen: VP2MAA · 10m · 3 Rufe ohne Antwort · 13:56 UTC“ bzw. „… · Rapport 3-mal nicht
+    bestätigt · …“. Dazu wie bisher der Hinweis in der Statuszeile.
+
 v1.3.100  (04.12.2026 14:45)
   - Spaltenkopf über Bandaktivität und Rx-Frequenz: Die Linie vor „Entfernung · Richtung“ lässt sich mit der
     Maus nach links oder rechts ziehen (Mauszeiger wird zum Doppelpfeil, beim Ziehen zeigt eine blaue

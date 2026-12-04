@@ -364,7 +364,7 @@ class DisplayText(QTextBrowser):
 
     # ---- Spaltenlinien (senkrecht) und beschrifteter Spaltenkopf ----
     # Zeile: „hh:mm:ss  snr   dt freq ~  Nachricht … [Entfernung Richtung]“ – die Felder stehen an festen Stellen
-    _ZEILE_RE = re.compile(r"^\d\d:\d\d:\d\d ")
+    _ZEILE_RE = re.compile(r"^\d\d:\d\d:\d\d\s+(-?\d+|Tx)\s")     # Dekodierung oder eigene Aussendung
     _DIST_RE = re.compile(r"\[\d+ (km|mi)[ \]]|\[\d+°\]")
     SPALTEN_GRENZEN = (8, 12, 17, 22)    # Zeichen, vor denen eine Linie steht: dB, DT, Freq, Modus/Nachricht
     SPALTE_NACHRICHT = 26                # hier beginnt die Nachricht (bzw. die Fahne davor)
