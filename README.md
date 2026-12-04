@@ -19,16 +19,18 @@ Entwickelt von Dietmar, DN9REH.
 - Warteliste mit Doppel-Nachricht wie DXpeditionen, Wait & Pounce für gesuchte Stationen
 - UDP-Schnittstelle wie WSJT-X (Port 2237) für GridTracker, JTAlert, Log4OM, N1MM
 - Band-Hopping über gewählte Bänder, Senden stoppen bei zu hohem SWR
-- Rufzeichen im Wasserfall: Doppelklick beginnt das QSO
+- Rufzeichen im Wasserfall mit Fahne und Land: Doppelklick beginnt das QSO
 - Fahne und Land neben jedem Rufzeichen, Info-Fenster zu jeder Zeile mit „Übernehmen“
 
-**Karte und Erdkugel**
+**Karte und Beam**
 - Tag & Nacht (NASA, mit Stadtlichtern), Satellit, OpenStreetMap, eingebaute Karte ohne Internet
 - Karten herunterladen für die Nutzung ohne Internet
 - Gehörte Stationen mit Rufzeichen, Info-Fenster (Entfernung, langer Weg, Antennenrichtung, Sonne)
 - Großkreis-Linie, Graulinie, animierte Funkwellen
 - PSK Reporter: wo das eigene Signal gehört wurde
 - „Gearbeitet“: alle Länder aus dem Logbuch umrandet – gelb gearbeitet, grün bestätigt, auch je Band
+- Reiter „Beam“ (auch als Kartenart): Azimutalkarte um den eigenen Standort mit Beam-Richtung und Keule,
+  Grad rundherum am Rand, kurzer und langer Weg zur DX-Station, Stationen im Beam hervorgehoben
 
 **Alarm**
 - Gesuchte Rufzeichen (mit * und ?) und Länder, DX-Expeditionen-Liste mit eigenem Ton

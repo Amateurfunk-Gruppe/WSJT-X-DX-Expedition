@@ -27,6 +27,7 @@ from PyQt5.QtWidgets import (QAction, QActionGroup, QApplication, QLabel, QMainW
 
 import dxm_cty
 import dxm_log
+from widgets.displaytext import ZEIT     # Uhrzeit vorne in den Zeilen (hh:mm:ss)
 
 from version import VERSION, STAND   # fortlaufende Versionsnummer (version.py)
 APPDATA = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "WSJT-X DX Expedition")
@@ -38,6 +39,8 @@ FT8_FREQ = {"160m": 1840000, "80m": 3573000, "60m": 5357000, "40m": 7074000, "30
 BAND_BTN = {"pb160": "160m", "pb80": "80m", "pb60": "60m", "pb40": "40m", "pb30": "30m", "pb20": "20m", "pb17": "17m", "pb15": "15m",
             "pb12": "12m", "pb10": "10m", "pb6": "6m", "pb2": "2m", "pb70": "70cm"}
 VHF_BTN = ["pb8", "pb50", "pb4", "pb144", "pb220", "pb432", "pb902", "pb23", "pb13", "pb9", "pb5G", "pb10G", "pb24G"]
+# Reihe „VHF / UHF Buttons“ (Menü Ansicht): nur Bänder mit FT8-Frequenz, die das Programm kennt
+VHF_KNOPF = {"pb50": "6m", "pb4": "4m", "pb144": "2m", "pb432": "70cm"}
 BANDS = [(1800000, 2000000, "160m"), (3500000, 4000000, "80m"), (5060000, 5450000, "60m"), (7000000, 7300000, "40m"),
          (10100000, 10150000, "30m"), (14000000, 14350000, "20m"), (18068000, 18168000, "17m"), (21000000, 21450000, "15m"),
          (24890000, 24990000, "12m"), (28000000, 29700000, "10m"), (50000000, 54000000, "6m"), (70000000, 71000000, "4m"),
@@ -412,6 +415,9 @@ class MainWindow(QMainWindow, SendeSteuerung):
         for b in (self.decodedTextBrowser, self.decodedTextBrowser2):
             b.app = self
             b.setContentFont(f)
+        # Spaltenköpfe in derselben Schrift wie die Zeilen (wie WSJT-X), damit UTC, dB, DT, Freq genau darüber stehen
+        for lab in (self.lh_decodes_headings_label, self.rh_decodes_headings_label):
+            lab.setFont(f)
             b.selectCallsign.connect(lambda mods, w=b: self.doubleClickOnCall(w, mods))
         # Reiter: Bandaktivität / Rx-Frequenz und Karte (einzige Ergänzung zu WSJT-X)
         split = self.decodes_splitter
@@ -424,6 +430,9 @@ class MainWindow(QMainWindow, SendeSteuerung):
         from dxm_karte import Karte
         self.karte = Karte(self)
         self.mainTabs.addTab(self.karte, "Karte")
+        from dxm_beam import BeamReiter      # Azimutalkarte mit Beam-Richtung (gleich nach der Karte)
+        self.beam = BeamReiter(self)
+        self.mainTabs.addTab(self.beam, "Beam")
         from dxm_alarm import AlarmReiter
         self.alarm = AlarmReiter(self)
         from PyQt5.QtWidgets import QScrollArea, QFrame as _QF
@@ -503,6 +512,11 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.dt_label.hide()
         self.dt_werte = []
         sb.addWidget(self.dt_label)
+        # SWR vom Funkgerät (CAT): live beim Senden, danach der Wert der letzten Aussendung
+        self.swr_label = lab(80)
+        self.swr_label.setText(" SWR – ")
+        self.swr_label.setToolTip(self.SWR_TIPP)
+        sb.addWidget(self.swr_label)
         self.band_hopping_label = lab(80)
         sb.addPermanentWidget(self.band_hopping_label)        # Band-Hopping (dxm_hopping), sonst versteckt
         self.band_hopping_label.hide()
@@ -577,14 +591,15 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 o.setVisible(False)
         for n in VHF_BTN:
             getattr(self, n).setVisible(False)
+        self._band_knoepfe_zeigen()
         for a in ("actionInclude_averaging", "actionInclude_correlation", "actionEnable_AP_JT65", "actionAuto_Clear_Avg"):
             o = getattr(self, a, None)
             if o is not None:
                 o.setVisible(False)
         self.lh_decodes_title_label.setText(self.tr("Band Activity"))
-        self.lh_decodes_headings_label.setText("  UTC   dB   DT Freq    " + self.tr("Message"))
+        self.lh_decodes_headings_label.setText("  UTC     dB   DT Freq    " + self.tr("Message"))
         self.rh_decodes_title_label.setText(self.tr("Rx Frequency"))
-        self.rh_decodes_headings_label.setText("  UTC   dB   DT Freq    " + self.tr("Message"))
+        self.rh_decodes_headings_label.setText("  UTC     dB   DT Freq    " + self.tr("Message"))
         self.mode_label.setText("FT8")
         self.mode_label.setStyleSheet("QLabel{color: #000000; background-color: #ff6699}")
         self.actionFT8.setChecked(True)
@@ -629,6 +644,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
             act.triggered.connect(lambda _=False, v=v: self.decodiertiefe(v))
 
     def _verbinden(self):
+        self._frei_knopf()
         self.actionExit.triggered.connect(self.close)
         self.actionSettings.triggered.connect(self.einstellungen)
         self.actionLandNeben = QAction("Land neben dem Rufzeichen", self, checkable=True)
@@ -644,11 +660,21 @@ class MainWindow(QMainWindow, SendeSteuerung):
                           "Aus: wie die Vorgabe in WSJT-X – weniger schwache Decodes, keine Phantom-Anrufer.")
             ap.toggled.connect(self.ap_umschalten)
         self._mtd_menue()
+        self._filter_menue()
         self.actionFahneSpalte = QAction("Fahnen in einer Reihe", self, checkable=True)
         self.actionFahneSpalte.setChecked(bool(self.E.m.get("FahneSpalte", True)))
         self.actionFahneSpalte.setToolTip("Fahnen untereinander vor der Nachricht statt vor dem Rufzeichen (gilt für neue Zeilen)")
         self.actionFahneSpalte.toggled.connect(lambda an: (self.E.m.__setitem__("FahneSpalte", an), self.E.speichern()))
+        self.actionNeuesteOben = QAction("Neueste Meldungen oben (Bandaktivität)", self, checkable=True)
+        self.actionNeuesteOben.setToolTip("Jede neue Periode erscheint ganz oben, Älteres rutscht nach unten.\n"
+                                          "Aus: wie WSJT-X, Neues kommt unten dazu.")
+        self.actionNeuesteOben.setChecked(bool(self.E.m.get("NeuesteOben", True)))
+        self.decodedTextBrowser.neueste_oben(self.actionNeuesteOben.isChecked())
+        self.actionNeuesteOben.toggled.connect(self.neueste_oben_umschalten)
+        self.decodedTextBrowser.erased.connect(lambda: setattr(self, "_geloescht_ts", time.time() * 1000))
         self.menuView.addSeparator()
+        self.menuView.addAction(self.actionNeuesteOben)
+        self._cq_effekt_menue()
         self.menuView.addAction(self.actionLandNeben)
         self.menuView.addAction(self.actionFahneSpalte)
         self.actionQrz = QAction("QRZ.com-Logbuch …", self)
@@ -737,12 +763,13 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.cbCQonly.toggled.connect(lambda b: setattr(self, "cq_only", b))
         self.cbMenus.toggled.connect(lambda b: QMainWindow.menuBar(self).setVisible(b))
         self.cbMenus.setChecked(True)
-        for n, band in BAND_BTN.items():
-            getattr(self, n).clicked.connect(lambda _=False, b=band: self.setze_dial(FT8_FREQ[b]))
+        for n, band in list(BAND_BTN.items()) + list(VHF_KNOPF.items()):
+            getattr(self, n).clicked.connect(lambda _=False, b=band: self.setze_dial(self._band_frequenz(b)))
         self.bandComboBox.clear()
         for b in FT8_FREQ:
             self.bandComboBox.addItem(b)
-        self.bandComboBox.activated.connect(lambda i: self.setze_dial(FT8_FREQ[self.bandComboBox.itemText(i)]))
+        self.bandComboBox.activated.connect(lambda i: self.setze_dial(self._band_frequenz(self.bandComboBox.itemText(i))))
+        self._band_knoepfe_menue()
 
     # ---------- Log ----------
     def _log_laden(self):
@@ -764,8 +791,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.qrz.beobachten(self.log_pfad)
         self.qrz.meldung.connect(lambda t: self.status(t, 10000))
         # neue QSOs sofort für "schon gearbeitet" berücksichtigen
-        self.qrz.neues_qso.connect(lambda r: self.logbook.add(r.get("CALL", ""), r.get("GRIDSQUARE", ""),
-                                                              r.get("BAND", ""), r.get("MODE", "")))
+        self.qrz.neues_qso.connect(lambda r: self._log_neu(r))
         # Knopf "QRZ-Upload" in der Statuszeile mit Zahl der offenen QSOs
         # Log-Upload zu LoTW, DCL, eQSL, Club Log, QRZ.com und Log-Export in mehreren Formaten
         import dxm_upload
@@ -848,7 +874,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
             self.bandComboBox.setCurrentIndex(i)
         an = "QPushButton {background-color: #00ff00; color: #000000; border: 1px solid #32414B; border-radius: 5px; padding: 3px; outline: none;}"
         aus = "" if not self.E.m.get("Dunkel") else ""
-        for n, band in BAND_BTN.items():
+        for n, band in list(BAND_BTN.items()) + list(VHF_KNOPF.items()):
             getattr(self, n).setStyleSheet(an if band == b else aus)
         self.E.m["DialFreq"] = str(self.dial)
         if not still:
@@ -1220,7 +1246,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         if not s:
             self.status("%s: keine Nachricht mehr gespeichert." % call)
             return
-        line = "%s %3d %4.1f %4d ~  %s" % (time.strftime("%H%M%S", time.gmtime(s["t"])), int(s.get("snr", 0)),
+        line = "%s %3d %4.1f %4d ~  %s" % (time.strftime(ZEIT, time.gmtime(s["t"])), int(s.get("snr", 0)),
                                          float(s.get("dt") or 0.0), int(s.get("df", df)), s["msg"])
         self.zeile_uebernehmen(line)
 
@@ -1232,7 +1258,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         line = line.replace("\ufffc\u2009", "").replace("\ufffc", "").replace("\u2009", "").replace("\xa0", " ")
         line = re.sub(r"\s*\[[^\]]*\]", "", line)
         # Betriebsart-Zeichen wie WSJT-X: ~ FT8, + FT4/FT2, # JT65, @ JT9, $ JT4, : Q65, & MSK144, ` FST4
-        m = re.match(r"^(\d{6})\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+[~+#@$:&`^]{1,2}\s+(.*)$", line.strip())
+        m = re.match(r"^(\d\d:?\d\d:?\d\d)\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+[~+#@$:&`^]{1,2}\s+(.*)$", line.strip())
         if not m:
             return
         snr, df = int(m.group(2)), int(m.group(4))
@@ -1323,6 +1349,28 @@ class MainWindow(QMainWindow, SendeSteuerung):
         p["breit_dx"] = bool(self.E.m.get("MTD_breit_dx", False))
         p["dupes_aus"] = bool(self.E.m.get("MTD_dupes_aus", True))
         return p
+
+    def _frei_knopf(self):
+        """Knopf „Frei“ rechts neben der Tx-Frequenz: ruhigste Lücke suchen (dxm_qso.freie_stelle)."""
+        from PyQt5.QtWidgets import QHBoxLayout
+        lay = getattr(self, "verticalLayout_14", None)
+        if lay is None or lay.indexOf(self.TxFreqSpinBox) < 0:
+            return
+        i = lay.indexOf(self.TxFreqSpinBox)
+        lay.removeWidget(self.TxFreqSpinBox)
+        zeile = QHBoxLayout()
+        zeile.setSpacing(3)
+        zeile.setContentsMargins(0, 0, 0, 0)
+        zeile.addWidget(self.TxFreqSpinBox, 1)
+        self.freiButton = QPushButton("Frei")
+        self.freiButton.setObjectName("freiButton")
+        self.freiButton.setFixedWidth(42)
+        self.freiButton.setToolTip("Freie Stelle suchen: die ruhigste 50-Hz-Lücke der letzten Minuten,\n"
+                                   "1500–2400 Hz (mit Split „Fake It“/„Rig“ 300–2700 Hz). Setzt Tx dorthin und Hold Tx Freq.\n"
+                                   "Rx geht mit, solange kein QSO läuft (im QSO bleibt Rx auf der Gegenstation).")
+        self.freiButton.clicked.connect(self.freie_stelle)
+        zeile.addWidget(self.freiButton)
+        lay.insertLayout(i, zeile)
 
     def _mtd_menue(self):
         """Decode → „Use multithreaded FT8 decoder“ und Decode → Parameters wie in WS 3.2.1.
@@ -1497,25 +1545,41 @@ class MainWindow(QMainWindow, SendeSteuerung):
             log("Auto-Seq: %s" % e)
         self._decode_rest(d, band, ts, per)
 
-    def _zeile_zeigen(self, d, band):
+    def _zeile_zeigen(self, d, band, rechts=True, links_auch=True):
         """Eine Dekodierung in Bandaktivität / Rx-Frequenz schreiben (auch beim Wiederherstellen)."""
         ts = d["ts"] / 1000.0
         per = int(ts // self.TRperiod)
+        hhmmss = time.strftime(ZEIT, time.gmtime(ts))
+        z = (d.get("mode_zeichen") or "~")[:2]
+        line = "%s%4d%5.1f%5d %-2s %s" % (hhmmss, d["snr"], d["dt"], d["df"], z, d["msg"])
+        if links_auch:
+            self._zeile_links(d, band, per, line)
+        if not rechts:
+            return
+        self._zeile_rechts(d, band, line)
+
+    def _zeile_links(self, d, band, per, line):
+        links = self.decodedTextBrowser
         if per != self.last_period:
             self.last_period = per
             self.alert_types = set()
+            self._kopf_offen = None
+            links.periode_neu()                     # „neueste oben“: die neue Periode beginnt ganz oben
             if self.cfg_bool("InsertBlank", True):
                 t = datetime.fromtimestamp(per * self.TRperiod, timezone.utc)
                 if self.cfg_bool("DetailedBlank", True):
                     sp = "------ %s - %s UTC - %s - %s ------" % (t.strftime("%Y-%m-%d"), t.strftime("%H:%M:%S"), band, self.mode)
                 else:
                     sp = "----------"
-                self.decodedTextBrowser.insertLineSpacer(sp)
-            self.decodedTextBrowser.new_period()
-        hhmmss = time.strftime("%H%M%S", time.gmtime(ts))
-        z = (d.get("mode_zeichen") or "~")[:2]
-        line = "%s%4d%5.1f%5d %-2s %s" % (hhmmss, d["snr"], d["dt"], d["df"], z, d["msg"])
-        self.decodedTextBrowser.displayDecodedText(line, d, band, self.mode)
+                self._kopf_offen = sp               # Trennzeile erst mit der ersten Zeile, die auch erscheint
+            links.new_period()
+        if not self._zeile_versteckt(d, band):          # Menü Filter: Gearbeitete ausblenden
+            if getattr(self, "_kopf_offen", None):
+                links.insertLineSpacer(self._kopf_offen)
+                self._kopf_offen = None
+            links.displayDecodedText(line, d, band, self.mode)
+
+    def _zeile_rechts(self, d, band, line):
         my = self.my_call
         to_me = my and my in d["msg"].replace("<", " ").replace(">", " ").split()
         # Rechts wie in WSJT-X: Zeilen bei der Rx-Frequenz (±10 Hz) und Nachrichten an mich.
@@ -1527,6 +1591,231 @@ class MainWindow(QMainWindow, SendeSteuerung):
         bei_rx = abs(d["df"] - self.rx_freq) <= 10 and not self.E.m.get("RxNurMich", True)
         if bei_rx or to_me or self._qso_partner_zeile(d["msg"]):
             self.decodedTextBrowser2.displayDecodedText(line, d, band, self.mode)
+
+    # ---------- Menü Filter: auf diesem Band gearbeitete Stationen ausblenden (wie WSJT-X Improved) ----------
+    def gearbeitet_aus(self):
+        """Filter an und nicht mit „BP“ (Filter umgehen) aufgehoben."""
+        return bool(self.E.m.get("GearbeiteteAus", True)) and not self.cbBypass.isChecked()
+
+    def gearbeitet_verstecken(self, call, band, mode="", msg=""):
+        """True, wenn diese Station nicht erscheinen soll: schon auf diesem Band gearbeitet (je Betriebsart, wenn das
+        auch für die Farben gilt). Immer sichtbar bleiben Nachrichten mit meinem Rufzeichen und die Gegenstation
+        im laufenden QSO."""
+        if not call or not band or not self.gearbeitet_aus():
+            return False
+        if msg:
+            if self.my_call and self.my_call in msg.replace("<", " ").replace(">", " ").split():
+                return False
+            if self._qso_partner_zeile(msg):
+                return False
+        mode = (mode or self.mode) if self.cfg_bool("HighlightByMode", True) else ""
+        return self.logbook.gearbeitet(call, band, mode)
+
+    def _zeile_versteckt(self, d, band):
+        from widgets.displaytext import de_call_and_grid
+        call, _g = de_call_and_grid(d["msg"])
+        return self.gearbeitet_verstecken(call, band, d.get("mode") or self.mode, d["msg"])
+
+    def _log_neu(self, r):
+        """QSO aus der Log-Datei (z. B. von WSJT-X geloggt): für „schon gearbeitet“ berücksichtigen."""
+        self.logbook.add(r.get("CALL", ""), r.get("GRIDSQUARE", ""), r.get("BAND", ""), r.get("SUBMODE") or r.get("MODE", ""))
+        self._gearbeitet_neu_zeigen()
+
+    def _gearbeitet_neu_zeigen(self, bandaktivitaet=False):
+        """Nach einem neuen QSO: Stationen und Karte gleich ohne die Gearbeiteten zeigen. Beim Umschalten des
+        Filters auch die Bandaktivität neu aufbauen (nach einem QSO bleiben dort die geschriebenen Zeilen stehen)."""
+        self._dxe_neu_zeichnen(listen=False)
+        if bandaktivitaet:
+            self.bandaktivitaet_neu()
+
+    def bandaktivitaet_neu(self):
+        """Bandaktivität aus dem bisher Gehörten (aktuelles Band) neu schreiben, damit ein umgeschalteter Filter
+        oder die Reihenfolge sofort gilt. Was mit „Erase“ oder beim Bandwechsel gelöscht wurde, kommt nicht wieder."""
+        ab = getattr(self, "_geloescht_ts", 0)
+        band = band_of(int(self.dial or 0))
+        liste = [x for x in getattr(self, "_archiv", []) if x.get("ts", 0) >= ab
+                 and (x.get("band") or band_of(int(x.get("dial") or self.dial or 0))) == band][-1500:]
+        typen = set(getattr(self, "alert_types", set()))
+        b = self.decodedTextBrowser
+        b.setUpdatesEnabled(False)
+        b.still = True                              # beim Neuaufbau keine CQ-Effekte
+        try:
+            b.leeren()
+            self.last_period = None
+            self._bandaktivitaet_fuellen(liste, band, rechts=False)
+        finally:
+            b.still = False
+            b.setUpdatesEnabled(True)
+        self.alert_types = typen
+        sb = b.verticalScrollBar()
+        sb.setValue(0 if b.oben else sb.maximum())
+
+    def _bandaktivitaet_fuellen(self, liste, band, rechts=True):
+        """Viele Dekodierungen auf einmal in die (leere) Bandaktivität schreiben. Bei „neueste oben“ werden die
+        Perioden von neu nach alt hinten angehängt – das ist viel schneller, als jede Zeile oben einzufügen."""
+        b = self.decodedTextBrowser
+        if not b.oben or not b.document().isEmpty():
+            for d in liste:
+                try:
+                    self._zeile_zeigen(d, band, rechts=rechts)
+                except Exception as e:
+                    log("Bandaktivität füllen: %s" % e)
+                    break
+            return
+        if rechts:                                  # rechts (Rx-Frequenz) bleibt in der Zeitfolge
+            for d in liste:
+                try:
+                    self._zeile_zeigen(d, band, rechts=True, links_auch=False)
+                except Exception as e:
+                    log("Rx-Frequenz füllen: %s" % e)
+                    break
+        plen = float(self.TRperiod or 15)
+        gruppen = []
+        for d in liste:
+            per = int(d["ts"] / 1000.0 // plen)
+            if not gruppen or gruppen[-1][0] != per:
+                gruppen.append((per, []))
+            gruppen[-1][1].append(d)
+        doc = b.document()
+        neueste = None
+        b.oben = False                              # vorübergehend anhängen
+        try:
+            for i, (per, zeilen) in enumerate(reversed(gruppen)):
+                for d in zeilen:
+                    self._zeile_zeigen(d, band, rechts=False)
+                if i == 0:
+                    neueste = (0 if doc.isEmpty() else doc.blockCount(), self.last_period, getattr(self, "_kopf_offen", None))
+        except Exception as e:
+            log("Bandaktivität füllen: %s" % e)
+        finally:
+            b.oben = True
+        b._einf = None
+        if neueste:
+            n, self.last_period, self._kopf_offen = neueste
+            if n:                                   # weitere Zeilen dieser Periode kommen unter ihre letzte Zeile
+                from PyQt5.QtGui import QTextCursor
+                c = QTextCursor(doc.findBlockByNumber(n - 1))
+                c.movePosition(QTextCursor.EndOfBlock)
+                b._einf = c
+        b._unten_kuerzen()
+        b.verticalScrollBar().setValue(0)
+
+    # ---------- Menü Ansicht → Band Buttons / VHF / UHF Buttons (wie WS) ----------
+    def _band_frequenz(self, band):
+        """Bandknopf: Standardfrequenz der eingestellten Betriebsart auf diesem Band (wie WSJT-X), sonst FT8."""
+        import dxm_modi
+        return dxm_modi.frequenz(getattr(self, "mode", "FT8"), band) or FT8_FREQ[band]
+
+    def _band_knoepfe_menue(self):
+        m = self.E.m
+        # zweite Reihe ohne Lücken: 6, 4, 2, 70 links unter 160, 80, 60, 40
+        from PyQt5.QtWidgets import QGridLayout
+        for lay in self.findChildren(QGridLayout):
+            if lay.indexOf(self.pb144) >= 0:
+                for spalte, n in enumerate(VHF_KNOPF):
+                    w = getattr(self, n)
+                    lay.removeWidget(w)
+                    lay.addWidget(w, 1, spalte)
+                for n in VHF_BTN:
+                    if n not in VHF_KNOPF:
+                        lay.removeWidget(getattr(self, n))
+                break
+        for name, key, vorgabe in (("actionBand_Buttons", "BandKnoepfe", True), ("actionVHF_UHF_Buttons", "VHFKnoepfe", False)):
+            a = getattr(self, name, None)
+            if a is None:
+                continue
+            a.setCheckable(True)
+            a.setChecked(bool(m.get(key, vorgabe)))
+            a.toggled.connect(lambda an, key=key: (self.E.m.__setitem__(key, bool(an)), self.E.speichern(), self._band_knoepfe_zeigen()))
+        a = getattr(self, "actionBand_Buttons", None)
+        if a is not None:
+            a.setToolTip("Reihe mit den Bandknöpfen 160 … 70 ein- oder ausblenden")
+        v = getattr(self, "actionVHF_UHF_Buttons", None)
+        if v is not None:
+            v.setToolTip("Zweite Reihe mit 6 m, 4 m, 2 m und 70 cm ein- oder ausblenden")
+        self._band_knoepfe_zeigen()
+
+    def _band_knoepfe_zeigen(self):
+        m = self.E.m
+        hf, vhf = bool(m.get("BandKnoepfe", True)), bool(m.get("VHFKnoepfe", False))
+        for n in BAND_BTN:
+            getattr(self, n).setVisible(hf)
+        for n in VHF_BTN:
+            getattr(self, n).setVisible(vhf and n in VHF_KNOPF)
+
+    CQ_EFFEKTE = [("aus", "Aus"), ("aufleuchten", "Aufleuchten"), ("pulsieren", "Pulsieren"), ("lauflicht", "Lauflicht")]
+
+    def _cq_effekt_menue(self):
+        """Menü Ansicht → Effekt, wenn jemand CQ ruft (Bandaktivität): neue CQ-Zeilen leuchten kurz auf."""
+        menue = self.menuView.addMenu("Effekt, wenn jemand CQ ruft")
+        menue.setToolTipsVisible(True)
+        grp = QActionGroup(self)
+        wahl = self.E.m.get("CQEffekt", "aufleuchten")
+        if wahl not in dict(self.CQ_EFFEKTE):
+            wahl = "aufleuchten"
+        tips = {"aus": "Kein Effekt",
+                "aufleuchten": "Neue CQ-Zeilen leuchten hell auf und werden in gut einer Sekunde wieder normal",
+                "pulsieren": "Neue CQ-Zeilen pulsieren dreimal",
+                "lauflicht": "Ein Lichtstreifen läuft einmal über neue CQ-Zeilen"}
+        self._cq_effekt_aktionen = {}
+        for k, n in self.CQ_EFFEKTE:
+            a = menue.addAction(n)
+            a.setCheckable(True)
+            a.setToolTip(tips[k])
+            grp.addAction(a)
+            a.setChecked(k == wahl)
+            a.triggered.connect(lambda _=False, k=k: self.cq_effekt_setzen(k))
+            self._cq_effekt_aktionen[k] = a
+        self.decodedTextBrowser.effekt = wahl
+
+    def cq_effekt_setzen(self, k):
+        self.E.m["CQEffekt"] = k
+        self.E.speichern()
+        b = self.decodedTextBrowser
+        b.effekte_stoppen()
+        b.effekt = k
+        b.effekt_vorfuehren()                       # gleich an den neuesten CQ-Zeilen zeigen
+
+    def neueste_oben_umschalten(self, an):
+        self.E.m["NeuesteOben"] = bool(an)
+        self.E.speichern()
+        self.decodedTextBrowser.neueste_oben(an)
+        self.bandaktivitaet_neu()
+
+    def _filter_menue(self):
+        """Menü Filter aus WSJT-X Improved: angeschlossen ist „auf diesem Band gearbeitete Stationen ausblenden“,
+        dazu „BP“ (Filter umgehen) neben „CQ/73“. Die übrigen Punkte hatten keine Funktion und sind ausgeblendet."""
+        menue = getattr(self, "menuFilters", None)
+        a = getattr(self, "actionHideB4", None)
+        if menue is None or a is None:
+            return
+        menue.setTitle("Filter")
+        for x in menue.actions():
+            if x is not a:
+                x.setVisible(False)
+        a.setText("Auf diesem Band gearbeitete Stationen ausblenden")
+        a.setToolTip("Stationen, die auf diesem Band schon im Log stehen (wie bei den Farben je Betriebsart),\n"
+                     "erscheinen nicht mehr in Bandaktivität, Stationen, Karte und Wasserfall\n"
+                     "und lösen keinen Ton aus. Wer dich ruft und deine Gegenstation im laufenden QSO bleiben sichtbar.\n"
+                     "„BP“ neben „CQ/73“ hebt den Filter kurz auf.")
+        menue.setToolTipsVisible(True)
+        a.setCheckable(True)
+        a.setChecked(bool(self.E.m.get("GearbeiteteAus", True)))
+        a.toggled.connect(self.gearbeitet_umschalten)
+        self.cbBypass.setToolTip("Filter umgehen: auch schon gearbeitete Stationen zeigen (Menü Filter)")
+        self.cbBypass.setChecked(False)
+        self.cbBypass.toggled.connect(lambda _an: self._gearbeitet_neu_zeigen(bandaktivitaet=True))
+
+    def gearbeitet_umschalten(self, an):
+        self.E.m["GearbeiteteAus"] = bool(an)
+        self.E.speichern()
+        a = getattr(self, "actionHideB4", None)
+        if a is not None and a.isChecked() != bool(an):
+            a.blockSignals(True)
+            a.setChecked(bool(an))
+            a.blockSignals(False)
+        self._gearbeitet_neu_zeigen(bandaktivitaet=True)
+        self.status("Gearbeitete Stationen werden ausgeblendet." if an else "Gearbeitete Stationen werden wieder gezeigt.", 6000)
 
     def _qso_partner_zeile(self, msg):
         dx = self.dxCallEntry.text().strip().upper()
@@ -1551,11 +1840,16 @@ class MainWindow(QMainWindow, SendeSteuerung):
         if self.wide and self._wasserfall_sichtbar():
             from widgets.displaytext import de_call_and_grid
             call, _g = de_call_and_grid(d["msg"])
-            if call and "." not in call:
+            if call and "." not in call and not self._zeile_versteckt(d, band):
                 st = {"call": call, "msg": d["msg"], "lk": self.cty.lookup(call), "cq": d["msg"].startswith(("CQ ", "QRZ "))}
                 kat = self.karte.kategorie(st) if self.karte else ("cq" if st["cq"] else "other")
                 kat = "me" if kat == "call" else kat
-                self.wide.rufzeichen(call, d["df"], int((per + 1) * self.TRperiod * 1000) - 1, kat)
+                land, fahne = "", None
+                if st["lk"]:
+                    land = self.decodedTextBrowser._land_kurz(st["lk"]["e"])
+                    code = self.cty.flag(st["lk"]["e"])
+                    fahne = self.flag_bild(code) if code else None
+                self.wide.rufzeichen(call, d["df"], int((per + 1) * self.TRperiod * 1000) - 1, kat, land, fahne)
 
     # ---------- Empfangenes über einen Neustart behalten (bis 24 Stunden) ----------
     ARCHIV = os.path.join(APPDATA, "Empfangen.json")
@@ -1570,10 +1864,10 @@ class MainWindow(QMainWindow, SendeSteuerung):
         """Einzeln gelöschte Zeile auch aus dem Empfangsarchiv nehmen, sonst käme sie nach dem Neustart wieder."""
         line = line.replace("\ufffc\u2009", "").replace("\ufffc", "").replace("\u2009", "").replace("\xa0", " ")
         line = re.sub(r"\s*\[[^\]]*\]", "", line)
-        m = re.match(r"^(\d{6})\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+\S\s+(.*)$", line.strip())
+        m = re.match(r"^(\d\d:?\d\d:?\d\d)\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+\S\s+(.*)$", line.strip())
         if not m:
             return
-        hms, df = m.group(1), int(m.group(4))
+        hms, df = m.group(1).replace(":", ""), int(m.group(4))
         msg = " ".join(re.split(r"\s{2,}", m.group(5).strip())[0].split())
         vorher = len(getattr(self, "_archiv", []))
         self._archiv = [x for x in getattr(self, "_archiv", [])
@@ -1621,14 +1915,15 @@ class MainWindow(QMainWindow, SendeSteuerung):
             except Exception as e:
                 log("Wiederherstellen: %s" % e)
         jetzt_band = band_of(int(self.dial))
-        for d in [x for x in a if (x.get("band") or band_of(int(x.get("dial") or self.dial))) == jetzt_band][-500:]:   # nur das aktuelle Band
-            try:
-                self._zeile_zeigen(d, d.get("band") or band_of(int(d.get("dial") or self.dial)))
-            except Exception as e:
-                log("Wiederherstellen: %s" % e)
-                break
-        self.decodedTextBrowser.insertLineSpacer("------ Neustart %s UTC – oben: vor dem Neustart empfangen ------"
-                                                 % time.strftime("%H:%M", time.gmtime()))
+        self._bandaktivitaet_fuellen([x for x in a if (x.get("band") or band_of(int(x.get("dial") or self.dial))) == jetzt_band][-500:],
+                                     jetzt_band)    # nur das aktuelle Band
+        if self.decodedTextBrowser.oben:
+            self.decodedTextBrowser.periode_neu()
+            self.decodedTextBrowser.insertLineSpacer("------ Neustart %s UTC – darunter: vor dem Neustart empfangen ------"
+                                                     % time.strftime("%H:%M", time.gmtime()))
+        else:
+            self.decodedTextBrowser.insertLineSpacer("------ Neustart %s UTC – oben: vor dem Neustart empfangen ------"
+                                                     % time.strftime("%H:%M", time.gmtime()))
         self.last_period = None
         if self.karte:
             self.karte.aktualisieren()
@@ -1738,8 +2033,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
             self.empfang_einstellen()
             self.genStdMsgs(schritt=False)              # gewählte Nachricht (z. B. CQ) bleibt
             self._dx_changed()
-            wd = self.cfg_int("TxWatchdog", 6)
-            self.watchdog_label.setText(" WD:%dm " % wd if wd else "")
+            self._wd_anzeige()
             if getattr(self, "udp", None):
                 self.udp.einstellen()                   # UDP-Server / Port geändert
 
@@ -1753,9 +2047,15 @@ class MainWindow(QMainWindow, SendeSteuerung):
             cb.blockSignals(True)
             cb.setChecked(bool(m.get(k)))
             cb.blockSignals(False)
+        a = getattr(self, "actionHideB4", None)
+        if a is not None and a.isChecked() != bool(m.get("GearbeiteteAus", True)):
+            a.blockSignals(True)
+            a.setChecked(bool(m.get("GearbeiteteAus", True)))
+            a.blockSignals(False)
         st.neu_zeigen()
         k = self.karte
-        k.auswahl.setCurrentIndex(max(0, k.auswahl.findData(m.get("KarteStil", "night"))))
+        i = k.auswahl.findData(m.get("KarteStil", "builtin"))
+        k.auswahl.setCurrentIndex(i if i >= 0 else k.auswahl.findData("builtin"))
         for cb, key in ((k.cbGray, "KarteGrau"), (k.cbZeiten, "KarteZeiten"), (k.cbNamen, "KarteNamen")):
             cb.setChecked(bool(m.get(key, True)))
         k.alter.setCurrentIndex(max(0, k.alter.findData(int(m.get("KarteAlter", 15)))))
@@ -1793,6 +2093,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         arten = []
         if self.my_call and worte and worte[0] == self.my_call and not dxm_cty.phantom_anrufer(self.cty, call, grid):
             arten.append("TonMich")          # Falschdekodierung (ohne Land, Locator weit daneben): kein Alarm
+        elif self._zeile_versteckt(d, d.get("band") or band_of(int(d.get("dial") or self.dial or 0))):
+            return                           # Menü Filter: ausgeblendete (gearbeitete) Station – kein Ton, keine Ansage
         dxe = self.dxe_sender(d["msg"])
         if dxe:
             call = dxe
@@ -1803,20 +2105,29 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 arten.append("TonCall")
             elif self.land_gesucht(call):
                 arten.append("TonLand")
+        if cq and m.get("TonCQ", False) and self._cq_ton_passt(call, grid, lk):
+            arten.append("TonCQ")              # Ton, wenn jemand CQ ruft (Reiter Gesucht & Alarm)
         if spr and neues_land and m.get("Spr_NeuLand", False):
             arten.append("NeuLand")
         if spr and cq and m.get("Spr_AlleCQ", False):
             arten.append("AlleCQ")
         for art in arten:
-            ton = art in X.TOENE_ALLE and m.get(art, True) and bool(X.ton_datei(art, m))
-            sprechen = (spr or art == "TonDXE") and m.get("Spr_" + art, art in X.TOENE_ALLE)
+            ton = art in X.TOENE_ALLE and m.get(art, art != "TonCQ") and bool(X.ton_datei(art, m))
+            if art == "TonCQ":                  # CQ: vorlesen nur, wenn „Jede Station, die CQ ruft“ an ist
+                sprechen = spr and m.get("Spr_AlleCQ", False)
+            else:
+                sprechen = (spr or art == "TonDXE") and m.get("Spr_" + art, art in X.TOENE_ALLE)
             if not ton and not sprechen:
                 continue
             jetzt = time.time()
             merk = self.__dict__.setdefault("_ansage_zuletzt", {})
-            if art in ("NeuLand", "AlleCQ"):                # dieselbe Station höchstens alle 10 Minuten
+            if art in ("NeuLand", "AlleCQ", "TonCQ"):       # dieselbe Station höchstens alle 10 Minuten
                 if jetzt - merk.get(("*", call), 0) < 600:
                     continue
+                if art == "TonCQ" and jetzt - merk.get("cq_ton", 0) < 10:
+                    continue                                # mehrere CQ in einer Periode: ein Ton
+                if art == "TonCQ":
+                    merk["cq_ton"] = jetzt
             elif jetzt - merk.get((art, call), 0) < 60 * int(m.get("AlarmMin", 2)):   # Gesuchtes/Ich
                 continue
             merk[(art, call)] = merk[("*", call)] = jetzt
@@ -1826,6 +2137,20 @@ class MainWindow(QMainWindow, SendeSteuerung):
             elif text:
                 self.sprecher.sagen(text)
             return                                         # pro Dekodierung nur eine Ansage
+
+    def _cq_ton_passt(self, call, grid, lk):
+        """CQ-Ton: Filter aus dem Reiter Gesucht & Alarm – jede Station, nur neue Rufzeichen oder nur neue Länder
+        (je Band und Betriebsart wie WSJT-X); während eines eigenen QSOs auf Wunsch still."""
+        m = self.E.m
+        if dxm_cty.phantom_anrufer(self.cty, call, grid):
+            return False
+        if m.get("TonCQNichtImQSO", True) and (self.sender.laeuft() or (self.ntx in (2, 3, 4, 5) and self.autoButton.isChecked())):
+            return False
+        art = m.get("TonCQFilter", "alle")
+        if art == "alle":
+            return True
+        res = self.logbook.match(call, self.mode, grid or "", lk, band_of(int(self.dial or 0)))
+        return not res["call"] if art == "neu_call" else not res["country"]
 
     def sprache_einstellen(self):
         import dxm_sprache
@@ -1840,7 +2165,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         m = self.E.m
         rz = dxm_sprache.rufzeichen_sprechen(call, m.get("SprBuchstabieren", "buchstaben"))
         land = self.cty.name(lk["e"], "de") if lk and m.get("SprLand", True) else ""
-        vorlage = {"TonDXE": "DX-Expedition. {rz}. {land}", "TonMich": "{rz} ruft dich", "TonCall": "Gesuchtes Rufzeichen. {rz}. {land}",
+        vorlage = {"TonDXE": "DX-Expedition. {rz}. {land}", "TonMich": "{rz} ruft dich", "TonCQ": "{rz}. {land}", "TonCall": "Gesuchtes Rufzeichen. {rz}. {land}",
                    "TonLand": "Gesuchtes Land. {land}. {rz}", "NeuLand": "Neues Land. {land}. {rz}",
                    "AlleCQ": "{rz}. {land}"}[art]
         if art == "TonMich" and self.dx_expedition(call):
@@ -2386,7 +2711,23 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.nfLabel = QLabel()
         self.nfLabel.setAlignment(Qt.AlignCenter)
         self.nfLabel.setToolTip(self.nfRegler.toolTip())
-        if gl is not None:
+        # Pwr- und NF-Regler direkt rechts neben die Pegelanzeige
+        from PyQt5.QtWidgets import QHBoxLayout, QVBoxLayout
+        zeile = next((l for l in self.findChildren(QHBoxLayout) if l.indexOf(self.signal_meter_widget) >= 0), None)
+        if zeile is not None:
+            if gl is not None:
+                gl.removeWidget(self.label)
+                gl.removeWidget(self.outAttenuation)
+            stelle = zeile.indexOf(self.signal_meter_widget) + 1
+            for lab, sl in ((self.label, self.outAttenuation), (self.nfLabel, self.nfRegler)):
+                spalte = QVBoxLayout()
+                spalte.setContentsMargins(0, 0, 0, 0)
+                spalte.setSpacing(2)
+                spalte.addWidget(lab, 0, Qt.AlignHCenter)
+                spalte.addWidget(sl, 1, Qt.AlignHCenter)
+                zeile.insertLayout(stelle, spalte)
+                stelle += 1
+        elif gl is not None:
             gl.addWidget(self.nfLabel, 0, 8)
             gl.addWidget(self.nfRegler, 1, 8, 2, 1, Qt.AlignHCenter)
         self.outAttenuation.setValue(int(self.E.m.get("Pwr", 0)))
@@ -2473,7 +2814,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         """Knöpfe mit eigenem Stylesheet (nur :checked) bekämen im dunklen Stil einen hellen Grund – Grundfarbe ergänzen."""
         import dxm_farben as F
         basis = "QPushButton {%s} " % F.d("knopf_qss")
-        ausnahmen = set(BAND_BTN) | {"ft8Button", "DX_Call_Button", "readFreq"}
+        ausnahmen = set(BAND_BTN) | set(VHF_KNOPF) | {"ft8Button", "DX_Call_Button", "readFreq"}
         self._ecke_stil(dunkel)
         self._griffe_stil(dunkel)
         if hasattr(self, "_automatik_stil"):
@@ -2706,10 +3047,10 @@ class WasserfallKopf(_QWidget):
 
 
     def farben(self):
-        """Kopfleiste des Wasserfalls: blau im hellen Stil, schwarz-grau im dunklen (ICOM)."""
+        """Kopfleiste des Wasserfalls: hellgrau im hellen Stil, schwarz-grau im dunklen (ICOM)."""
         icom = bool(self.app.E.m.get("Dunkel"))
-        c = dict(grund="#1d3473", rand="#3b5aa8", text="#e8eefc", knopf="#24407f", hover="#2d4e9a",
-                 an="#39ff14", an_text="#0a1a00", an_rand="#2bd10c")
+        c = dict(grund="#e9edf3", rand="#c4ccd8", text="#1f2937", knopf="#ffffff", hover="#dbe7fb",
+                 an="#39ff14", an_text="#0a1a00", an_rand="#22b80a")
         if icom:
             c = dict(grund="#1a1a1a", rand="#494949", text="#f2f2f2", knopf="#2e2e2e", hover="#454545",
                      an="#008beb", an_text="#ffffff", an_rand="#5fb3ff")

@@ -25,6 +25,7 @@ from PyQt5.QtWidgets import QAction, QComboBox, QDialog, QDialogButtonBox, QForm
 
 import dxm_cty
 import dxm_zeit
+from widgets.displaytext import ZEIT
 
 WARTEN_S = 90                  # so lange bleibt ein Anrufer auf der Liste, ohne nochmal zu rufen
 POUNCE_MINUTEN = (1, 2, 3, 5, 10)
@@ -183,7 +184,7 @@ class Jagd(QObject):
             return
         if a.sender.laeuft() or (a.qso and a.qso.get("call") != self.ziel and a.ntx in (2, 3, 4)):
             return                              # gerade selbst in einem anderen QSO
-        zeile = "%s %3d %4.1f %4d %s  %s" % (time.strftime("%H%M%S", time.gmtime(d["ts"] / 1000.0)), int(d.get("snr", 0)),
+        zeile = "%s %3d %4.1f %4d %s  %s" % (time.strftime(ZEIT, time.gmtime(d["ts"] / 1000.0)), int(d.get("snr", 0)),
                                             float(d.get("dt") or 0.0), int(d.get("df", 0)),
                                             (d.get("mode_zeichen") or "~")[:2], msg)
         a.zeile_uebernehmen(zeile)

@@ -3,6 +3,186 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.83  (03.12.2026 19:30)
+  - Tx-Wächter (WD) unten rechts zählt jetzt sichtbar herunter: Solange Tx an ist, steht dort die Restzeit
+    sekundengenau (z. B. „WD:5:42“), in der letzten Minute orange. Hat der Wächter das Senden gestoppt,
+    steht dort rot „WD: Tx gestoppt“. Ist Tx aus, steht wie bisher die volle Zeit („WD:6m“).
+    Vorher stand dort immer nur die eingestellte Zeit, obwohl der Wächter im Hintergrund lief.
+
+v1.3.82  (03.12.2026 12:50)
+  - Pwr- und NF-Regler sitzen jetzt direkt rechts neben der Pegelanzeige (vorher ganz rechts außen).
+    Bedienung, Doppelklick (NF = 0 dB) und gespeicherte Werte bleiben gleich.
+  - Statusleiste: neues Feld „SWR“ rechts neben „DT Ø“. Beim Senden und Abstimmen läuft der Wert vom
+    Funkgerät (CAT) mit, danach bleibt der Wert der letzten Aussendung stehen (Mitte der Messungen; die
+    erste Sekunde zählt nicht). Orange ab 1,5, rot ab 2,0 (oder ab der Grenze des SWR-Wächters, wenn
+    diese niedriger ist). Gab es eine Spitze im roten Bereich, steht sie dabei, z. B. „SWR 1,4 · max 2,3“.
+    Der Tooltip zeigt Uhrzeit, Wert und höchsten Wert der letzten Aussendung.
+
+v1.3.81  (03.12.2026 12:35)
+  - Wasserfall: Die Kopfleiste („Wasserfall“, Platz: Fenster / Oben / Mitte / Unten) ist im hellen Stil jetzt
+    hellgrau mit dunkler Schrift statt dunkelblau. Im dunklen Stil bleibt sie schwarz-grau.
+
+v1.3.80  (03.12.2026 12:25)
+  - Wasserfall: Die Rufzeichen-Schilder zeigen jetzt auch die Landesfahne und das Land (wie in der
+    Bandaktivität, z. B. „R9CA  AS Russia“). Abschaltbar mit dem neuen Häkchen „Fahne + Land“ neben
+    „Rufzeichen“; das ganze Schild bleibt anklickbar (Klick = Rx dorthin, Doppelklick = QSO).
+
+v1.3.79  (03.12.2026 12:15)
+  - Reiter „Karte“: Der Knopf „Karten laden“ war bei der eingebauten Karte (ab Werk seit 1.3.75)
+    ausgegraut. Er geht jetzt bei jeder Kartenart.
+  - Das Fenster „Karte herunterladen“ zeigt, wie viel von der gewählten Stufe schon auf dem PC liegt.
+    Nach dem Laden steht dort, wo die Karte zu sehen ist; ein Knopf stellt direkt auf „Tag & Nacht“ um.
+
+v1.3.78  (03.12.2026 12:05)
+  - Reiter „Beam“: wieder die Azimutalkarte – nur auf ihr stimmen die Gradzahlen am Rand für jede Entfernung
+    (Beispiel von JN59: Australien auf dem kurzen Weg bei 65–100°, auf der flachen Karte stand es bei 125°).
+    Die flache Beam-Karte und die Auswahl dafür sind entfallen.
+  - Die Azimutalkarte füllt ab Werk das ganze Fenster – keine runde Kante, Grad rundherum am Rand, auch nach
+    dem Ändern der Fenstergröße. Mausrad heraus zeigt die ganze Welt (rund), hinein zoomt um den Standort;
+    der Knopf „Fenster füllen“ (Reiter „Beam“) bzw. „Welt“ (Reiter „Karte“) stellt es wieder her.
+
+v1.3.77  (03.12.2026 11:55)
+  - Flache Beam-Karte überarbeitet: Mercator wie die eingebaute Karte – darin stimmen die Winkel am eigenen
+    Standort, eine gerade Linie von dort zeigt genau in die Beam-Richtung. Deshalb:
+    · Die Keule ist wieder ein gerader Fächer vom Standort bis zum Rand (der Großkreis-Fächer aus 1.3.76
+      ist entfallen).
+    · Die Gradzahlen stehen wieder rundherum am Rand – dort, wo die Richtung vom Standort den Rand trifft –,
+      mit den Marken Beam (gold), SP/LP der DX-Station (rot) und SP/LP der Station unter der Maus (gelb).
+    · Klick oder Ziehen stellt die Beam-Richtung genau auf die Gradzahl am Rand.
+    · Der tatsächliche Weg zur DX-Station bzw. zur Station unter der Maus ist als Großkreis eingezeichnet.
+  - Stationen stehen nur noch einmal auf der Karte (die Welt rund um den Standort ±180°). Links und rechts
+    davon läuft die Karte leicht abgedunkelt weiter. Mausrad zoomt um den Standort, „Ganze Welt“ zurück.
+
+v1.3.76  (03.12.2026 11:40)
+  - Reiter „Beam“: jetzt als flache Weltkarte (wie die eingebaute Karte), ab Werk. Die runde Azimutalkarte
+    gibt es weiter über die Auswahl links in der Leiste („Flache Karte“ / „Azimutalkarte (rund)“).
+    Auf der flachen Karte:
+    · Die Keule ist ein Fächer aus Großkreisen über den Öffnungswinkel bis zum Gegenpunkt – so verläuft
+      das Signal wirklich (deshalb gebogen), die Mittellinie ist die Beam-Richtung.
+    · Kurzer Weg zur DX-Station rot gestrichelt mit Schild „SP …°“, langer Weg rot gepunktet mit „LP …°“;
+      beim Zeigen auf eine Station dasselbe in Gelb.
+    · Oben rechts am Rand: „DX …: kurzer Weg …° · langer Weg …° · km“, die Station unter der Maus und „Beam …°“.
+    · Linke Maustaste: Beam auf die Stelle richten (Klick oder Ziehen), rechte Maustaste ziehen: verschieben,
+      Mausrad: zoomen um die Maus, „Ganze Welt“: zurück. Die Welt läuft links und rechts weiter.
+  - Kartenart im Reiter „Karte“ heißt jetzt „Beam (Richtung und Keule)“ und zeigt dieselbe Karte.
+
+v1.3.75  (03.12.2026 11:10)
+  - Karte: die Erdkugel (NASA) ist entfallen. Neue Vorgabe ist die eingebaute Karte („eingebaut (ohne Internet)“);
+    wer die Erdkugel eingestellt hatte, bekommt beim Start die eingebaute Karte. Die übrigen Kartenarten
+    (Tag & Nacht, Satellit, OpenStreetMap, Azimutal) bleiben. Die Kugel wurde auch im Hintergrund nicht mehr
+    berechnet – spart Rechenzeit und Speicher. Die Datei dxm_globus.py wird nicht mehr gebraucht.
+  - Kartenart „Azimutal (Beam)“: die Knöpfe + und −, „Alle zeigen“ und „Welt“ wirken jetzt auf die
+    Azimutalkarte. In den Einstellungen (DX Expedition → Karte) steht „Azimutal (Beam)“ jetzt auch in der
+    Auswahl – bisher wurde die Kartenart dort beim Speichern zurückgesetzt.
+
+v1.3.74  (03.12.2026 11:00)
+  - Azimutalkarte: der runde Gradring ist ganz entfallen (samt Schalter aus 1.3.73). Die Grad stehen jetzt
+    immer am rechteckigen Rand, auch in der Gesamtansicht.
+  - Am Rand jetzt kurzer und langer Weg in Grad: für die DX-Station rote Marken mit „SP 15°“ (kurzer Weg,
+    gefüllt) und „LP 195°“ (langer Weg, hohl), der lange Weg zusätzlich als gepunktete Linie. Beim Zeigen
+    auf eine Station erscheinen deren SP und LP gelb am Rand. Die Beam-Richtung steht als „Beam 90°“ am Rand.
+    Unten in der Info: „DX …: kurzer Weg 15°, langer Weg 195° · km“.
+
+v1.3.73  (03.12.2026 10:50)
+  - Azimutalkarte: neuer Schalter „Gradring“ im Reiter „Beam“ (ab Werk an, wird gespeichert). Aus: kein runder
+    Ring in der Mitte – die Grad stehen dann nur am rechteckigen Rand, auch in der Gesamtansicht. Gilt auch für
+    das große Fenster und die Kartenart „Azimutal (Beam)“.
+
+v1.3.72  (03.12.2026 10:45)
+  - Azimutalkarte (Reiter „Beam“, großes Fenster, Kartenart „Azimutal (Beam)“): beim Hineinzoomen füllt die
+    Karte jetzt das ganze Rechteck, und die Grad stehen zusätzlich rechteckig am äußeren Rand – dort, wo der
+    Strahl vom eigenen Standort den Rand trifft (Striche je 1°, Zahlen je 10° bzw. 5°, wo Platz ist). Beam
+    (gold) und DX-Richtung (rot) sind auch am Rahmen markiert. Der runde Gradring bleibt, halb durchsichtig.
+    Ein Klick irgendwo auf Karte oder Rahmen stellt die Beam-Richtung ein. „Ganze Welt“ bzw. „Welt“ zeigt
+    wieder die runde Ansicht.
+
+v1.3.71  (03.12.2026 10:35)
+  - Die Azimutalkarte gibt es jetzt auch in der Auswahl der Kartenart im Reiter „Karte“: „Azimutal (Beam)“.
+    Mit allen Filtern und Knöpfen der Karte („Welt“ setzt den Zoom zurück, Bild speichern geht auch);
+    oben links stehen Beam-Richtung und Antenne. Klick oder Ziehen stellt die Beam-Richtung ein – sie ist
+    dieselbe wie im Reiter „Beam“ (dort auch die Auswahl der Antenne). Bleibt nach dem Neustart eingestellt.
+
+v1.3.70  (03.12.2026 10:25)
+  - Neu: Reiter „Beam“ (gleich nach „Karte“): Azimutalkarte um den eigenen Locator, wie die bekannten
+    Karten zum Ausdrucken – jede gerade Linie vom Mittelpunkt ist der kürzeste Weg, am Rand stehen die
+    Grad für den Rotor, Ringe zeigen die Entfernung. Dazu:
+    · Beam-Richtung (Feld „Beam“, Klick oder Ziehen auf der Karte, Pfeiltasten) mit der Hauptkeule als
+      goldener Fächer; Antenne 2–8 Elemente (Öffnungswinkel als Richtwert, ab Werk 4 Elemente ≈ 56°).
+    · Stationen aus der Karte (mit deren Filtern); wer in der Keule liegt, hat einen goldenen Ring.
+      Klick: Info-Fenster, Doppelklick: als DX-Station übernehmen, Tooltip mit Richtung, langem Weg, km.
+    · DX-Station als rote gestrichelte Linie mit roter Marke am Gradring; „Auf DX richten“ stellt den
+      Beam darauf, „Langer Weg“ dreht um 180°. Oben steht, wie viele Stationen im Beam liegen und ob
+      die DX-Station außerhalb der Keule ist.
+    · Tag/Nacht, DXCC-Präfixe, Mausrad zoomt um den QTH (Entfernungsringe passen sich an),
+      „Großes Fenster“ zeigt die Karte zusätzlich frei vergrößerbar. Alles wird gespeichert.
+  - Knopf „Frei“: Rx geht jetzt mit auf die freie Stelle, solange kein QSO läuft (wie „Tx → Rx“). Im QSO
+    bleibt Rx auf der Gegenstation, im Hound-Betrieb auf der Fox.
+
+v1.3.69  (03.12.2026 10:05)
+  - Menü Ansicht → „Band Buttons“ (Bandschaltflächen) blendet die Reihe 160 … 70 jetzt aus und ein (ab Werk
+    an, wird gespeichert). Bisher ohne Funktion. Ohne die Reihe bekommen Bandaktivität und Rx-Frequenz mehr Platz.
+  - Menü Ansicht → „VHF / UHF Buttons“: zweite Reihe mit 6, 4, 2 und 70 (ab Werk aus), bisher ohne Funktion.
+  - Bandknöpfe und Bandauswahl stellen die Standardfrequenz der eingestellten Betriebsart ein (wie WSJT-X),
+    z. B. bei FT4 auf 20 m 14,080 MHz – bisher immer die FT8-Frequenz.
+  - Beim Wechsel zu FT8 auf 80, 40, 30, 17 und 12 m kam die Fox/Hound-Frequenz (z. B. 7,056 MHz) statt der
+    üblichen FT8-Frequenz (7,074 MHz). Behoben.
+
+v1.3.68  (03.12.2026 09:55)
+  - Neu: Menü Ansicht → „Effekt, wenn jemand CQ ruft“ (Bandaktivität). Neue CQ-Zeilen (auch QRZ und CQ DX)
+    leuchten auf – Auswahl: Aufleuchten (ab Werk: kurz hell, dann in gut einer Sekunde weich zurück),
+    Pulsieren (dreimal) oder Lauflicht (ein Lichtstreifen läuft einmal über die Zeile), oder Aus.
+    Im hellen Fenster leuchtet es gold, im dunklen warmweiß; die Schrift bleibt dabei lesbar.
+    Beim Auswählen im Menü wird der Effekt gleich an den neuesten CQ-Zeilen gezeigt. Nur frisch empfangene
+    Zeilen – nicht beim Wiederherstellen nach dem Neustart oder beim Neuaufbau; ausgeblendete (gearbeitete)
+    und vermutlich falsch dekodierte Stationen leuchten nicht. Die blaue Klick-Markierung bleibt davon unberührt.
+
+v1.3.67  (03.12.2026 09:35)
+  - Uhrzeit (UTC) vorne in Bandaktivität und Rx-Frequenz jetzt als „08:27:00“ statt „082700“, auch in den
+    Tx-Zeilen. Spaltenköpfe (UTC, dB, DT, Freq, Nachricht) in derselben Schrift wie die Zeilen (wie WSJT-X),
+    damit sie genau über den Spalten stehen. Land und Entfernung rücken passend mit.
+    Doppelklick, Info-Fenster, Zeile löschen, Wait & Pounce und UDP-Antworten verstehen beide Formate.
+
+v1.3.66  (03.12.2026 09:25)
+  - Neu: Menü Filter → „Auf diesem Band gearbeitete Stationen ausblenden“ (ab Werk an, auch in Einstellungen →
+    DX Expedition → Filter). Wer auf dem Band (und, wie bei den Farben, in der Betriebsart) schon im Logbuch
+    steht, erscheint nicht mehr in Bandaktivität, Stationen, Karte und Wasserfall und löst keinen Ton und keine
+    Ansage aus. Immer sichtbar: Nachrichten mit deinem Rufzeichen und die Gegenstation im laufenden QSO.
+    „BP“ neben „CQ/73“ hebt den Filter auf, solange der Haken sitzt. Die Stationen-Tabelle zeigt, wie viele
+    ausgeblendet sind. Die übrigen Punkte im Menü Filter hatten keine Funktion und sind ausgeblendet.
+  - Neu: Menü Ansicht → „Neueste Meldungen oben (Bandaktivität)“ (ab Werk an): jede neue Periode kommt ganz
+    nach oben, darin die Zeilen in der Reihenfolge, in der sie ankommen; Älteres rutscht nach unten. Wer nach
+    unten geblättert hat, behält seine Zeilen im Blick. Beim Umschalten (und bei Filter/BP) wird die
+    Bandaktivität sofort neu aufgebaut – was mit „Erase“ gelöscht wurde, kommt nicht wieder.
+  - Trennzeile einer Periode erst, wenn darin auch eine Zeile erscheint (keine leeren Köpfe durch den Filter).
+  - Logbuch: FT4/Q65/FST4-QSOs (MODE=MFSK mit SUBMODE) werden beim Einlesen richtig als FT4 usw. erkannt –
+    bisher galten sie nach einem Neustart für „schon gearbeitet“ als andere Betriebsart.
+
+v1.3.65  (03.12.2026 09:10)
+  - Neu: Ton, wenn jemand CQ ruft (Reiter Gesucht & Alarm → Alarm, Töne und Sprache; ab Werk aus).
+    Ton: „CQ“ in Morse (650 Hz, sounds/CQ.wav, wird beim ersten Mal erzeugt). Auswahl: jede Station,
+    nur Rufzeichen oder nur Länder, die auf dem Band (und in der Betriebsart) noch nicht im Logbuch stehen.
+    Dieselbe Station höchstens alle 10 Minuten, je Periode nur ein Ton, während eines eigenen QSOs still
+    (abschaltbar). Falsch dekodierte Rufzeichen lösen keinen Ton aus. Mit Sprachausgabe und „Jede Station,
+    die CQ ruft“ wird nach dem Ton das Rufzeichen vorgelesen.
+
+v1.3.64  (03.12.2026 09:00)
+  - Split wie WSJT-X (Einstellungen → Funkgerät → Split Operation), bisher ohne Funktion:
+    „Fake It“: vor dem Senden stellt das Programm die Sendefrequenz am Funkgerät ein, danach zurück.
+    „Rig“: Split am Funkgerät mit VFO B. In beiden Fällen liegt der NF-Ton immer zwischen 1500 und
+    1999 Hz (XIT = Tx/500·500 − 1500, wie MainWindow::setXIT) – die Oberwellen fallen aus dem Sendefilter,
+    auch wenn auf 300 oder 600 Hz gerufen wird. Für den IC-7300 „Fake It“ empfohlen. Gilt nur mit CAT, nicht
+    bei WSPR/JT4. Der Frequenzwechsel beim Senden wird nicht als Bandwechsel gewertet.
+  - Neu: Knopf „Frei“ rechts neben der Tx-Frequenz. Sucht die ruhigste 50-Hz-Lücke aus dem Wasserfall
+    (etwa 45 s gemittelt) und den Stationen der letzten zwei Minuten, setzt Tx dorthin und Hold Tx Freq.
+    Ohne Split 1500–2400 Hz, mit Split 300–2700 Hz, im Hound-Betrieb nicht unter 1000 Hz.
+
+v1.3.63  (02.12.2026 17:25)
+  - Pegelanzeige links neben den Betriebsart-Knöpfen: beim Senden und Abstimmen zeigt sie die ALC des
+    Funkgeräts (CAT, z. B. IC-7300), 0–100 %, oben „ALC“. Der weiße Strich ist die Ziel-ALC aus dem Kasten
+    Automatik. Grün bis zum Ziel, orange darüber, rot ab dem Doppelten; das kleine Dreieck ist die Spitze der
+    letzten Sekunden. Unten steht der Wert („18 %“). Nach dem Senden wieder der Eingangspegel in dB.
+    Ohne CAT-ALC bleibt alles wie bisher.
+
 v1.3.62  (02.12.2026 17:15)
   - Dunkler Stil: die Frequenzskala über dem Wasserfall ist nicht mehr weiß, sondern anthrazit wie der Grund
     mit heller Schrift und grauen Strichen. Im hellen Stil bleibt sie weiß wie in WSJT-X.

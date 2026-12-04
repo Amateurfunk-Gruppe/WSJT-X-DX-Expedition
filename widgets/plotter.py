@@ -43,6 +43,7 @@ class CPlotter(QFrame):
         self._ref_summe, self._ref_n, self._ref_ziel = None, 0, 0
         self.ref_fertig = None    # Rückruf nach dem Messen
         self._maus_x = -1
+        self._lang = None         # Leistung je Bin, gleitend über etwa 45 s gemittelt (für „Frei“: ruhige Stelle suchen)
         self.skala = None         # Frequenzskala: None = weiß (WSJT-X), sonst (oben, unten, Schrift, Striche, Linie unten)
         self.navg = 2
         self.rx, self.tx = 1500, 1500
@@ -55,11 +56,12 @@ class CPlotter(QFrame):
         from collections import deque
         self.zeiten = deque()
         self.linien = []          # Zeitpunkte der Periodenlinien (ms)
-        self.calls = []           # (t_ms, freq, call, kat)
+        self.calls = []           # (t_ms, freq, call, kat, land, fahne)
         self._schilder = []       # (QRect, call, freq) – zuletzt gezeichnete Rufzeichen, zum Anklicken
         self.zeitstempel = 2      # 0 aus, 1 links, 2 rechts
         self.band = ""
         self.rufzeichen_an = True
+        self.land_an = True       # Fahne und Land im Rufzeichen-Schild
         self.img = None
         self.lut = palette()
         self.buf = []
@@ -101,6 +103,8 @@ class CPlotter(QFrame):
             x = np.asarray(self.buf[:self.N], dtype=np.float32) / 32768.0
             del self.buf[:hop]
             sp = np.abs(np.fft.rfft(x * self.win)) ** 2
+            a = min(1.0, 0.1 * max(1, self.navg) / 45.0)
+            self._lang = sp.copy() if self._lang is None or len(self._lang) != len(sp) else (1 - a) * self._lang + a * sp
             if self._ref_ziel:                 # Referenzspektrum messen: Leistung mitteln
                 self._ref_summe = sp if self._ref_summe is None else self._ref_summe + sp
                 self._ref_n += 1
@@ -182,6 +186,16 @@ class CPlotter(QFrame):
         r = self.ref[k]
         return r - float(np.median(self.ref[int(200 / hz_bin):int(3000 / hz_bin)]))
 
+    def belegung_db(self, f_von, f_bis, schritt=5):
+        """Mittlere Belegung (dB, relativ) je Frequenz von f_von bis f_bis in Hz-Schritten – None ohne Daten."""
+        if self._lang is None or np is None:
+            return None
+        hz_bin = 12000 / self.N
+        db = 10 * np.log10(self._lang + 1e-12)
+        f = np.arange(f_von, f_bis + 1, schritt)
+        k = np.clip((f / hz_bin).astype(int), 0, len(db) - 1)
+        return f, db[k] - float(np.median(db[int(200 / hz_bin):int(3000 / hz_bin)]))
+
     def set_palette(self, lut):
         self.lut = lut
         self.update()
@@ -194,8 +208,9 @@ class CPlotter(QFrame):
         self.linien, self.calls = [], []
         self.update()
 
-    def rufzeichen(self, call, df, t_ms, kat):
-        self.calls = [c for c in self.calls if not (c[2] == call and c[0] == t_ms)] + [(t_ms, df, call, kat)]
+    def rufzeichen(self, call, df, t_ms, kat, land="", fahne=None):
+        """fahne: QImage der Landesfahne (oder None), land: kurzer Ländername wie in der Bandaktivität."""
+        self.calls = [c for c in self.calls if not (c[2] == call and c[0] == t_ms)] + [(t_ms, df, call, kat, land, fahne)]
         if self.zeiten:
             alt = self.zeiten[-1]
             self.calls = [c for c in self.calls if c[0] >= alt - 15000]
@@ -213,9 +228,15 @@ class CPlotter(QFrame):
     def _rufzeichen_zeichnen(self, p, hw):
         farben = {"me": (QColor("#e11d2a"), QColor("#ffffff")), "dxe": (QColor("#b91c1c"), QColor("#ffffff")), "land": (QColor("#facc15"), QColor("#000000")),
                   "cq": (QColor("#4ade80"), QColor("#000000")), "other": (QColor("#cbd5e1"), QColor("#000000"))}
-        p.setFont(QFont("Segoe UI", 8, QFont.Bold))
+        fett = QFont("Segoe UI", 8, QFont.Bold)
+        duenn = QFont("Segoe UI", 8)
+        p.setFont(fett)
         fm = p.fontMetrics()
+        from PyQt5.QtGui import QFontMetrics
+        fm_land = QFontMetrics(duenn)
         h = fm.height() + 2
+        fh = h - 4                       # Fahne: 4:3, zwei Punkte Rand oben und unten
+        fb = int(round(fh * 4 / 3))
         # je Periode: Schilder unter die Linie, bei Überlappung eine Reihe tiefer (wie WS)
         self._schilder = []
         perioden = {}
@@ -226,8 +247,17 @@ class CPlotter(QFrame):
             if y0 is None:
                 continue
             reihen = []
-            for _, df, call, kat in sorted(liste, key=lambda c: c[1]):
-                b = fm.horizontalAdvance(call) + 8
+            for _, df, call, kat, land, fahne in sorted(liste, key=lambda c: c[1]):
+                if not self.land_an:
+                    land, fahne = "", None
+                if fahne is not None and fahne.isNull():
+                    fahne = None
+                b_call = fm.horizontalAdvance(call)
+                b = b_call + 8
+                if fahne is not None:
+                    b += fb + 4
+                if land:
+                    b += fm_land.horizontalAdvance(land) + 5
                 x = self.x_of(df) - b // 2 + int(25 / self.hz_per_px())
                 r = 0
                 while r < len(reihen) and any(x < xe + 2 and x + b > xa - 2 for xa, xe in reihen[r]):
@@ -242,8 +272,21 @@ class CPlotter(QFrame):
                 p.setPen(Qt.NoPen)
                 p.setBrush(bg)
                 p.drawRect(x, y, b, h)
+                xx = x + 4
+                if fahne is not None:
+                    ziel = QRect(xx, y + 2, fb, fh)
+                    p.drawImage(ziel, fahne)
+                    p.setPen(QPen(QColor(0, 0, 0, 90), 1))
+                    p.setBrush(Qt.NoBrush)
+                    p.drawRect(ziel.adjusted(0, 0, -1, -1))
+                    xx += fb + 4
                 p.setPen(fg)
-                p.drawText(QRect(x, y, b, h), Qt.AlignCenter, call)
+                p.setFont(fett)
+                p.drawText(QRect(xx, y, b_call, h), Qt.AlignVCenter | Qt.AlignLeft, call)
+                if land:
+                    p.setFont(duenn)
+                    p.drawText(QRect(xx + b_call + 5, y, x + b - (xx + b_call + 5), h), Qt.AlignVCenter | Qt.AlignLeft, land)
+                    p.setFont(fett)
                 self._schilder.append((QRect(x, y, b, h), call, int(df)))
 
     def _zeitstempel_zeichnen(self, p, hw):

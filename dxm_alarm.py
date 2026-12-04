@@ -9,7 +9,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QIcon, QPixmap
 from PyQt5.QtWidgets import (QCheckBox, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                              QPlainTextEdit, QPushButton, QSpinBox, QToolButton, QTreeWidget, QTreeWidgetItem,
-                             QVBoxLayout, QWidget, QHeaderView, QAbstractItemView, QGridLayout)
+                             QVBoxLayout, QWidget, QHeaderView, QAbstractItemView, QGridLayout, QComboBox)
 
 import dxm_cty
 
@@ -291,10 +291,31 @@ class AlarmReiter(QWidget):
         reihen = (("TonCall", "Ton bei gesuchtem Rufzeichen", "Rufzeichen"),
                   ("TonLand", "Ton bei gesuchtem Land", "Land"),
                   ("TonMich", "Ton, wenn mich jemand ruft", "Gerufen"),
-                  ("TonDXE", "Ton bei DX-Expedition", "DX-Exp."))
+                  ("TonDXE", "Ton bei DX-Expedition", "DX-Exp."),
+                  ("TonCQ", "Ton, wenn jemand CQ ruft", "CQ"))
         for r, (k, text, kurz) in enumerate(reihen):
             cb = QCheckBox(text)
-            cb.setChecked(bool(m.get(k, True)))
+            cb.setChecked(bool(m.get(k, k != "TonCQ")))
+            if k == "TonCQ":
+                cb.setToolTip("„CQ“ in Morse. Dieselbe Station höchstens alle 10 Minuten, je Periode ein Ton.\n"
+                              "Während eines eigenen QSOs still (abschaltbar).")
+                cq_zeile = QHBoxLayout()
+                cq_zeile.setContentsMargins(18, 0, 0, 0)
+                self.cq_filter = QComboBox()
+                for wert, name in X.CQ_FILTER:
+                    self.cq_filter.addItem(name, wert)
+                self.cq_filter.setCurrentIndex(max(0, self.cq_filter.findData(m.get("TonCQFilter", "alle"))))
+                self.cq_filter.currentIndexChanged.connect(lambda _i: self._setze("TonCQFilter", self.cq_filter.currentData()))
+                self.cq_still = QCheckBox("nicht während eines eigenen QSOs")
+                self.cq_still.setChecked(bool(m.get("TonCQNichtImQSO", True)))
+                self.cq_still.toggled.connect(lambda an: self._setze("TonCQNichtImQSO", an))
+                cq_zeile.addWidget(self.cq_filter)
+                cq_zeile.addWidget(self.cq_still)
+                cq_zeile.addStretch(1)
+                cb.toggled.connect(self.cq_filter.setEnabled)
+                cb.toggled.connect(self.cq_still.setEnabled)
+                self.cq_filter.setEnabled(cb.isChecked())
+                self.cq_still.setEnabled(cb.isChecked())
             cb.toggled.connect(lambda an, k=k: self._setze(k, an))
             test = QPushButton("Ton testen")
             test.setToolTip("Ton testen: " + kurz)
@@ -302,6 +323,8 @@ class AlarmReiter(QWidget):
             f.addWidget(cb, r, 0)
             f.addWidget(test, r, 1)
         r = len(reihen)
+        f.addLayout(cq_zeile, r, 0, 1, 2)                 # Filter für den CQ-Ton
+        r += 1
         self.spr = QCheckBox("Sprachausgabe: Rufzeichen und Land vorlesen")
         self.spr.setChecked(bool(m.get("SprAn", False)))
         self.spr.toggled.connect(lambda an: self._setze("SprAn", an))

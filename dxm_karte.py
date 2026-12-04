@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Reiter „Karte“: Weltkarte (NASA, OpenStreetMap, eingebaut) und Erdkugel mit Stationen,
+"""Reiter „Karte“: Weltkarte (NASA, OpenStreetMap, eingebaut) und Beam-Karte mit Stationen,
 Fahnen und Tag/Nacht-Grenze (Zusatz zu WSJT-X)."""
 import json
 import math
@@ -600,7 +600,12 @@ class DownloadDialog(QDialog):
             rb.setChecked(i == 1)
             self.knoepfe.append((z, rb))
             lay.addWidget(rb)
-        lay.addWidget(QLabel("Geladen werden Satellit (Blue Marble) und Stadtlichter für „Tag & Nacht“ und die Erdkugel."))
+        lay.addWidget(QLabel("Geladen werden Satellit (Blue Marble) und Stadtlichter für „Tag & Nacht“."))
+        self.stand = QLabel("")
+        self.stand.setStyleSheet("QLabel{color:#64748b}")
+        lay.addWidget(self.stand)
+        for _, rb in self.knoepfe:
+            rb.toggled.connect(self._stand_zeigen)
         self.balken = QProgressBar()
         self.balken.hide()
         lay.addWidget(self.balken)
@@ -608,13 +613,34 @@ class DownloadDialog(QDialog):
         lay.addWidget(self.status)
         self.bb = QDialogButtonBox()
         self.start = self.bb.addButton("Herunterladen", QDialogButtonBox.AcceptRole)
+        self.zeigen = self.bb.addButton("„Tag & Nacht“ anzeigen", QDialogButtonBox.ActionRole)
+        self.zeigen.setToolTip("Die Karte auf „Tag & Nacht (NASA)“ umstellen")
+        self.zeigen.hide()
         self.zu = self.bb.addButton("Schließen", QDialogButtonBox.RejectRole)
         self.start.clicked.connect(self._start)
+        self.zeigen.clicked.connect(self._nasa_zeigen)
         self.zu.clicked.connect(self.reject)
         lay.addWidget(self.bb)
         karte.speicher.fortschritt.connect(self._fortschritt)
         if karte.speicher.dl_aktiv:
             self._laeuft()
+        self._stand_zeigen()
+
+    def _stand_zeigen(self, *_):
+        z = self._zmax()
+        n = self.karte.speicher.vorhanden(self.ebenen, z)
+        gesamt = K.kacheln_bis(z) * len(self.ebenen)
+        if n >= gesamt:
+            self.stand.setText("Diese Stufe ist schon komplett auf dem PC gespeichert.")
+        elif n:
+            self.stand.setText("Schon gespeichert: %d von %d Bildern." % (n, gesamt))
+        else:
+            self.stand.setText("Noch nichts gespeichert.")
+
+    def _nasa_zeigen(self):
+        a = self.karte.auswahl
+        a.setCurrentIndex(max(0, a.findData("night")))
+        self.zeigen.hide()
 
     def _zmax(self):
         return next(z for z, rb in self.knoepfe if rb.isChecked())
@@ -651,6 +677,10 @@ class DownloadDialog(QDialog):
             else:
                 self.status.setText("Fertig. Die Karte funktioniert jetzt auch ohne Internet.")
             self.balken.setValue(gesamt if fertig >= 0 else self.balken.value())
+            self._stand_zeigen()
+            if fertig >= 0 and self.karte.stil not in ("night", "nasa"):
+                self.status.setText(self.status.text() + "\nZu sehen ist sie unter Karte: „Tag & Nacht“ oder „Satellit“.")
+                self.zeigen.show()
             self.karte.ebene_neu()
             return
         self.balken.setValue(fertig)
@@ -681,8 +711,11 @@ class Karte(QWidget):
         self._dxe_calls = set()   # gezeichnete DX-Expeditionen (für den pulsierenden Ring)
         self.flag_pm = {}
         self.land_items = []
-        gueltig = [s[0] for s in K.STILE] + ["globus"]
-        self.stil = m.get("KarteStil") if m.get("KarteStil") in gueltig else "night"
+        gueltig = [s[0] for s in K.STILE] + ["beam"]
+        # ab Werk die eingebaute Karte (geht ohne Internet); die frühere Erdkugel gibt es nicht mehr
+        if m.get("KarteStil") == "azimutal":
+            m["KarteStil"] = "beam"                  # hieß in 1.3.71–1.3.75 „Azimutal (Beam)“
+        self.stil = m.get("KarteStil") if m.get("KarteStil") in gueltig else "builtin"
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(2)
@@ -691,7 +724,7 @@ class Karte(QWidget):
         self.auswahl = QComboBox()
         for key, name, _, _ in K.STILE[:3]:
             self.auswahl.addItem(name, key)
-        self.auswahl.addItem("Erdkugel (NASA)", "globus")
+        self.auswahl.addItem("Beam (Richtung und Keule)", "beam")
         self.auswahl.addItem(K.STILE[3][1], "builtin")
         self.auswahl.setCurrentIndex(max(0, self.auswahl.findData(self.stil)))
         self.auswahl.setSizeAdjustPolicy(QComboBox.AdjustToContents)
@@ -730,7 +763,8 @@ class Karte(QWidget):
             self.alter.addItem(alter_name(mi), mi)
         self.alter.setCurrentIndex(max(0, self.alter.findData(int(m.get("KarteAlter", 15)))))
         self.dl = QPushButton("Herunterladen")
-        self.dl.setToolTip("NASA-Karten auf dem PC speichern, damit sie auch ohne Internet funktionieren")
+        self.dl.setToolTip("NASA-Karten für „Tag & Nacht“ und „Satellit“ auf dem PC speichern,\n"
+                           "damit sie auch ohne Internet funktionieren")
         self.dl.clicked.connect(lambda: DownloadDialog(self).exec_())
         self.bild = QPushButton("Als Bild")
         self.bild.setToolTip("Die Karte, so wie sie gerade zu sehen ist, als PNG-Bild speichern")
@@ -825,11 +859,8 @@ class Karte(QWidget):
         self.info.setStyleSheet("QLabel{background:rgba(255,255,255,200); color:#111; border-radius:4px; padding:1px 6px}")
         self.info.setAttribute(Qt.WA_TransparentForMouseEvents)
         QTimer.singleShot(0, self._leiste_anpassen)
-        from dxm_globus import Globus
-        self.globus = Globus(self)
         self.stapel = QStackedWidget()
         self.stapel.addWidget(self.view)
-        self.stapel.addWidget(self.globus)
         lay.addWidget(self.stapel, 1)
         # Leiste oben links: gehörte DX-Expeditionen, Klick auf das Rufzeichen springt hin
         self.dxe_leiste = QLabel(self.stapel)
@@ -905,33 +936,45 @@ class Karte(QWidget):
     def _stil_anwenden(self):
         if hasattr(self, "popup"):
             self.popup.schliessen()
-        g = self.stil == "globus"
-        self.stapel.setCurrentIndex(1 if g else 0)
-        self.welt.setText("Europa" if g else "Welt")
-        self.dl.setEnabled(self.stil != "builtin")
+        if self.stil == "beam":
+            a = self._beam_widget()
+            if a is None:                        # beim Start gibt es den Reiter „Beam“ noch nicht
+                self.stapel.setCurrentIndex(0)
+                QTimer.singleShot(0, self._stil_anwenden)
+            else:
+                self.stapel.setCurrentWidget(a)
+        else:
+            self.stapel.setCurrentIndex(0)
         self.ebene_neu()
+
+    def _beam_widget(self):
+        """Kartenart „Beam“: dieselbe Karte wie im Reiter „Beam“ (Beam-Richtung per Klick)."""
+        if getattr(self, "beam_ansicht", None) is None:
+            reiter = getattr(self.app, "beam", None)
+            if reiter is None:
+                return None
+            from dxm_beam import BeamAnsicht
+            self.beam_ansicht = BeamAnsicht(reiter, ueberschrift=True)
+            self.stapel.addWidget(self.beam_ansicht)
+        return self.beam_ansicht
 
     def ebene_neu(self):
         self.kacheln.nacht.clear()
         self.kacheln.licht.clear()
         self.kacheln.update()
         self.view.viewport().update()
-        if self.stil == "globus":
-            self.globus.textur_neu()
 
     def _kachel_da(self, key):
         if key.startswith("CityLights"):
             self.kacheln.licht.clear()
         self.kacheln.update()
-        self.globus.kachel_da(key)
 
     def _minute(self):
         self.kacheln.neue_zeit()
-        self.globus.update()
         self.aktualisieren()
 
     def bild_speichern(self):
-        bild = self.globus.grab() if self.stil == "globus" else self.view.grab()
+        bild = self.beam_ansicht.grab() if self.stil == "beam" and getattr(self, "beam_ansicht", None) is not None else self.view.grab()
         desktop = os.path.join(os.path.expanduser("~"), "Desktop")
         vorschlag = os.path.join(desktop if os.path.isdir(desktop) else os.path.expanduser("~"),
                                  "DX-Karte_%s.png" % time.strftime("%Y-%m-%d_%H%M"))
@@ -1016,7 +1059,7 @@ class Karte(QWidget):
             self.ich.append(it)
 
     def _hell_schrift(self):
-        return self.stil in ("night", "nasa", "globus") or bool(self.app.E.m.get("Dunkel"))
+        return self.stil in ("night", "nasa") or bool(self.app.E.m.get("Dunkel"))
 
     def _optionen(self, *_):
         m = self.app.E.m
@@ -1036,13 +1079,12 @@ class Karte(QWidget):
         self.app.E.m["KarteReset"] = time.time()            # Älteres nach Neustart nicht wieder auf die Karte
         self.app.E.speichern()
         self.aktualisieren()
-        self.globus.update()
         self.ganze_welt()
         self.app.status("Karte zurückgesetzt", 4000)
 
     def ganze_welt(self):
-        if self.stil == "globus":
-            self.globus.nach_hause()
+        if self.stil == "beam" and getattr(self, "beam_ansicht", None) is not None:
+            self.beam_ansicht.welt()
             return
         self.view.resetTransform()
         vb = max(1, self.view.viewport().width())
@@ -1089,10 +1131,9 @@ class Karte(QWidget):
     def _dxe_leiste_platz(self):
         if not hasattr(self, "dxe_leiste"):
             return
-        globus = self.stil == "globus"
-        x = 10 if globus else 44                  # neben den Knöpfen + und −
+        x = 44                                    # neben den Knöpfen + und −
         y = 8
-        if not globus and self.info.isVisible() and x + self.dxe_leiste.width() > self.info.x() - 8:
+        if self.info.isVisible() and x + self.dxe_leiste.width() > self.info.x() - 8:
             y = 8 + self.info.height() + 6        # Fenster schmal: unter die Zeile mit der Anzahl
         self.dxe_leiste.move(x, y)
 
@@ -1101,9 +1142,7 @@ class Karte(QWidget):
         pos = self.pos(s) if s else None
         if not pos:
             return
-        if self.stil == "globus":
-            self.globus.lat0, self.globus.lon0 = max(-60, min(60, pos[0])), pos[1]
-            self.globus.update()
+        if self.stil == "beam":
             return
         mitte = self.view.mapToScene(self.view.viewport().rect().center()).x()
         ziel = min((xy(*pos) + QPointF(off, 0) for off in KOPIEN), key=lambda q: abs(q.x() - mitte))
@@ -1114,10 +1153,6 @@ class Karte(QWidget):
 
     def _dxe_takt(self):
         if not self._dxe_calls or not self.isVisible() or not self.app.E.m.get("DXEPuls", True):
-            return
-        if self.stil == "globus":
-            if not self.globus.ziehen:
-                self.globus.update()
             return
         for c in self._dxe_calls:
             for it in self.items.get(c, []):
@@ -1149,9 +1184,8 @@ class Karte(QWidget):
             QTimer.singleShot(0, self.ganze_welt)
 
     def zoom_schritt(self, f):
-        if self.stil == "globus":
-            self.globus.zoom = max(0.6, min(8.0, self.globus.zoom * f))
-            self.globus.update()
+        if self.stil == "beam" and getattr(self, "beam_ansicht", None) is not None:
+            self.beam_ansicht.zoom_faktor(f)
             return
         neu = self.view.transform().m11() * f
         if self.view.min_zoom() <= neu <= 160:
@@ -1168,13 +1202,8 @@ class Karte(QWidget):
         if not pkte:
             self.ganze_welt()
             return
-        if self.stil == "globus":
-            lat = sum(p[0] for p in pkte) / len(pkte)
-            x = sum(math.cos(math.radians(p[1])) for p in pkte)
-            y = sum(math.sin(math.radians(p[1])) for p in pkte)
-            self.globus.lat0, self.globus.lon0 = max(-60, min(60, lat)), math.degrees(math.atan2(y, x))
-            self.globus.zoom = 1.0
-            self.globus.update()
+        if self.stil == "beam":
+            self.ganze_welt()
             return
         pts = [xy(*p) for p in pkte]
         r = QRectF(min(p.x() for p in pts), min(p.y() for p in pts), 0, 0)
@@ -1257,8 +1286,6 @@ class Karte(QWidget):
                                 "grid_falsch": "" if grid else grid_falsch}
         if self.app.mainTabs.currentIndex() == 1:
             self._zeichnen(call)
-            if self.stil == "globus":
-                self.globus.update()
             if call in self._dxe_calls or self.dxe_leiste.isVisible():
                 self._dxe_leiste_neu()
 
@@ -1282,11 +1309,17 @@ class Karte(QWidget):
         return not (s.get("rief_mich") and jetzt - s["rief_mich"] <= halten)
 
     def sichtbar(self):
-        """Stationen, die gerade gezeigt werden (für Karte und Erdkugel)."""
+        """Stationen, die gerade gezeigt werden (für Karte und Azimutalkarte)."""
         band = self._band()
         return [s for s in list(self.stationen.values()) + self._empf_sichtbar()
                 if (s.get("empf") or not self._zu_alt(s)) and (not self.cbNurBand.isChecked() or s["band"] == band) and self.pos(s)
-                and s["call"] not in self.app.E.m.get("Ignorieren", []) and self._cq_filter(s)]
+                and s["call"] not in self.app.E.m.get("Ignorieren", []) and self._cq_filter(s) and not self._gearbeitet_weg(s)]
+
+    def _gearbeitet_weg(self, s):
+        """Menü Filter: auf diesem Band schon gearbeitet → nicht zeigen. Wer mich gerufen hat, bleibt."""
+        if s.get("empf") or s.get("rief_mich") and time.time() - s["rief_mich"] <= float(self.app.E.m.get("AnruferMinuten", 60) or 0) * 60:
+            return False
+        return self.app.gearbeitet_verstecken(s["call"], s["band"], s.get("mode", ""), s.get("msg", ""))
 
     def _cq_filter(self, s):
         if not self.cbNurCQ.isChecked() or s.get("empf") or s.get("cq") or s.get("rief_mich"):
@@ -1351,7 +1384,7 @@ class Karte(QWidget):
             return
         if call in self.app.E.m.get("Ignorieren", []):
             return
-        if self._zu_alt(s):
+        if self._zu_alt(s) or self._gearbeitet_weg(s):
             return
         p = self.pos(s)
         if not p:
@@ -1377,16 +1410,11 @@ class Karte(QWidget):
         else:
             self.wellen_uhr.stop()
         self.wellen.update()
-        self.globus.update()
 
     def _wellen_takt(self):
         if not self.isVisible():                 # Reiter nicht offen: nichts zeichnen, spart Rechenzeit
             return
-        if self.stil == "globus":
-            if not self.globus.ziehen:
-                self.globus.update()
-        else:
-            self.wellen.update()
+        self.wellen.update()
 
     # ---------- Wer hört mich (PSK Reporter) ----------
     def _wer_umschalten(self, an):
@@ -1599,5 +1627,3 @@ class Karte(QWidget):
         self._dxe_leiste_neu()
         self._ich()
         self.kacheln.update()
-        if self.stil == "globus":
-            self.globus.update()

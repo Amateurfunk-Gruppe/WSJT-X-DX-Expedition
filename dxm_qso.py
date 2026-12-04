@@ -17,6 +17,7 @@ from PyQt5.QtCore import QTimer, Qt
 from PyQt5.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QLineEdit, QMainWindow, QMessageBox
 
 import dxm_cty
+from widgets.displaytext import ZEIT
 
 PERIODE = 15.0
 def adif_mode(m):
@@ -87,6 +88,9 @@ class SendeSteuerung:
         self.sender.beginn.connect(self._tx_beginn)
         self.sender.gewechselt.connect(self._tx_gewechselt)
         self.sender.ende.connect(self._tx_ende)
+        # Pegelanzeige links: beim Senden ALC des Funkgeräts (wenn CAT sie liefert), danach wieder Eingangspegel
+        self.cat.messwerte.connect(self._alc_pegel)
+        self.sender.ende.connect(lambda *_: self.signal_meter_widget.alc_aus())
         self.sender.fehler.connect(lambda t: (self.status("Senden: " + t, 15000), self._tx_fehler_anzeige(t)))
         self._smeter_einrichten()
         self._von_cat = False
@@ -130,6 +134,7 @@ class SendeSteuerung:
         self.schutz = dxm_schutz.SendeSchutz(self)
         self.cat.messwerte.connect(self.schutz.alc)
         self.cat.messwerte.connect(self.schutz.swr)        # SWR-Wächter (auch beim Abstimmen)
+        self.cat.messwerte.connect(self._swr_messung)      # SWR in der Statusleiste
         from PyQt5.QtWidgets import QLabel
         self.sendeAnteil = QLabel("")
         self.sendeAnteil.setToolTip("Sende-Anteil der letzten 10 Minuten. Grenze und Verhalten:\n"
@@ -637,10 +642,34 @@ class SendeSteuerung:
             self._wd_aus = False
             self._wd_anzeige()
 
+    WD_TIPP = ("Tx-Wächter: Das Senden stoppt nach der eingestellten Zeit ohne Bedienung.\n"
+               "Die Zeit läuft herunter, solange Tx an ist. Jede Bedienung und jede Antwort im QSO\n"
+               "setzen sie wieder auf voll. Einstellen unter Einstellungen → General → Tx watchdog.")
+
     def _wd_anzeige(self):
+        """Restzeit des Tx-Wächters: bei Tx an läuft sie sekundengenau herunter, sonst die volle Zeit."""
         wd = int(float(self.cfg("TxWatchdog", 6) or 0))
-        self.watchdog_label.setText(" WD:%dm " % wd if wd else "")
-        self.watchdog_label.setStyleSheet("QLabel{background-color:#ff0000; color:#ffffff}" if self._wd_aus else "")
+        stil = ""
+        if not wd:
+            text = ""
+        elif self._wd_aus:
+            text = " WD: Tx gestoppt "
+            stil = "QLabel{background-color:#ff0000; color:#ffffff; font-weight:bold}"
+        elif self.autoButton.isChecked():
+            rest = int(max(0.0, wd * 60 - (time.time() - self._wd_start)) + 0.999)
+            text = " WD:%d:%02d " % (rest // 60, rest % 60)
+            if rest <= 60:
+                stil = "QLabel{background-color:#ff9900; color:#000000}"     # letzte Minute
+        else:
+            text = " WD:%dm " % wd
+        lab = self.watchdog_label
+        if lab.text() != text:
+            lab.setText(text)
+        if getattr(self, "_wd_stil", None) != stil:
+            self._wd_stil = stil
+            lab.setStyleSheet(stil)
+        if not lab.toolTip():
+            lab.setToolTip(self.WD_TIPP)
 
     # ---------- Tx aktivieren / anhalten / abstimmen ----------
     def _auto_umgeschaltet(self, an):
@@ -665,7 +694,7 @@ class SendeSteuerung:
                 QTimer.singleShot(300, lambda: self.tuneButton.isChecked() and self._abstimmen(True))
                 return
             dauer = float(self.cfg("TuneWatchdogTime", 90) or 90) if self.cfg_bool("TuneWatchdog", True) else 3600
-            self.sender.abstimmen(self.TxFreqSpinBox.value(), dauer)
+            self.sender.abstimmen(self._split_vorbereiten(), dauer)
             self.tuneButton.setStyleSheet("QPushButton:checked{background-color:#ff0000; color:#ffffff}")
         else:
             self.sender.anhalten()
@@ -697,6 +726,7 @@ class SendeSteuerung:
         if time.time() - getattr(self, "_anteil_t", 0) > 1.0:
             self._anteil_t = time.time()
             self._anteil_anzeige()
+        self._wd_anzeige()                      # Restzeit des Tx-Wächters (ändert nur, wenn sich etwas ändert)
         if self.tuneButton.isChecked():
             return
         jetzt = dxm_zeit.jetzt()
@@ -802,7 +832,7 @@ class SendeSteuerung:
             log("Tx%d: %s (Rapport-Feld %d, Auto %s)" % (self.ntx, msg, self.rptSpinBox.value(), self.rapport_auto()))
         except Exception:
             pass
-        self.sender.senden(msg, float(self.TxFreqSpinBox.value()), per * plen,
+        self.sender.senden(msg, float(self._split_vorbereiten()), per * plen,
                            getattr(self, "mode", "FT8"), plen, getattr(self, "submode", 0))
 
     def _uebergabe(self, a_call, d):
@@ -864,6 +894,85 @@ class SendeSteuerung:
     # gehören zur Costas-Folge, die in jeder Nachricht gleich ist. Später bliebe ein Mischsignal.
     TAUSCH_BIS = 2.0
 
+    # ---------- Freie Stelle für die Sendefrequenz ----------
+    def freie_stelle(self):
+        """Knopf „Frei“ neben Tx: die ruhigste 50-Hz-Lücke suchen und Tx dorthin setzen (Hold Tx Freq an).
+
+        Ohne Split 1500–2400 Hz (Oberwellen des NF-Tons fallen dann aus dem Sendefilter), mit Split
+        (Fake It/Rig) 300–2700 Hz. Hound: nicht unter 1000 Hz. Bewertet werden die über etwa 45 s gemittelte
+        Leistung aus dem Wasserfall und die Stationen, die in den letzten zwei Minuten dekodiert wurden."""
+        lo, hi = (300, 2700) if self._split_xit_moeglich() else (1500, 2400)
+        if self.hound_an():
+            lo = max(lo, 1000)
+        breite = 50
+        jetzt = time.time()
+        belegt = []
+        for d in getattr(self, "_archiv", [])[-400:]:
+            if jetzt - d.get("ts", 0) / 1000.0 < 120 and abs(int(d.get("dial") or self.dial) - int(self.dial or 0)) < 1000:
+                belegt.append(int(d.get("df", 0)))
+        kandidaten = list(range(lo, hi - breite + 1, 5))
+        werte = {f: 0.0 for f in kandidaten}
+        pl = getattr(getattr(self, "wide", None), "widePlot", None)
+        bel = pl.belegung_db(lo - 30, hi + 30) if pl is not None else None
+        if bel is not None:
+            import numpy as np
+            fs, db = bel
+            lin = 10 ** (db / 10.0)
+            for f in kandidaten:
+                m = (fs >= f - 15) & (fs <= f + breite + 15)          # eigenes Signal plus etwas Abstand
+                werte[f] += 10 * np.log10(float(lin[m].mean()) + 1e-12)
+        for f in kandidaten:
+            werte[f] += 8.0 * sum(1 for df in belegt if df < f + breite + 25 and df + breite > f - 25)
+        if not kandidaten:
+            return
+        tx = self.TxFreqSpinBox.value()
+        bester = min(kandidaten, key=lambda f: (round(werte[f], 1), abs(f - tx)))
+        self.TxFreqSpinBox.setValue(int(bester))
+        self.cbHoldTxFreq.setChecked(True)
+        # Rx geht mit (wie „Tx → Rx“), solange kein QSO läuft – im QSO bleibt Rx auf der Gegenstation,
+        # im Hound-Betrieb auf der Fox
+        im_qso = getattr(self, "ntx", 6) in (1, 2, 3, 4, 5) and bool(self.dxCallEntry.text().strip())
+        rx_mit = not im_qso and not self.hound_an()
+        if rx_mit:
+            self.RxFreqSpinBox.setValue(int(bester))
+        quelle = "Wasserfall und Decodes" if bel is not None else "Decodes (Wasserfall ist zu)"
+        self.status("Freie Stelle: %s %d Hz (Hold Tx Freq an) – gesucht %d–%d Hz nach %s." %
+                    ("Tx + Rx" if rx_mit else "Tx", bester, lo, hi, quelle), 12000)
+        try:
+            from dxmonitor import log
+            log("Freie Stelle: Tx %d Hz (%d–%d Hz, %d Stationen der letzten 2 Min.)" % (bester, lo, hi, len(belegt)))
+        except Exception:
+            pass
+
+    def _split_xit_moeglich(self):
+        cat = getattr(self, "cat", None)
+        return bool(cat is not None and cat.verbunden and cat.split_art() in ("split_mode_rig", "split_mode_emulate"))
+
+    # ---------- Split wie WSJT-X (MainWindow::setXIT) ----------
+    def _split_xit(self):
+        """Bei Split (Rig oder Fake It) liegt der NF-Ton immer zwischen 1500 und 1999 Hz: XIT = (Tx/500)*500 − 1500.
+        Die Oberwellen fallen so aus dem Sendefilter. Ohne CAT oder bei WSPR/JT4: kein Split."""
+        cat = getattr(self, "cat", None)
+        if cat is None or not cat.verbunden or cat.split_art() not in ("split_mode_rig", "split_mode_emulate"):
+            return 0
+        if getattr(self, "mode", "FT8") in ("WSPR", "FST4W", "JT4"):
+            return 0
+        n = int(self.TxFreqSpinBox.value())
+        return (n // 500) * 500 - 1500
+
+    def _split_vorbereiten(self):
+        """Vor jeder Aussendung: Sendefrequenz ans Funkgerät, zurück kommt der NF-Ton für die Soundkarte."""
+        xit = self._split_xit()
+        if getattr(self, "cat", None) is not None:
+            self.cat.tx_frequenz(int(self.dial) + xit if xit and self.dial else 0)
+        return self.TxFreqSpinBox.value() - xit
+
+    def _alc_pegel(self, w):
+        if not w.get("tx") or w.get("alc") is None or not self.sender.laeuft():      # auch beim Abstimmen
+            return
+        ziel = self.schutz.ziel() if getattr(self, "schutz", None) else 0.2
+        self.signal_meter_widget.setAlc(w["alc"], ziel)
+
     def _tx_tauschen(self, per, t, plen):
         if self.tuneButton.isChecked() or getattr(self, "_tx_per", None) != per or not self.autoButton.isChecked():
             return
@@ -875,7 +984,7 @@ class SendeSteuerung:
         if not msg or msg == getattr(self, "_tx_msg", ""):
             return
         self._tausch_per = per
-        if self.sender.wechseln(msg, float(self.TxFreqSpinBox.value()), (self.TAUSCH_BIS + 0.4) * plen / 15.0):
+        if self.sender.wechseln(msg, float(self.TxFreqSpinBox.value() - self._split_xit()), (self.TAUSCH_BIS + 0.4) * plen / 15.0):
             self._tx_msg = msg
             self._tx_ntx = self.ntx
             try:
@@ -891,7 +1000,7 @@ class SendeSteuerung:
         if self._gesendet:
             t, _, dial, f = self._gesendet[-1]
             self._gesendet[-1] = (t, gesendet, dial, f)
-        zeile = "%s  Tx      %4d ~  %s" % (time.strftime("%H%M%S", time.gmtime()), self.TxFreqSpinBox.value(), gesendet)
+        zeile = "%s  Tx      %4d ~  %s" % (time.strftime(ZEIT, time.gmtime()), self.TxFreqSpinBox.value(), gesendet)
         _, bg, fg = self.highlight({"Tx"})
         self.decodedTextBrowser2.insertText(zeile, bg, fg)
         self.tx_status_label.setText(" Tx: %s " % gesendet)
@@ -906,11 +1015,73 @@ class SendeSteuerung:
         if len(w) >= 3 and basis_call(w[0]) == dx and (RPT_RE.match(w[2]) or RRPT_RE.match(w[2])):
             self.qso["rst_sent"] = w[2].lstrip("R")
 
+    # ---------- SWR in der Statusleiste ----------
+    SWR_TIPP = ("SWR vom Funkgerät (über CAT), gemessen beim Senden und beim Abstimmen (Tune).\n"
+                "Beim Senden läuft der Wert mit, danach bleibt der Wert der letzten Aussendung stehen.\n"
+                "Bis 1,5 gut, ab 1,5 orange, ab 2,0 rot. Über der Grenze des SWR-Wächters wird das Senden gestoppt.")
+
+    def _swr_start(self):
+        self._swr_t0 = time.time()
+        self._swr_werte = []
+
+    def _swr_messung(self, w):
+        """Messwerte vom Funkgerät; die erste Sekunde zählt nicht (die PA schwingt ein)."""
+        t0 = getattr(self, "_swr_t0", None)
+        if t0 is None or not w.get("tx") or w.get("swr") is None or time.time() - t0 < 1.0:
+            return
+        try:
+            v = float(w["swr"])
+        except (TypeError, ValueError):
+            return
+        if not 1.0 <= v < 100:
+            return
+        self._swr_werte.append(v)
+        self._swr_zeigen(v)
+
+    def _swr_ende(self):
+        werte = getattr(self, "_swr_werte", None) or []
+        self._swr_t0 = None
+        self._swr_werte = []
+        if not werte:
+            return
+        werte.sort()
+        mitte, hoch = werte[len(werte) // 2], werte[-1]
+        self._swr_zeigen(mitte, hoch, time.strftime("%H:%M", time.gmtime()))
+
+    def _swr_zahl(self, v):
+        t = "%.1f" % v
+        return t if self.lang == "en" else t.replace(".", ",")
+
+    def _swr_zeigen(self, v, hoch=None, uhr=None):
+        lab = getattr(self, "swr_label", None)
+        if lab is None:
+            return
+        g = self.schutz.swr_grenze() if getattr(self, "schutz", None) else 2.5
+        rot = 2.0 if g <= 0 else min(2.0, g)
+        wert = max(v, hoch or 0) if hoch is not None and hoch >= rot else v
+        if wert >= rot:
+            lab.setStyleSheet("QLabel{color:#ffffff; background-color:#d00000; font-weight:bold}")
+        elif wert >= 1.5:
+            lab.setStyleSheet("QLabel{color:#000000; background-color:#ff9900}")
+        else:
+            lab.setStyleSheet("")
+        if hoch is not None and hoch >= rot and hoch > v:
+            lab.setText(" SWR %s · max %s " % (self._swr_zahl(v), self._swr_zahl(hoch)))   # Spitze nicht verstecken
+        else:
+            lab.setText(" SWR %s " % self._swr_zahl(v))
+        import dxm_i18n                       # Sätze einzeln übersetzen (der Satz mit Zahlen ist ein Muster)
+        if uhr is None:
+            kopf = "SWR jetzt beim Senden."
+        else:
+            kopf = "SWR beim letzten Senden (%s UTC): %s, höchster Wert %s." % (uhr, self._swr_zahl(v), self._swr_zahl(hoch))
+        lab.setToolTip(dxm_i18n.tr(kopf) + "\n\n" + dxm_i18n.tr(self.SWR_TIPP))
+
     def _tx_beginn(self, gesendet):
         self._tx_msg_gesendet = gesendet
         self._rapport_gesendet(gesendet)
         if getattr(self, "schutz", None):
             self.schutz.swr_start()
+        self._swr_start()
         if getattr(self, "schutz", None) and not self.tuneButton.isChecked():
             self.schutz.tx_start()
         if not self.tuneButton.isChecked():
@@ -920,7 +1091,7 @@ class SendeSteuerung:
             text = "Tx: TUNE"
         else:
             text = "Tx: " + gesendet
-            zeile = "%s  Tx      %4d ~  %s" % (time.strftime("%H%M%S", time.gmtime()), self.TxFreqSpinBox.value(), gesendet)
+            zeile = "%s  Tx      %4d ~  %s" % (time.strftime(ZEIT, time.gmtime()), self.TxFreqSpinBox.value(), gesendet)
             _, bg, fg = self.highlight({"Tx"})
             self.decodedTextBrowser2.insertText(zeile, bg, fg)
         self.tx_status_label.setText(" %s " % text)
@@ -930,6 +1101,7 @@ class SendeSteuerung:
         if getattr(self, "schutz", None):
             self.schutz.tx_ende()
             self.schutz.swr_ende()
+        self._swr_ende()
         self.tx_status_label.setText(" " + self.tr("Receiving") + " ")
         self.tx_status_label.setStyleSheet("QLabel{color: #000000; background-color: #00ff00}")
         if self.tuneButton.isChecked():
@@ -1139,7 +1311,7 @@ class SendeSteuerung:
     def nach_doppelklick(self, zeile, msg):
         """Nach dem Übernehmen der Station: Periode umdrehen und Tx-Schritt wie WSJT-X wählen."""
         self._benutzer()
-        m = re.match(r"^(\d\d)(\d\d)(\d\d)", zeile.strip())
+        m = re.match(r"^(\d\d):?(\d\d):?(\d\d)", zeile.strip())
         if m:
             sek = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
             seine_gerade = int(sek // float(getattr(self, "TRperiod", PERIODE) or PERIODE)) % 2 == 0
@@ -1376,6 +1548,10 @@ class SendeSteuerung:
             return False
         self.logbook.add(rec["CALL"], rec.get("GRIDSQUARE", ""), rec.get("BAND", ""), rec.get("SUBMODE") or rec.get("MODE") or "FT8")
         self._letztes_qso = dict(rec)
+        try:
+            self._gearbeitet_neu_zeigen()                  # Menü Filter: die Station gleich aus Stationen und Karte nehmen
+        except Exception:
+            pass
         if getattr(self, "cloudlog", None):               # Cloudlog / Wavelog (Datei → Log-Upload)
             self.cloudlog.senden(rec)
         if getattr(self, "udp", None):                    # QSO Logged + Logged ADIF an Logbuchprogramme (UDP)

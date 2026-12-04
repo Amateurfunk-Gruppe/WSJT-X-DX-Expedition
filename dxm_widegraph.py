@@ -118,11 +118,22 @@ class WideGraph(QDialog):
         self.cbRufzeichen.setChecked(m.get("WfCalls", True))
         p.rufzeichen_an = self.cbRufzeichen.isChecked()
         self.cbRufzeichen.toggled.connect(lambda an: (setattr(p, "rufzeichen_an", an), m.__setitem__("WfCalls", an), p.update()))
+        self.cbLand = QCheckBox("Fahne + Land")
+        self.cbLand.setToolTip("Im Rufzeichen-Schild auch die Landesfahne und das Land zeigen")
+        self.cbLand.setChecked(m.get("WfLand", True))
+        p.land_an = self.cbLand.isChecked()
+        self.cbLand.setEnabled(self.cbRufzeichen.isChecked())
+        self.cbRufzeichen.toggled.connect(self.cbLand.setEnabled)
+        self.cbLand.toggled.connect(lambda an: (setattr(p, "land_an", an), m.__setitem__("WfLand", an), p.update()))
         loeschen = QPushButton("Löschen")
         loeschen.setToolTip("Wasserfall und Rufzeichen leeren")
         loeschen.clicked.connect(p.leeren)
         box.addLayout(bis_zeile)
-        box.addWidget(self.cbRufzeichen)
+        ruf_zeile = QHBoxLayout()            # beide Häkchen in einer Reihe: der Wasserfall bleibt so hoch wie bisher
+        ruf_zeile.setSpacing(8)
+        ruf_zeile.addWidget(self.cbRufzeichen)
+        ruf_zeile.addWidget(self.cbLand)
+        box.addLayout(ruf_zeile)
         box.addWidget(loeschen)
         self.gridLayout.addLayout(box, 0, self.gridLayout.columnCount(), max(1, self.gridLayout.rowCount()), 1)
         geo = m.get("WfFenster")
@@ -289,8 +300,8 @@ class WideGraph(QDialog):
         from dxmonitor import band_of
         self.widePlot.band = band_of(int(dial))
 
-    def rufzeichen(self, call, df, t_ms, kat):
-        self.widePlot.rufzeichen(call, df, t_ms, kat)
+    def rufzeichen(self, call, df, t_ms, kat, land="", fahne=None):
+        self.widePlot.rufzeichen(call, df, t_ms, kat, land, fahne)
 
     def marker(self, rx, tx):
         self.widePlot.rx, self.widePlot.tx = rx, tx

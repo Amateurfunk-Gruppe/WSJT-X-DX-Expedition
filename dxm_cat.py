@@ -7,6 +7,9 @@ WSJT-X Transceiver/HamlibTransceiver.cpp:
   Frequenz: rig_get_freq / rig_set_freq(RIG_VFO_CURR)
   Betriebsart: rig_set_mode(RIG_VFO_CURR, PKTUSB oder USB, RIG_PASSBAND_NOCHANGE)
   PTT: rig_set_ptt(RIG_VFO_CURR, RIG_PTT_ON bzw. RIG_PTT_ON_DATA bei Ton über Rückseite)
+  Split (Einstellungen → Funkgerät → Split Operation) wie WSJT-X:
+    Fake It (EmulateSplitTransceiver): vor PTT an die Sendefrequenz einstellen, nach PTT aus zurück.
+    Rig (HamlibTransceiver): rig_set_split_freq + rig_set_split_vfo(RIG_SPLIT_ON, VFO B) vor dem Senden.
 Alle Hamlib-Aufrufe laufen in einem eigenen Thread, damit die Oberfläche nie hängt.
 """
 import ctypes
@@ -23,6 +26,8 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 
 RIG_OK = 0
 RIG_VFO_CURR = 1 << 29
+RIG_VFO_B = 1 << 1
+RIG_SPLIT_OFF, RIG_SPLIT_ON = 0, 1
 RIG_PTT_OFF, RIG_PTT_ON, RIG_PTT_ON_MIC, RIG_PTT_ON_DATA = 0, 1, 2, 3
 RIG_MODE_USB = 1 << 2
 RIG_MODE_PKTUSB = 1 << 11
@@ -111,6 +116,13 @@ class Hamlib:
         L.rig_set_ptt.restype = c.c_int
         L.rig_set_ptt.argtypes = [P, c.c_uint, c.c_int]
         try:
+            L.rig_set_split_freq.restype = c.c_int
+            L.rig_set_split_freq.argtypes = [P, c.c_uint, c.c_double]
+            L.rig_set_split_vfo.restype = c.c_int
+            L.rig_set_split_vfo.argtypes = [P, c.c_uint, c.c_int, c.c_uint]
+        except AttributeError:
+            pass
+        try:
             L.rig_get_level.restype = c.c_int
             L.rig_get_level.argtypes = [P, c.c_uint, c.c_uint64, c.c_void_p]
             L.rig_has_get_level.restype = c.c_uint64
@@ -156,6 +168,9 @@ class Cat(QObject):
         self._level_fehler = {}
         self._tx_seit = 0
         self._tx_diag = False
+        self.f_tx = 0                   # Sendefrequenz bei Split (0 = wie Empfang)
+        self._fake_rx = None            # Fake It: Empfangsfrequenz, solange die Sendefrequenz eingestellt ist
+        self._split_an = False          # Rig-Split eingeschaltet?
         self.thread = threading.Thread(target=self._schleife, daemon=True)
         self.thread.start()
 
@@ -178,6 +193,14 @@ class Cat(QObject):
 
     def ptt(self, an):
         self.q.put(("ptt", bool(an)))
+
+    def split_art(self):
+        """„split_mode_none“, „split_mode_rig“ oder „split_mode_emulate“ (Fake It) – wie WSJT-X."""
+        return self.c.get("SplitMode") or "split_mode_none"
+
+    def tx_frequenz(self, hz):
+        """Sendefrequenz für die nächste Aussendung (Split); 0 = wie die Empfangsfrequenz."""
+        self.q.put(("txfreq", int(hz or 0)))
 
     def neu_verbinden(self):
         self.q.put(("neu", None))
@@ -283,12 +306,47 @@ class Cat(QObject):
         if self.rig and self.h:
             try:
                 self.h.lib.rig_set_ptt(self.rig, RIG_VFO_CURR, RIG_PTT_OFF)
+                if self._fake_rx is not None:          # Fake It: Empfangsfrequenz wiederherstellen
+                    self.h.lib.rig_set_freq(self.rig, RIG_VFO_CURR, float(self._fake_rx))
             except Exception:
                 pass
+            self._fake_rx = None
+            self._split_an = False
             self.h.lib.rig_close(self.rig)
             self.h.lib.rig_cleanup(self.rig)
         self.rig = None
         self.verbunden = False
+
+    def _split_vor_senden(self):
+        """Split wie WSJT-X: Fake It stellt die Sendefrequenz ein, Rig schaltet Split mit VFO B."""
+        art = self.split_art()
+        tx = self.f_tx or self.f_ist
+        if art == "split_mode_emulate":
+            if self.f_tx and self.f_ist and self.f_tx != self.f_ist and self._fake_rx is None:
+                r = self.h.lib.rig_set_freq(self.rig, RIG_VFO_CURR, float(self.f_tx))
+                if r != RIG_OK:
+                    raise IOError(self.h.fehler(r))
+                self._fake_rx = self.f_ist
+        elif art == "split_mode_rig" and tx and hasattr(self.h.lib, "rig_set_split_freq"):
+            r = self.h.lib.rig_set_split_freq(self.rig, RIG_VFO_CURR, float(tx))
+            if r == RIG_OK and not self._split_an:
+                r = self.h.lib.rig_set_split_vfo(self.rig, RIG_VFO_CURR, RIG_SPLIT_ON, RIG_VFO_B)
+                self._split_an = r == RIG_OK
+            if r != RIG_OK:
+                self.log("CAT: Split am Funkgerät nicht gesetzt (%s)" % self.h.fehler(r))
+        elif art == "split_mode_none" and self._split_an and hasattr(self.h.lib, "rig_set_split_vfo"):
+            self.h.lib.rig_set_split_vfo(self.rig, RIG_VFO_CURR, RIG_SPLIT_OFF, RIG_VFO_CURR)
+            self._split_an = False
+
+    def _split_nach_senden(self):
+        """Fake It: nach dem Senden zurück auf die Empfangsfrequenz."""
+        if self._fake_rx is None:
+            return
+        rx, self._fake_rx = self._fake_rx, None
+        r = self.h.lib.rig_set_freq(self.rig, RIG_VFO_CURR, float(rx))
+        if r != RIG_OK:
+            raise IOError(self.h.fehler(r))
+        self.f_ist = rx
 
     def _lesen(self):
         f = ctypes.c_double(0)
@@ -296,6 +354,8 @@ class Cat(QObject):
         if r != RIG_OK:
             raise IOError(self.h.fehler(r))
         hz = int(round(f.value))
+        if self._fake_rx is not None:
+            return                      # Fake It: gerade auf der Sendefrequenz – kein Bandwechsel melden
         if hz and hz != self.f_ist:
             self.f_ist = hz
             self.frequenz.emit(hz)
@@ -365,18 +425,25 @@ class Cat(QObject):
                     if r != RIG_OK:
                         raise IOError(self.h.fehler(r))
                     self.f_ist = wert
+                elif art == "txfreq":
+                    self.f_tx = wert
                 elif art == "ptt":
                     self.senden = bool(wert)
                     if wert:
                         self._tx_seit = time.time()
                         self._tx_diag = False
+                        self._split_vor_senden()
                     if self._ptt_art() == "PTT_method_VOX":
                         self.ptt_an.emit(wert)
+                        if not wert:
+                            self._split_nach_senden()
                         continue
                     ein = RIG_PTT_ON_DATA if self.c.get("TXAudioSource") == "TX_audio_source_rear" else RIG_PTT_ON
                     r = self.h.lib.rig_set_ptt(self.rig, RIG_VFO_CURR, ein if wert else RIG_PTT_OFF)
                     if r != RIG_OK:
                         raise IOError(self.h.fehler(r))
+                    if not wert:
+                        self._split_nach_senden()
                     self.ptt_an.emit(wert)
                     self.senden = bool(wert)
                 elif self.meter_an and self.kann and time.time() > naechste_meter:

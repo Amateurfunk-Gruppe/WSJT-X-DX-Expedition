@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 """Nachbau von WSJT-X widgets/displaytext.cpp (Bandaktivität / Rx-Frequenz).
 Zusatz WSJT-X DX Expedition: Fahne direkt vor dem Rufzeichen der sendenden Station."""
+import math
 import re
-from PyQt5.QtCore import Qt, pyqtSignal, QUrl, QEvent
+import time
+from PyQt5.QtCore import Qt, pyqtSignal, QUrl, QEvent, QTimer
 from PyQt5.QtGui import (QColor, QFont, QPalette, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextFormat,
                          QTextImageFormat, QTextDocument)
 from PyQt5.QtWidgets import QAction, QTextBrowser, QToolTip
@@ -53,6 +55,9 @@ def lesbar(fg, bg):
     return schwarz if kontrast(schwarz, bg) >= kontrast(weiss, bg) else weiss
 
 
+ZEIT = "%H:%M:%S"           # Uhrzeit (UTC) vorne in jeder Zeile von Bandaktivität und Rx-Frequenz
+
+
 def de_call_and_grid(msg):
     m = msg.replace("<", "").replace(">", "")
     p = m.find("; ")
@@ -78,12 +83,20 @@ class DisplayText(QTextBrowser):
         self.highlighted_calls = {}
         self.setOpenLinks(False)
         self.document().setMaximumBlockCount(5000)
+        self.oben = False                # neueste Meldungen oben (Bandaktivität)
+        self._einf = None                # dort kommt bei „oben“ die nächste Zeile der laufenden Periode hin
+        self.effekt = "aus"              # Effekt, wenn jemand CQ ruft (nur Bandaktivität): aus/aufleuchten/pulsieren/lauflicht
+        self.still = False               # beim Neuaufbau keine Effekte
+        self._markierung = []            # angeklickte Zeile (blau)
+        self._effekte = []               # laufende Effekte: {"c": QTextCursor, "t0": Startzeit}
+        self._effekt_uhr = QTimer(self)
+        self._effekt_uhr.setInterval(30)
+        self._effekt_uhr.timeout.connect(self._effekt_takt)
         self.erase_action = QAction(self.tr("&Erase"), self)
         self.erase_action.triggered.connect(self.erase)
         self.setContextMenuPolicy(Qt.CustomContextMenu)
         self.customContextMenuRequested.connect(self._ctx)
         # Maus 2 Sekunden auf einer Zeile: Info-Fenster zur Station (wie auf der Karte)
-        from PyQt5.QtCore import QTimer
         self.viewport().setMouseTracking(True)
         self._info_uhr = QTimer(self)
         self._info_uhr.setSingleShot(True)
@@ -94,6 +107,134 @@ class DisplayText(QTextBrowser):
         from PyQt5.QtWidgets import QApplication
         if QApplication.instance() is not None:
             QApplication.instance().installEventFilter(self)
+
+    # ---- Markierung (Klick) und Effekte teilen sich die „ExtraSelections“ von Qt ----
+    def extraSelections(self):
+        return list(self._markierung)
+
+    def setExtraSelections(self, auswahl):
+        self._markierung = list(auswahl)
+        self._extras_anwenden()
+
+    def _extras_anwenden(self):
+        QTextBrowser.setExtraSelections(self, self._effekt_auswahl() + self._markierung)   # Markierung liegt obenauf
+
+    # ---- Effekt, wenn jemand CQ ruft ----
+    EFFEKT_DAUER = {"aufleuchten": 1.6, "pulsieren": 2.4, "lauflicht": 1.3}
+
+    def effekt_starten(self, block):
+        if self.effekt not in self.EFFEKT_DAUER or self.still or not block.isValid():
+            return
+        self._effekte.append({"c": QTextCursor(block), "t0": time.monotonic(), "text": block.text()})
+        del self._effekte[:-40]                   # sehr volle Bänder: höchstens 40 Zeilen gleichzeitig
+        if not self._effekt_uhr.isActive():
+            self._effekt_uhr.start()
+
+    def effekte_stoppen(self):
+        self._effekte = []
+        self._effekt_uhr.stop()
+        self._extras_anwenden()
+
+    def _effekt_takt(self):
+        dauer = self.EFFEKT_DAUER.get(self.effekt, 0)
+        jetzt = time.monotonic()
+        # Zeile gelöscht oder weggekürzt: der Cursor rutscht in die Nachbarzeile – dann Effekt beenden
+        self._effekte = [e for e in self._effekte if jetzt - e["t0"] < dauer and e["c"].block().isValid()
+                         and e["c"].block().text() == e["text"]]
+        if not self._effekte:
+            self._effekt_uhr.stop()
+        self._extras_anwenden()
+
+    @staticmethod
+    def _effekt_farbe(fenster):
+        """Lichtfarbe: im dunklen Fenster warmweiß, im hellen gold – so hebt sie sich von jeder Zeilenfarbe ab."""
+        return QColor("#fff6cc") if _hell(fenster) < 0.2 else QColor("#ffd400")
+
+    @staticmethod
+    def _mischen(a, b, k):
+        """k = 1: ganz a, k = 0: ganz b."""
+        k = max(0.0, min(1.0, k))
+        return QColor(int(a.red() * k + b.red() * (1 - k)), int(a.green() * k + b.green() * (1 - k)),
+                      int(a.blue() * k + b.blue() * (1 - k)))
+
+    def _effekt_auswahl(self):
+        if not self._effekte:
+            return []
+        from PyQt5.QtWidgets import QTextEdit
+        dauer = self.EFFEKT_DAUER.get(self.effekt, 1.0)
+        jetzt = time.monotonic()
+        grund_leer = self.viewport().palette().color(QPalette.Base)
+        aus = []
+        for e in self._effekte:
+            blk = e["c"].block()
+            if not blk.isValid():
+                continue
+            t = (jetzt - e["t0"]) / dauer
+            bf = blk.blockFormat()
+            grund = bf.background().color() if bf.hasProperty(QTextFormat.BackgroundBrush) else grund_leer
+            licht = self._effekt_farbe(grund_leer)
+            it = blk.begin()
+            schrift = None
+            while not it.atEnd():
+                fr = it.fragment()
+                if fr.isValid() and fr.text().strip("\ufffc\u2009 "):
+                    cf = fr.charFormat()
+                    if cf.hasProperty(QTextFormat.ForegroundBrush):
+                        schrift = cf.foreground().color()
+                    break
+                it += 1
+            if self.effekt == "lauflicht":
+                n = max(1, blk.length() - 1)
+                breite = 8
+                von = int(-breite + (72 + breite) * t)      # alle Zeilen im Gleichschritt über 72 Spalten
+                a, b = max(0, von), min(n, von + breite)
+                if b <= a:
+                    continue
+                sel = QTextEdit.ExtraSelection()
+                sel.cursor = QTextCursor(blk)
+                sel.cursor.setPosition(blk.position() + a)
+                sel.cursor.setPosition(blk.position() + b, QTextCursor.KeepAnchor)
+                f = QTextCharFormat()
+                f.setBackground(licht)
+                f.setForeground(lesbar(None, licht))
+                sel.format = f
+                aus.append(sel)
+                continue
+            if self.effekt == "pulsieren":
+                k = math.sin(math.pi * 3 * t) ** 2 * (1.0 - 0.35 * t)       # dreimal auf und ab
+            else:
+                k = 1.0 if t < 0.12 else (1.0 - (t - 0.12) / 0.88) ** 2     # kurz hell, dann weich ausblenden
+            farbe = self._mischen(licht, grund, k)
+            vorn = lesbar(schrift, farbe)
+            breit = QTextEdit.ExtraSelection()
+            breit.cursor = QTextCursor(blk)
+            f = QTextCharFormat()
+            f.setBackground(farbe)
+            f.setProperty(QTextFormat.FullWidthSelection, True)
+            breit.format = f
+            text = QTextEdit.ExtraSelection()
+            text.cursor = QTextCursor(blk)
+            text.cursor.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
+            f2 = QTextCharFormat()
+            f2.setBackground(farbe)
+            f2.setForeground(vorn)
+            text.format = f2
+            aus += [breit, text]
+        return aus
+
+    def effekt_vorfuehren(self):
+        """Nach dem Auswählen im Menü: den Effekt gleich an den neuesten CQ-Zeilen zeigen."""
+        if self.effekt not in self.EFFEKT_DAUER:
+            self.effekte_stoppen()
+            return
+        doc = self.document()
+        blk = doc.firstBlock() if self.oben else doc.lastBlock()
+        n = 0
+        while blk.isValid() and n < 6:
+            if re.search(r"~\s+[\ufffc\u2009 ]*(CQ|QRZ) ", blk.text()):
+                self.effekt_starten(blk)
+                n += 1
+            blk = blk.next() if self.oben else blk.previous()
 
     def mouseMoveEvent(self, e):
         super().mouseMoveEvent(e)
@@ -138,7 +279,7 @@ class DisplayText(QTextBrowser):
         cur.select(cur.LineUnderCursor)
         line = cur.selectedText().replace("\u2029", " ").replace("\ufffc\u2009", "").replace("\ufffc", "")
         line = re.sub(r"\s*\[[^\]]*\]", "", line.replace("\u2009", "").replace("\xa0", " "))
-        m = re.match(r"^(\d{6})\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+~\s+(.*)$", line.strip())
+        m = re.match(r"^(\d\d:?\d\d:?\d\d)\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+~\s+(.*)$", line.strip())
         if not m:
             return ""
         msg = " ".join(re.split(r"\s{2,}", m.group(5).strip())[0].split())
@@ -154,7 +295,7 @@ class DisplayText(QTextBrowser):
         cur.select(cur.LineUnderCursor)
         line = cur.selectedText().replace("\u2029", " ").replace("\ufffc\u2009", "").replace("\ufffc", "")
         line = re.sub(r"\s*\[[^\]]*\]", "", line.replace("\u2009", "").replace("\xa0", " "))
-        m = re.match(r"^(\d{6})\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+~\s+(.*)$", line.strip())
+        m = re.match(r"^(\d\d:?\d\d:?\d\d)\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+~\s+(.*)$", line.strip())
         if not m:
             return ""
         w = re.split(r"\s{2,}", m.group(5).strip())[0].replace("<", "").replace(">", "").split()
@@ -237,9 +378,38 @@ class DisplayText(QTextBrowser):
         return super().loadResource(typ, url)
 
     def erase(self):
+        self.leeren()
+        self.erased.emit()
+
+    def leeren(self):
+        """Inhalt weg (ohne „erased“ zu melden, z. B. zum Neuaufbau)."""
+        self._effekte = []
+        self._effekt_uhr.stop()
         self.setExtraSelections([])
         self.clear()
-        self.erased.emit()
+        self._einf = None
+
+    # ---- Neueste Meldungen oben: jede Periode kommt ganz nach oben, darin in der Reihenfolge des Eintreffens ----
+    MAX_ZEILEN = 5000
+
+    def neueste_oben(self, an):
+        self.oben = bool(an)
+        self._einf = None
+        # Qt wirft bei zu vielen Zeilen die ersten weg – oben wären das die neuesten. Dann kürzen wir selbst unten.
+        self.document().setMaximumBlockCount(0 if self.oben else self.MAX_ZEILEN)
+
+    def periode_neu(self):
+        """Beginn einer neuen Periode (vor der Trennzeile): bei „oben“ geht es wieder ganz oben los."""
+        self._einf = None
+
+    def _unten_kuerzen(self):
+        doc = self.document()
+        if doc.blockCount() <= self.MAX_ZEILEN:
+            return
+        c = QTextCursor(doc.findBlockByNumber(self.MAX_ZEILEN - 1))
+        c.movePosition(QTextCursor.EndOfBlock)
+        c.movePosition(QTextCursor.End, QTextCursor.KeepAnchor)
+        c.removeSelectedText()
 
     def setContentFont(self, font):
         self.char_font = font
@@ -250,9 +420,12 @@ class DisplayText(QTextBrowser):
         f.setFont(font)
         c.mergeCharFormat(f)
         c.clearSelection()
-        c.movePosition(QTextCursor.End)
-        c.movePosition(QTextCursor.Up)
-        c.movePosition(QTextCursor.StartOfLine)
+        if self.oben:
+            c.movePosition(QTextCursor.Start)
+        else:
+            c.movePosition(QTextCursor.End)
+            c.movePosition(QTextCursor.Up)
+            c.movePosition(QTextCursor.StartOfLine)
         c.endEditBlock()
         self.setTextCursor(c)
         self.ensureCursorVisible()
@@ -425,11 +598,40 @@ class DisplayText(QTextBrowser):
                    dxe_call="", flag_pos=-1, kursiv=False):
         """flag_pos >= 0: Fahne an dieser Stelle (Spalte „Fahnen in einer Reihe“) statt vor dem Rufzeichen;
         ohne Land kommt dort ein leerer Platzhalter gleicher Breite hin, damit alle Nachrichten bündig bleiben."""
-        c = self.textCursor()
-        c.movePosition(QTextCursor.End)
+        doc = self.document()
+        sb = self.verticalScrollBar()
+        oben = self.oben
+        if oben:
+            alt_wert, alt_max = sb.value(), sb.maximum()
+            c = QTextCursor(doc)
+            if self._einf is not None:
+                c.setPosition(self._einf.position())
+                c.movePosition(QTextCursor.EndOfBlock)
+        else:
+            c = self.textCursor()
+            c.movePosition(QTextCursor.End)
         bf = c.blockFormat()
         f = c.blockCharFormat()
         f.setFont(self.char_font)
+        c.beginEditBlock()                       # eine Zeile = ein Layout-Durchgang (oben einfügen bleibt flott)
+        try:
+            self._zeile_einfuegen(c, doc, oben, text, bf, f, bg, fg, call1, call2, flag, flag_call, flag_tip, trenner,
+                                  dxe_call, flag_pos, kursiv)
+        finally:
+            c.endEditBlock()
+        if oben:
+            self._einf = QTextCursor(c)
+            self._unten_kuerzen()
+            # wer ganz oben steht, sieht immer das Neueste; wer nach unten geblättert hat, behält seine Zeilen im Blick
+            sb.setValue(0 if alt_wert <= 2 else alt_wert + max(0, sb.maximum() - alt_max))
+            return c.block()
+        c.movePosition(QTextCursor.StartOfLine)
+        self.setTextCursor(c)
+        self.ensureCursorVisible()
+        return c.block()
+
+    def _zeile_einfuegen(self, c, doc, oben, text, bf, f, bg, fg, call1, call2, flag, flag_call, flag_tip, trenner,
+                         dxe_call, flag_pos, kursiv):
         if dxe_call:
             f.setFontWeight(QFont.Bold)          # DX-Expedition: ganze Zeile fett
         if kursiv:
@@ -448,7 +650,15 @@ class DisplayText(QTextBrowser):
         if (fg is not None and fg.isValid()) or (bg is not None and bg.isValid()):
             # eigene Schriftfarbe oder farbige Zeile: so wählen, dass sie lesbar ist
             f.setForeground(lesbar(fg if fg is not None and fg.isValid() else None, grund))
-        if c.position():
+        if oben and self._einf is None and not doc.isEmpty():
+            # ganz oben einfügen: erste Zeile nach unten schieben (mit ihrem Format), oben eine leere neue
+            erste = doc.firstBlock()
+            c.movePosition(QTextCursor.Start)
+            c.insertBlock(erste.blockFormat(), erste.charFormat())
+            c.movePosition(QTextCursor.Start)
+            c.setBlockFormat(bf)
+            c.setBlockCharFormat(f)
+        elif c.position() or (oben and self._einf is not None):
             c.insertBlock(bf, f)
         else:
             c.setBlockFormat(bf)
@@ -504,18 +714,20 @@ class DisplayText(QTextBrowser):
                 c.insertText(text[i:i + n], tf)
                 pos = i + n
         c.insertText(text[pos:], f)
-        c.movePosition(QTextCursor.StartOfLine)
-        self.setTextCursor(c)
-        self.ensureCursorVisible()
 
     def new_period(self):
         sb = self.verticalScrollBar()
+        if self.oben:
+            if sb.value() <= 2:
+                sb.setValue(0)
+            return
         sb.setSliderPosition(sb.maximum())
 
     # ---- Anhang rechts wie WSJT-X ----
     def leftJustifyAppendage(self, message, appendage):
         if appendage:
-            padding = 2 if message.find(" ") > 4 else 0
+            # WSJT-X: 2 Zeichen mehr bei „hhmmss“ als bei „hhmm“; mit „hh:mm:ss“ noch einmal 2
+            padding = 4 if message[2:3] == ":" else (2 if message.find(" ") > 4 else 0)
             space = 40 + self.app.cfg_int("AlignSteps", 0) + padding - len(message)
             if space > 0:
                 message += " " * space
@@ -599,7 +811,7 @@ class DisplayText(QTextBrowser):
         return self.leftJustifyAppendage(message, extra), bg, fg
 
     def displayDecodedText(self, line, d, band, mode="FT8"):
-        """line = fertig formatierte Zeile 'hhmmss  snr   dt freq ~  msg'; d = Decode mit msg/df/snr."""
+        """line = fertig formatierte Zeile 'hh:mm:ss  snr   dt freq ~  msg'; d = Decode mit msg/df/snr."""
         app = self.app
         msg = d["msg"]
         bg = fg = None
@@ -661,8 +873,8 @@ class DisplayText(QTextBrowser):
             if app.cfg_bool("AlignDistanceAzimuth"):
                 a1, a2 = app.cfg_int("AlignSteps", 0), app.cfg_int("AlignSteps2", 0)
                 if app.cfg_bool("DXCCEntity", True):
-                    if len(message) < 59 + a1 + a2:
-                        message = self.leftJustifyAppendage((message + " " * 40)[:59 + a1 + a2], "[" + dist + "]")
+                    if len(message) < 61 + a1 + a2:
+                        message = self.leftJustifyAppendage((message + " " * 40)[:61 + a1 + a2], "[" + dist + "]")
                     else:
                         message = self.leftJustifyAppendage(message, "[" + dist + "]")
                 else:
@@ -680,12 +892,16 @@ class DisplayText(QTextBrowser):
         if self.fahnen_spalte():
             i = line.rfind(msg)
             fpos = i if i > 0 else -1
-        self.insertText(message.rstrip(), bg, fg, "", dx_call, flag=flag, flag_call=dx_call, flag_tip=tip, dxe_call=dxe,
-                        flag_pos=fpos, kursiv=phantom)
+        blk = self.insertText(message.rstrip(), bg, fg, "", dx_call, flag=flag, flag_call=dx_call, flag_tip=tip, dxe_call=dxe,
+                              flag_pos=fpos, kursiv=phantom)
+        # Effekt, wenn jemand CQ ruft – nur bei frisch empfangenen Zeilen, nicht beim Wiederherstellen
+        if self.effekt != "aus" and not phantom and msg.startswith(("CQ ", "QRZ ")) and \
+                abs(time.time() * 1000 - d.get("ts", 0)) < 30000:
+            self.effekt_starten(blk)
 
     def displayTransmittedText(self, text, mode, tx_freq, tr_period=15):
         import time
-        t = time.strftime("%H%M%S", time.gmtime(int(time.time() // tr_period * tr_period)))
+        t = time.strftime(ZEIT, time.gmtime(int(time.time() // tr_period * tr_period)))
         line = "%s  Tx      %4d ~  %s" % (t, tx_freq, text)
         _, bg, fg = self.app.highlight(["Tx"])
         self.insertText(line, bg, fg, flag_pos=len(line) - len(text) if self.fahnen_spalte() else -1)

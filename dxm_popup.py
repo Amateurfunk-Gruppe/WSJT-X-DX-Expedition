@@ -10,6 +10,7 @@ from PyQt5.QtWidgets import (QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLa
                              QVBoxLayout, QWidget)
 
 import dxm_cty
+from widgets.displaytext import ZEIT
 import dxm_kacheln as K
 
 RICHTUNG = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
@@ -224,7 +225,7 @@ class StationPopup(QFrame):
             self.karte.dx_setzen(s["call"], s["grid"])
             return
         import time as _t
-        zeile = self.zeile or "%s %3d %4.1f %4d ~  %s" % (_t.strftime("%H%M%S", _t.gmtime(s["t"])), s["snr"],
+        zeile = self.zeile or "%s %3d %4.1f %4d ~  %s" % (_t.strftime(ZEIT, _t.gmtime(s["t"])), s["snr"],
                                                          s.get("dt") or 0.0, s["df"], s["msg"])
         app.zeile_uebernehmen(zeile)
         if app.dxCallEntry.text() != s["call"]:          # Zeile gehörte zu einer anderen Station: nur Rufzeichen

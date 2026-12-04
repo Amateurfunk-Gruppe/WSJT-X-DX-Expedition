@@ -16,7 +16,9 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 TOENE = {"TonMich": ("Ich werde gerufen", "Ich-werde-gerufen.mp3"),
          "TonLand": ("Gesuchtes Land gefunden", "Gesuchtes-Land-gefunden_1.mp3"),
          "TonCall": ("Gesuchtes Rufzeichen gefunden", "Gesuchtes-Rufzeichen-gefunden_1.mp3")}
-TOENE_ALLE = dict(TOENE, TonDXE=("DX-Expedition gehört", "DX-Expedition.wav"))
+TOENE_ALLE = dict(TOENE, TonDXE=("DX-Expedition gehört", "DX-Expedition.wav"), TonCQ=("Jemand ruft CQ", "CQ.wav"))
+CQ_FILTER = [("alle", "jede Station"), ("neu_call", "nur Rufzeichen, die auf dem Band noch fehlen"),
+             ("neu_land", "nur Länder, die auf dem Band noch fehlen")]
 KONTINENTE = [("", "Alle"), ("EU", "Europa"), ("AF", "Afrika"), ("AS", "Asien"), ("NA", "Nordamerika"),
               ("SA", "Südamerika"), ("OC", "Ozeanien"), ("AN", "Antarktis")]
 
@@ -24,7 +26,7 @@ KONTINENTE = [("", "Alle"), ("EU", "Europa"), ("AF", "Afrika"), ("AS", "Asien"),
 def ton_abspielen(datei, danach=None):
     """MP3/WAV über Windows (MCI) abspielen, ohne die Oberfläche aufzuhalten.
     danach: wird nach dem Ton aufgerufen (z. B. die Sprachausgabe), damit sich nichts überlagert."""
-    pfad = os.path.join(HIER, "sounds", datei)
+    pfad = datei if os.path.isabs(datei) else os.path.join(HIER, "sounds", datei)
     if os.name != "nt" or not os.path.isfile(pfad):
         if danach:
             danach()
@@ -43,13 +45,13 @@ def ton_abspielen(datei, danach=None):
     threading.Thread(target=lauf, daemon=True).start()
 
 
-def dxe_ton_erzeugen(pfad):
-    """Eigenen Hinweiston erzeugen: zweimal „DX“ in Morse (-.. -..-), 750 Hz, etwa 22 WpM."""
+def dxe_ton_erzeugen(pfad, folge="-.. -..-   -.. -..-", ton=750.0):
+    """Eigenen Hinweiston erzeugen: zweimal „DX“ in Morse (-.. -..-), 750 Hz, etwa 22 WpM.
+    Für CQ: „CQ“ in Morse (-.-. --.-) mit 650 Hz – klingt anders als der DX-Ton."""
     import math
     import struct
     import wave
-    rate, ton, dit = 22050, 750.0, 0.055
-    folge = "-.. -..-   -.. -..-"
+    rate, dit = 22050, 0.055
     proben = []
 
     def stueck(dauer, an):
@@ -89,7 +91,18 @@ def dxe_mp3():
 
 
 def ton_datei(art, m):
-    """Datei für eine Ansage. Bei der DX-Expedition: eigene Datei des Benutzers oder unser Morse-„DX“."""
+    """Datei für eine Ansage. Bei der DX-Expedition: eigene Datei des Benutzers oder unser Morse-„DX“,
+    bei CQ: Morse-„CQ“ (wird beim ersten Mal erzeugt)."""
+    if art == "TonCQ":
+        pfad = os.path.join(HIER, "sounds", "CQ.wav")
+        if not os.path.isfile(pfad):
+            try:
+                dxe_ton_erzeugen(pfad, "-.-. --.-", 650.0)
+            except Exception:
+                pfad = os.path.join(os.environ.get("LOCALAPPDATA", HIER), "WSJT-X DX Expedition", "CQ.wav")
+                if not os.path.isfile(pfad):
+                    dxe_ton_erzeugen(pfad, "-.-. --.-", 650.0)
+        return pfad
     if art != "TonDXE":
         return TOENE_ALLE[art][1]
     eigen = m.get("TonDXEDatei", "")
@@ -156,6 +169,10 @@ class Reiter(QScrollArea):
         self.band.setChecked(bool(m.get("StationenBand", True)))
         f.addRow("", self.cq)
         f.addRow("", self.band)
+        self.gearb_aus = QCheckBox("auf diesem Band gearbeitete Stationen ausblenden (auch in der Bandaktivität)")
+        self.gearb_aus.setToolTip("Dasselbe wie im Menü Filter. Wer dich ruft und deine Gegenstation im laufenden QSO bleiben sichtbar.")
+        self.gearb_aus.setChecked(bool(m.get("GearbeiteteAus", True)))
+        f.addRow("", self.gearb_aus)
         self.ign = QLineEdit(", ".join(m.get("Ignorieren", [])))
         self.ign.setPlaceholderText("Rufzeichen mit Komma getrennt (auch über den Knopf „Ignorieren“)")
         f.addRow("Ignorieren:", self.ign)
@@ -368,9 +385,10 @@ class Reiter(QScrollArea):
         import dxm_kacheln as K
         for key, name, _, _ in K.STILE[:3]:
             self.stil.addItem(name, key)
-        self.stil.addItem("Erdkugel (NASA)", "globus")
+        self.stil.addItem("Beam (Richtung und Keule)", "beam")
         self.stil.addItem(K.STILE[3][1], "builtin")
-        self.stil.setCurrentIndex(max(0, self.stil.findData(m.get("KarteStil", "night"))))
+        i = self.stil.findData({"azimutal": "beam"}.get(m.get("KarteStil"), m.get("KarteStil", "builtin")))
+        self.stil.setCurrentIndex(i if i >= 0 else self.stil.findData("builtin"))
         f.addRow("Kartenart:", self.stil)
         self.grau = QCheckBox("Graulinie (Tag/Nacht)")
         self.grau.setChecked(bool(m.get("KarteGrau", True)))
@@ -649,6 +667,7 @@ class Reiter(QScrollArea):
         m["DistMin"], m["DistMax"] = self.dmin.value(), self.dmax.value()
         m["Kontinent"] = self.kont.currentData()
         m["StationenCQ"], m["StationenBand"] = self.cq.isChecked(), self.band.isChecked()
+        m["GearbeiteteAus"] = self.gearb_aus.isChecked()
         m["Ignorieren"] = liste(self.ign.text())
         for k, cb in self.toene.items():
             m[k] = cb.isChecked()

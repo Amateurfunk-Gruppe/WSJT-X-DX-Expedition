@@ -31,8 +31,23 @@ class LogBook:
             return 0
         with open(pfad, encoding="utf-8", errors="replace") as f:
             for r in adif_records(f.read()):
-                self.add(r.get("CALL", ""), r.get("GRIDSQUARE", ""), r.get("BAND", ""), r.get("MODE", ""))
+                # FT4, Q65, FST4 stehen als MODE=MFSK mit SUBMODE im Log
+                self.add(r.get("CALL", ""), r.get("GRIDSQUARE", ""), r.get("BAND", ""), r.get("SUBMODE") or r.get("MODE", ""))
         return len(self.items)
+
+    def gearbeitet(self, call, band, mode=""):
+        """Rufzeichen auf diesem Band (und, wenn angegeben, in dieser Betriebsart) schon im Log?
+        Schneller als match(), weil die Bandaktivität, Stationen und Karte das für jede Zeile fragen."""
+        if not call or not band:
+            return False
+        schl = (id(self.items), len(self.items))
+        if getattr(self, "_satz_schl", None) != schl:
+            satz = set()
+            for x in self.items:
+                satz.add((x[0], x[2], x[3]))
+                satz.add((x[0], x[2], ""))
+            self._satz, self._satz_schl = satz, schl
+        return (call.upper(), band.lower(), (mode or "").upper()) in self._satz
 
     def add(self, call, grid, band, mode):
         call = call.upper().strip()

@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """Animierte „Funkwellen“: von jeder gezeigten Station läuft ein Lichtpuls über den Großkreis
-zu dir (wie in der ersten Version). Auf der flachen Karte als Linie, auf der Erdkugel als Bogen
-über der Erde. Ein- und ausschaltbar mit dem Haken „Funkwellen“ über der Karte."""
+zu dir (wie in der ersten Version), auf der flachen Karte als Linie. Ein- und ausschaltbar mit dem Haken „Funkwellen“ über der Karte."""
 import math
 import time
 import zlib
@@ -103,49 +102,3 @@ class WellenEbene(QGraphicsItem):
                 kopf.setCosmetic(True)
                 p.setPen(kopf)
                 p.drawPoint(pkt[i0 if not s.get("empf") else i1] + QPointF(off, 0))
-
-
-def globus_boegen(globus, p):
-    """Erdkugel: Bögen, die sich über die Erde wölben (je weiter, desto höher)."""
-    k = globus.karte
-    a = dxm_cty.grid_to_ll(k.app.my_grid)
-    if not a or not k.cbWellen.isChecked():
-        return
-    R = globus._radius()
-    cx, cy = globus.width() / 2, globus.height() / 2
-    f0, l0 = math.radians(globus.lat0), globus.lon0
-    p.setRenderHint(QPainter.Antialiasing, True)
-    for s in k.sichtbar():
-        b = k.pos(s)
-        if not b:
-            continue
-        km, _ = dxm_cty.dist_az(a, b)
-        hoch = 0.04 + 0.22 * min(1.0, km / 20000.0)      # Höhe des Bogens über der Erde
-        pts = []
-        ll = dxm_cty.grosskreis(a, b, N - 1)
-        for i, (lat, lon) in enumerate(ll):
-            h = 1.0 + hoch * math.sin(math.pi * i / (len(ll) - 1))
-            f, l = math.radians(lat), math.radians(lon - l0)
-            z = math.sin(f0) * math.sin(f) + math.cos(f0) * math.cos(f) * math.cos(l)
-            x = R * h * math.cos(f) * math.sin(l)
-            y = R * h * (math.cos(f0) * math.sin(f) - math.sin(f0) * math.cos(f) * math.cos(l))
-            sichtbar = z > 0 or (x * x + y * y) > R * R        # vorne oder seitlich über dem Erdrand
-            pts.append((QPointF(cx + x, cy - y), sichtbar))
-        c = farbe(k.kategorie(s))
-        i0, i1 = puls_bereich(len(pts), phase(s["call"]), not s.get("empf"))
-        for von, bis, stift in ((0, len(pts) - 1, QPen(QColor(c.red(), c.green(), c.blue(), 95), 1.3)),
-                                (i0, i1, QPen(QColor(c.red(), c.green(), c.blue(), 235), 2.8, Qt.SolidLine, Qt.RoundCap))):
-            pfad, offen = QPainterPath(), False
-            for q, ok in pts[von:bis + 1]:
-                if not ok:
-                    offen = False
-                    continue
-                pfad.lineTo(q) if offen else pfad.moveTo(q)
-                offen = True
-            p.setPen(stift)
-            p.setBrush(Qt.NoBrush)
-            p.drawPath(pfad)
-        q, ok = pts[i0 if not s.get("empf") else i1]
-        if ok:
-            p.setPen(QPen(QColor(255, 255, 255, 220), 4.2, Qt.SolidLine, Qt.RoundCap))
-            p.drawPoint(q)

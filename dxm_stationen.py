@@ -10,7 +10,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QHBoxLa
                              QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 import dxm_cty
-from widgets.displaytext import de_call_and_grid, GRID_RE, lesbar
+from widgets.displaytext import de_call_and_grid, GRID_RE, lesbar, ZEIT
 
 SNR_STUFEN = [("all", "Alle", None, None, "alle Signale"), ("strong", "Stark", -10, None, "ab −10 dB"),
               ("mid", "Mittel", -17, -11, "−11 bis −17 dB"), ("weak", "Schwach", -21, -18, "−18 bis −21 dB"),
@@ -164,6 +164,8 @@ class Stationen(QWidget):
         m = self.app.E.m
         if s["call"] in m.get("Ignorieren", []):
             return False
+        if self.app.gearbeitet_verstecken(s["call"], s["band"], s.get("mode", ""), s.get("msg", "")):
+            return False                         # Menü Filter: auf diesem Band schon gearbeitet
         dmin, dmax = int(m.get("DistMin", 0) or 0), int(m.get("DistMax", 0) or 0)
         if (dmin or dmax) and s["km"] == "":
             return False
@@ -255,7 +257,9 @@ class Stationen(QWidget):
                 self.t.resizeColumnToContents(i)
         self.t.setUpdatesEnabled(True)
         echt = sum(1 for s in self.daten.values() if not s["falsch"])
-        self.info.setText("%d von %d Stationen" % (len(zeilen), echt))
+        weg = sum(1 for s in self.daten.values() if not s["falsch"]
+                  and self.app.gearbeitet_verstecken(s["call"], s["band"], s.get("mode", ""), s.get("msg", "")))
+        self.info.setText("%d von %d Stationen" % (len(zeilen), echt) + (" (%d gearbeitete ausgeblendet)" % weg if weg else ""))
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -292,6 +296,6 @@ class Stationen(QWidget):
         if not a.cbHoldTxFreq.isChecked():
             a.TxFreqSpinBox.setValue(s["df"])
         a.genStdMsgs()
-        zeile = "%s %3d %4.1f %4d ~  %s" % (time.strftime("%H%M%S", time.gmtime(s["t"])), s["snr"], s["dt"], s["df"], s["msg"])
+        zeile = "%s %3d %4.1f %4d ~  %s" % (time.strftime(ZEIT, time.gmtime(s["t"])), s["snr"], s["dt"], s["df"], s["msg"])
         a.nach_doppelklick(zeile, s["msg"])
         a.status("%s übernommen." % s["call"])
