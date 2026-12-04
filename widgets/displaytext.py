@@ -883,6 +883,9 @@ class DisplayText(QTextBrowser):
                 message = self.leftJustifyAppendage(message, "[" + dist + "]")
         if dxe:
             message = message.rstrip() + ("   ★ DX expedition" if app.lang != "de" else "   ★ DX-Expedition")
+        akt = app.spots_aktivierung(dx_call) if dx_call and hasattr(app, "spots_aktivierung") else ""
+        if akt:                                       # gerade als POTA- oder SOTA-Aktivierung gemeldet
+            message = message.rstrip() + "   ▲ " + akt
         if phantom:
             message = message.rstrip() + ("   ? probably a false decode" if app.lang != "de" else "   ? vermutlich falsch dekodiert")
         flag = app.flag_resource(dx_call) if dx_call else None

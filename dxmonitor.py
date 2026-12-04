@@ -454,6 +454,9 @@ class MainWindow(QMainWindow, SendeSteuerung):
         from dxm_stationen import Stationen
         self.stationen = Stationen(self)
         self.mainTabs.addTab(self.stationen, "Stationen")
+        from dxm_spots import SpotsReiter            # DX-Cluster, POTA, SOTA, Sonne und Bandbedingungen
+        self.spots = SpotsReiter(self)
+        self.mainTabs.addTab(self.spots, "Spots")
         from dxm_logbuch import Logbuch
         self.logbuch = Logbuch(self)
         self.mainTabs.addTab(self.logbuch, "Logbuch")
@@ -517,6 +520,17 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.swr_label.setText(" SWR – ")
         self.swr_label.setToolTip(self.SWR_TIPP)
         sb.addWidget(self.swr_label)
+        # Sonnendaten (N0NBH) kurz: SFI und K-Index, Tooltip mit den Bandbedingungen, Klick öffnet „Spots“
+        class _Klick(QLabel):
+            def mousePressEvent(s2, e):
+                if getattr(self, "spots", None) is not None:
+                    self.mainTabs.setCurrentWidget(self.spots)
+        self.sonne_label = _Klick()
+        self.sonne_label.setFrameStyle(self.swr_label.frameStyle())
+        self.sonne_label.setText(" SFI – ")
+        self.sonne_label.setToolTip("Sonnendaten (N0NBH) – werden geladen. Klick: Reiter „Spots“")
+        self.sonne_label.setCursor(Qt.PointingHandCursor)
+        sb.addWidget(self.sonne_label)
         self.band_hopping_label = lab(80)
         sb.addPermanentWidget(self.band_hopping_label)        # Band-Hopping (dxm_hopping), sonst versteckt
         self.band_hopping_label.hide()
@@ -604,7 +618,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.mode_label.setStyleSheet("QLabel{color: #000000; background-color: #ff6699}")
         self.actionFT8.setChecked(True)
         self.cbAutoSeq.setChecked(True)
-        self.cbCQonly.setText("CQ/73")
+        self.cbCQonly.setText("nur CQ")
         self.respondComboBox.clear()
         self.respondComboBox.addItems(["keine", "erster Anrufer", "größte Entfernung", "stärkstes Signal", "schwächstes Signal"])
         self.respondComboBox.setCurrentIndex(int(self.E.m.get("RespondCQ") or 0))
@@ -760,7 +774,6 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self._knopf_1500()
         self.lookupButton.clicked.connect(self.nachschlagen)
         self.ignoreButton.clicked.connect(self.ignorieren)
-        self.cbCQonly.toggled.connect(lambda b: setattr(self, "cq_only", b))
         self.cbMenus.toggled.connect(lambda b: QMainWindow.menuBar(self).setVisible(b))
         self.cbMenus.setChecked(True)
         for n, band in list(BAND_BTN.items()) + list(VHF_KNOPF.items()):
@@ -1573,7 +1586,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
                     sp = "----------"
                 self._kopf_offen = sp               # Trennzeile erst mit der ersten Zeile, die auch erscheint
             links.new_period()
-        if not self._zeile_versteckt(d, band):          # Menü Filter: Gearbeitete ausblenden
+        if not self._zeile_versteckt(d, band) and not self._cq_filter_weg(d["msg"]):   # Menü Filter / „nur CQ“
             if getattr(self, "_kopf_offen", None):
                 links.insertLineSpacer(self._kopf_offen)
                 self._kopf_offen = None
@@ -1784,7 +1797,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
 
     def _filter_menue(self):
         """Menü Filter aus WSJT-X Improved: angeschlossen ist „auf diesem Band gearbeitete Stationen ausblenden“,
-        dazu „BP“ (Filter umgehen) neben „CQ/73“. Die übrigen Punkte hatten keine Funktion und sind ausgeblendet."""
+        dazu „nur CQ“ und „BP“ (Filter umgehen). Die übrigen Punkte hatten keine Funktion und sind ausgeblendet."""
         menue = getattr(self, "menuFilters", None)
         a = getattr(self, "actionHideB4", None)
         if menue is None or a is None:
@@ -1797,14 +1810,62 @@ class MainWindow(QMainWindow, SendeSteuerung):
         a.setToolTip("Stationen, die auf diesem Band schon im Log stehen (wie bei den Farben je Betriebsart),\n"
                      "erscheinen nicht mehr in Bandaktivität, Stationen, Karte und Wasserfall\n"
                      "und lösen keinen Ton aus. Wer dich ruft und deine Gegenstation im laufenden QSO bleiben sichtbar.\n"
-                     "„BP“ neben „CQ/73“ hebt den Filter kurz auf.")
+                     "„BP“ unten links hebt den Filter kurz auf.")
         menue.setToolTipsVisible(True)
         a.setCheckable(True)
         a.setChecked(bool(self.E.m.get("GearbeiteteAus", True)))
         a.toggled.connect(self.gearbeitet_umschalten)
-        self.cbBypass.setToolTip("Filter umgehen: auch schon gearbeitete Stationen zeigen (Menü Filter)")
+        self.cbBypass.setToolTip("Filter umgehen: auch schon gearbeitete Stationen zeigen und „nur CQ“ kurz aufheben (Menü Filter)")
         self.cbBypass.setChecked(False)
         self.cbBypass.toggled.connect(lambda _an: self._gearbeitet_neu_zeigen(bandaktivitaet=True))
+        # „nur CQ“ unten links (früher der Platzhalter „CQ/73“) und gleich im Menü Filter
+        self.actionNurCQ = QAction("Nur CQ rufende Stationen zeigen", self)
+        self.actionNurCQ.setCheckable(True)
+        self.actionNurCQ.setToolTip(self.NUR_CQ_TIPP)
+        menue.addAction(self.actionNurCQ)
+        self.cbCQonly.setToolTip(self.NUR_CQ_TIPP)
+        an = bool(self.E.m.get("NurCQ", False))
+        self.cbCQonly.setChecked(an)
+        self.actionNurCQ.setChecked(an)
+        self._nur_cq_stil(an)
+        self.cbCQonly.toggled.connect(self.nur_cq_umschalten)
+        self.actionNurCQ.toggled.connect(self.nur_cq_umschalten)
+
+    NUR_CQ_TIPP = ("Nur CQ: In der Bandaktivität und im Wasserfall nur Stationen zeigen, die CQ (oder QRZ) rufen.\n"
+                   "Wer dich ruft und deine Gegenstation im laufenden QSO bleiben sichtbar.\n"
+                   "„BP“ unten links hebt den Filter kurz auf. Ton und Ansage bleiben wie eingestellt.")
+
+    def nur_cq_an(self):
+        return self.cbCQonly.isChecked() and not self.cbBypass.isChecked()
+
+    def _cq_filter_weg(self, msg):
+        """„nur CQ“: True, wenn die Zeile nicht erscheinen soll."""
+        if not self.nur_cq_an():
+            return False
+        w = msg.replace("<", " ").replace(">", " ").split()
+        if w and w[0] in ("CQ", "QRZ"):
+            return False
+        if self.my_call and self.my_call in w:
+            return False
+        return not self._qso_partner_zeile(msg)
+
+    def nur_cq_umschalten(self, an):
+        an = bool(an)
+        for x in (self.cbCQonly, getattr(self, "actionNurCQ", None)):
+            if x is not None and x.isChecked() != an:
+                x.blockSignals(True)
+                x.setChecked(an)
+                x.blockSignals(False)
+        self.E.m["NurCQ"] = an
+        self.E.speichern()
+        self._nur_cq_stil(an)
+        self.bandaktivitaet_neu()
+        self.status("Bandaktivität: nur CQ rufende Stationen." if an else "Bandaktivität: wieder alle Stationen.", 6000)
+
+    def _nur_cq_stil(self, an):
+        """Eingeschaltet grün hinterlegt, damit man sieht, dass gefiltert wird."""
+        self.cbCQonly.setStyleSheet("QCheckBox{background-color:#39ff14; color:#000000; border-radius:3px; padding:1px 4px}"
+                                    if an else "")
 
     def gearbeitet_umschalten(self, an):
         self.E.m["GearbeiteteAus"] = bool(an)
@@ -1840,7 +1901,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         if self.wide and self._wasserfall_sichtbar():
             from widgets.displaytext import de_call_and_grid
             call, _g = de_call_and_grid(d["msg"])
-            if call and "." not in call and not self._zeile_versteckt(d, band):
+            if call and "." not in call and not self._zeile_versteckt(d, band) and not self._cq_filter_weg(d["msg"]):
                 st = {"call": call, "msg": d["msg"], "lk": self.cty.lookup(call), "cq": d["msg"].startswith(("CQ ", "QRZ "))}
                 kat = self.karte.kategorie(st) if self.karte else ("cq" if st["cq"] else "other")
                 kat = "me" if kat == "call" else kat
@@ -2192,6 +2253,26 @@ class MainWindow(QMainWindow, SendeSteuerung):
             if isinstance(cache, dict):
                 cache.clear()
         log("cty.dat neu geladen: %s (Version %s)" % (pfad, neu.version))
+
+    # ---------- Spots: Sonne in der Statusleiste, POTA/SOTA in der Bandaktivität ----------
+    def sonne_statuszeile(self, w):
+        k = w.get("kindex", "")
+        try:
+            kz = int(float(k))
+        except ValueError:
+            kz = None
+        self.sonne_label.setText(" SFI %s · K %s " % (w.get("solarflux") or "–", k or "–"))
+        if kz is not None and kz >= 5:
+            self.sonne_label.setStyleSheet("QLabel{background-color:#d00000; color:#ffffff; font-weight:bold}")
+        elif kz is not None and kz >= 4:
+            self.sonne_label.setStyleSheet("QLabel{background-color:#ff9900; color:#000000}")
+        else:
+            self.sonne_label.setStyleSheet("")
+        self.sonne_label.setToolTip(self.spots.sonnen_tipp())
+
+    def spots_aktivierung(self, call):
+        sp = getattr(self, "spots", None)
+        return sp.aktivierung(call) if sp is not None else ""
 
     # ---------- DX-Expeditionen ----------
     def dx_expedition(self, call):
@@ -2826,10 +2907,13 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 b.setMinimumWidth(b.sizeHint().width())
         self._regler_stil(dunkel)
         self._reiter_stil(dunkel)
-        # Bandaktivität, Rx-Frequenz, Stationen und Logbuch: im dunklen Stil anthrazit wie der ICOM-Grund,
-        # Eingabefelder bleiben schwarz wie die Anzeigen
+        # Bandaktivität, Rx-Frequenz, Stationen, Logbuch und die drei Listen unter „Gesucht & Alarm“:
+        # im dunklen Stil anthrazit wie der ICOM-Grund, Eingabefelder bleiben schwarz wie die Anzeigen
+        alarm = getattr(self, "alarm", None)
         flaechen = [getattr(self, "decodedTextBrowser", None), getattr(self, "decodedTextBrowser2", None),
-                    getattr(getattr(self, "stationen", None), "t", None), getattr(getattr(self, "logbuch", None), "tab", None)]
+                    getattr(getattr(self, "stationen", None), "t", None), getattr(getattr(self, "logbuch", None), "tab", None),
+                    getattr(getattr(alarm, "gesucht", None), "liste", None), getattr(alarm, "laender", None),
+                    getattr(getattr(alarm, "dxe", None), "liste", None), getattr(getattr(self, "spots", None), "t", None)]
         for wdg in flaechen:
             if wdg is None:
                 continue

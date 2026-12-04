@@ -47,6 +47,9 @@ class EinstellungenDialog(QDialog):
         import dxm_extra_einst
         self.extra = dxm_extra_einst.Reiter(app)
         self.configuration_tabs.addTab(self.extra, "DX Expedition")
+        import dxm_rotor                             # Rotor (PstRotator) und Antenne
+        self.rotor_reiter = dxm_rotor.EinstellReiter(app)
+        self.configuration_tabs.addTab(self.rotor_reiter, "Rotor")
         try:
             import dxm_hamlib                    # „Hamlib aktualisieren“ / „Update rückgängig“ wie in WS
             self.hamlib_update = dxm_hamlib.HamlibUpdate(self, app)
@@ -392,6 +395,7 @@ class EinstellungenDialog(QDialog):
             c["DecodeHighlighting_v2"] = hl_speichern(neu)
         self.app.E.d["Configuration"] = c
         self.extra.uebernehmen()
+        self.rotor_reiter.uebernehmen()
         self.app.E.m["EinstGeo"] = bytes(self.saveGeometry().toBase64()).decode()
         self.app.E.speichern()
         super().accept()

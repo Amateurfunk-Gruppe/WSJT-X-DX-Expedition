@@ -352,11 +352,25 @@ class SendeSteuerung:
         self.respondComboBox.setMinimumWidth(0)
         self.respondComboBox.setMaximumWidth(16777215)
         # in die rechte Spalte direkt unter „Tx-Freq. halten“
-        from PyQt5.QtWidgets import QBoxLayout
+        from PyQt5.QtWidgets import QBoxLayout, QHBoxLayout
         for bl in self.findChildren(QBoxLayout):
             i = bl.indexOf(self.cbHoldTxFreq)
             if i >= 0:
                 bl.insertWidget(i + 1, box)
+                # „nur CQ“ (Filter der Bandaktivität) rechts neben „Tx-Freq. halten“
+                cq = getattr(self, "cbCQonly", None)
+                if cq is not None:
+                    for alt in self.findChildren(QBoxLayout):
+                        if alt.indexOf(cq) >= 0:
+                            alt.removeWidget(cq)
+                    bl.removeWidget(self.cbHoldTxFreq)
+                    reihe = QHBoxLayout()
+                    reihe.setContentsMargins(0, 0, 0, 0)
+                    reihe.setSpacing(16)
+                    reihe.addWidget(self.cbHoldTxFreq)
+                    reihe.addWidget(cq)
+                    reihe.addStretch(1)
+                    bl.insertLayout(i, reihe)
                 break
         self._automatik_stil(bool(self.E.m.get("Dunkel")))
 

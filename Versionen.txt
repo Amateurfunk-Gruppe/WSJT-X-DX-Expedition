@@ -3,6 +3,60 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.88  (04.12.2026 10:15)
+  - Neuer Reiter „Spots“ (neue Datei dxm_spots.py), angelehnt an OpenHamClock:
+    * DX-Cluster über DX Summit (alle 60 s), POTA (api.pota.app, alle 90 s) und SOTA (sota.org.uk, alle 120 s),
+      jede Quelle einzeln abschaltbar. Tabelle mit Zeit, Quelle, Rufzeichen, kHz, Band, Mode, Land mit Fahne,
+      Info (Park/Gipfel, Kommentar), Spotter, Entfernung und Richtung. Mode aus dem Spot, dem Kommentar oder
+      der Frequenz (FT8/FT4-Standard ± 3 kHz).
+    * Filter: Band (alle, aktuelles, einzeln), Mode (FT8, FT4, FT8 + FT4, Digital, CW, SSB), Alter (10–60 Min.),
+      „nur Gesuchte und neue Länder“. Farben: DX-Expedition dunkelrot, gesuchtes Rufzeichen orange, neues Land
+      gelb, neues Land auf dem Band hellgelb, schon gearbeitet grau.
+    * Alarm (abschaltbar): Ton und Hinweis, wenn eine DX-Expedition oder ein gesuchtes Rufzeichen gespottet wird,
+      höchstens alle 30 Minuten je Station.
+    * Doppelklick: Rufzeichen (und Locator) übernehmen; bei FT8/FT4 geht das Funkgerät auf die Standardfrequenz
+      des Bandes und Rx auf die gemeldete Tonhöhe.
+  - Sonnendaten und Bandbedingungen (N0NBH, hamqsl.com, alle 30 Min.): SFI, Sonnenflecken, A, K, Röntgen,
+    Sonnenwind, Erdmagnetfeld, Rauschen und „gut / mittel / schlecht“ für 80–40, 30–20, 17–15 und 12–10 m bei Tag
+    und Nacht. Kurz auch in der Statusleiste („SFI 127 · K 3“, ab K 4 orange, ab K 5 rot; Tooltip mit den
+    Bandbedingungen, Klick öffnet „Spots“).
+  - Bandaktivität: Stationen, die gerade als POTA- oder SOTA-Aktivierung gemeldet sind, bekommen hinten
+    „▲ POTA DE-0123“ bzw. „▲ SOTA OE/OO-001“.
+
+v1.3.87  (04.12.2026 09:40)
+  - Einstellungen: neuer Reiter „Rotor“ (rechts neben „DX Expedition“).
+    Verbindung zu PstRotator: ein/aus, Adresse, UDP-Port (mit Hinweis auf den Antwort-Port) und
+    „Verbindung testen“ (fragt PstRotator und zeigt, wo der Rotor steht).
+    Bedienung: „Beam-Richtung dreht den Rotor“ und neu „Bei neuer DX-Station automatisch auf DX richten“
+    (kurzer Weg; nach Doppelklick, Wait & Pounce oder Antwort auf CQ).
+    Antenne: Elementzahl der Yagi und neu „Keule laut Datenblatt“ (0 = Richtwert aus der Elementzahl);
+    die Keule im Reiter „Beam“ nimmt dann den Wert aus dem Datenblatt.
+    Dazu eine kurze Anleitung für PstRotator. Übernommen wird mit „OK“.
+
+v1.3.86  (04.12.2026 09:20)
+  - Reiter „Beam“: Rotor über PstRotator (UDP-Steuerung, neue Datei dxm_rotor.py). Menü „Rotor“ in der
+    Leiste: „Mit PstRotator verbinden“, „Beam-Richtung dreht den Rotor“, Parken, Anhalten, Adresse und Port
+    (Vorgabe 127.0.0.1:12000, Antworten an Port 12001) und eine kurze Anleitung für PstRotator.
+    Verbunden: Klick oder Ziehen auf der Karte, „Auf DX richten“ und „Langer Weg“ drehen den Rotor (beim
+    Ziehen erst nach dem Loslassen). Die Keule zeigt jede Sekunde die gemeldete Richtung („Rotor 64°“),
+    das Ziel steht gestrichelt mit hohler Marke („Ziel 90°“) am Rand, bis der Rotor ankommt. Neben dem Menü:
+    roter Knopf „Stopp“ und die Anzeige „Rotor 64° → 90°“. Dreht jemand am Steuergerät, übernimmt die
+    Anzeige die neue Richtung. Antwortet PstRotator nicht, steht dort „keine Antwort von PstRotator“, und die
+    Keule zeigt wieder die eingestellte Richtung. Ab Werk aus.
+
+v1.3.85  (04.12.2026 08:55)
+  - Neuer Filter „nur CQ“: Häkchen rechts neben „Tx-Freq. halten“ (auch im Menü Filter). Die Bandaktivität
+    und die Rufzeichen im Wasserfall zeigen dann nur Stationen, die CQ (oder QRZ) rufen, auch „CQ DX“ usw.
+    Wer dich ruft und deine Gegenstation im laufenden QSO bleiben sichtbar. Eingeschaltet ist das Häkchen
+    grün hinterlegt; die Bandaktivität wird beim Umschalten sofort neu aufgebaut. „BP“ unten links hebt den
+    Filter kurz auf. Die Einstellung bleibt nach einem Neustart erhalten.
+  - Das Kästchen „CQ/73“ unten links (aus der WSJT-X-Vorlage, ohne Funktion) ist dafür entfallen.
+
+v1.3.84  (04.12.2026 08:40)
+  - Dunkler Stil (ICOM): Die drei Listen im Reiter „Gesucht & Alarm“ (Gesuchte Rufzeichen, Länder-Alarm,
+    DX-Expeditionen) sind jetzt anthrazit (#222222) wie Bandaktivität, Stationen und Logbuch statt schwarz.
+    Die Eingabefelder bleiben schwarz. Im hellen Stil ändert sich nichts.
+
 v1.3.83  (03.12.2026 19:30)
   - Tx-Wächter (WD) unten rechts zählt jetzt sichtbar herunter: Solange Tx an ist, steht dort die Restzeit
     sekundengenau (z. B. „WD:5:42“), in der letzten Minute orange. Hat der Wächter das Senden gestoppt,

@@ -5,7 +5,10 @@ Entfernung. Dazu die Keule des Richtstrahlers (Elementzahl wählbar), die Richtu
 Tag/Nacht, Präfixe und die gehörten Stationen aus der Karte (mit deren Filtern).
 
 Bedienung: Klick oder Ziehen auf der Karte stellt die Beam-Richtung ein, Mausrad zoomt um den QTH,
-Klick auf eine Station öffnet das Info-Fenster, Doppelklick übernimmt sie als DX-Station."""
+Klick auf eine Station öffnet das Info-Fenster, Doppelklick übernimmt sie als DX-Station.
+
+Mit Rotor (über PstRotator, dxm_rotor): die eingestellte Richtung ist das Ziel, der Rotor dreht dorthin;
+die Keule zeigt die echte Richtung, die PstRotator jede Sekunde meldet."""
 import json
 import math
 import os
@@ -14,8 +17,8 @@ import time
 from PyQt5.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PyQt5.QtGui import (QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPolygonF,
                          QRadialGradient, QTransform)
-from PyQt5.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSpinBox,
-                             QToolTip, QVBoxLayout, QWidget)
+from PyQt5.QtWidgets import (QAction, QCheckBox, QComboBox, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox,
+                             QPushButton, QSizePolicy, QSpinBox, QToolButton, QToolTip, QVBoxLayout, QWidget)
 
 import dxm_cty
 
@@ -272,7 +275,8 @@ class Azimut(QWidget):
         p.restore()
         texte = []
         if self.ueberschrift:
-            texte.append(self._schrift_kasten(p, F, "Beam %d°  ·  %s" % (self.reiter.richtung(),
+            texte.append(self._schrift_kasten(p, F, "%s %d°  ·  %s" % ("Rotor" if self.reiter.rotor_live() else "Beam",
+                                                                         round(self.reiter.richtung()),
                                                                          self.reiter.cbAntenne.currentText()), oben=True, fett=True))
             if self.reiter.lbInfo.text():
                 texte.append(self._schrift_kasten(p, F, self.reiter.lbInfo.text(), oben=False))
@@ -354,7 +358,11 @@ class Azimut(QWidget):
             az = dxm_cty.dist_az(self._heim(), self.reiter.karte.pos(s))[1]
             marken += [(az, QColor("#ffe14d"), True, "SP %d°" % (round(az) % 360)),
                        ((az + 180) % 360, QColor("#ffe14d"), False, "LP %d°" % (round(az + 180) % 360))]
-        marken.append((self.reiter.richtung(), QColor("#ffb000"), True, "Beam %d°" % self.reiter.richtung()))
+        import dxm_i18n
+        if self.reiter.rotor_dreht():               # Rotor unterwegs: Ziel hohl in Gold
+            marken.append((self.reiter.soll(), QColor("#ffb000"), False, dxm_i18n.tr("Ziel %d°" % self.reiter.soll())))
+        marken.append((self.reiter.richtung(), QColor("#ffb000"), True,
+                       dxm_i18n.tr(("Rotor %d°" if self.reiter.rotor_live() else "Beam %d°") % round(self.reiter.richtung()))))
         p.setFont(QFont("Segoe UI", 8, QFont.Bold))
         fm = p.fontMetrics()
         schilder = list(frei_halten)                # Überschrift und Info nicht überdecken
@@ -495,6 +503,10 @@ class Azimut(QWidget):
         p.drawLine(c, ende)
         p.setPen(QPen(QColor("#ffb000"), 2.2, Qt.SolidLine, Qt.RoundCap))
         p.drawLine(c, ende)
+        if self.reiter.rotor_dreht():               # wohin der Rotor gerade dreht
+            z = math.radians(self.reiter.soll())
+            p.setPen(QPen(QColor("#ffb000"), 1.6, Qt.DashLine, Qt.RoundCap))
+            p.drawLine(c, QPointF(c.x() + math.sin(z) * R, c.y() - math.cos(z) * R))
 
     def _stationen(self, p, c, R):
         k = self.reiter.karte
@@ -783,19 +795,23 @@ class BeamReiter(QWidget):
         self.sbRichtung.setWrapping(True)
         self.sbRichtung.setSuffix("°")
         self.sbRichtung.setValue(int(m.get("BeamRichtung", 0) or 0) % 360)
-        self.sbRichtung.setToolTip("Richtung, in die dein Beam gerade zeigt (wie am Rotor-Steuergerät).\n"
+        self.sbRichtung.setToolTip("Richtung, in die dein Beam zeigt (wie am Rotor-Steuergerät).\n"
                                    "Auch per Klick oder Ziehen auf der Karte, mit den Pfeiltasten (Umschalt: 10°).\n"
+                                   "Mit Rotor (PstRotator): das Ziel – der Rotor dreht dorthin, die Keule zeigt die echte Richtung.\n"
                                    "Mausrad: zoomen um deinen Standort.")
-        self.sbRichtung.valueChanged.connect(self._geaendert)
+        self.sbRichtung.valueChanged.connect(self._soll_geaendert)
         leiste.addWidget(self.sbRichtung)
         leiste.addWidget(QLabel("Antenne:"))
         self.cbAntenne = QComboBox()
         for n, w in ANTENNEN:
-            self.cbAntenne.addItem("%d Elemente (Keule ≈ %d°)" % (n, w), w)
+            self.cbAntenne.addItem("", w)
         elemente = [n for n, _ in ANTENNEN]
         el = int(m.get("BeamElemente", 4) or 4)
         self.cbAntenne.setCurrentIndex(elemente.index(el) if el in elemente else elemente.index(4))
-        self.cbAntenne.setToolTip("Öffnungswinkel der Hauptkeule (−3 dB) – Richtwerte für eine Yagi mit so vielen Elementen")
+        self.cbAntenne.setToolTip("Öffnungswinkel der Hauptkeule (−3 dB) – Richtwerte für eine Yagi mit so vielen Elementen.\n"
+                                  "Den Wert aus dem Datenblatt trägst du unter Einstellungen → Rotor ein.")
+        self._antennen_texte()
+        self.cbAntenne.currentIndexChanged.connect(self._antennen_texte)
         self.cbAntenne.currentIndexChanged.connect(self._geaendert)
         leiste.addWidget(self.cbAntenne)
         self.btDX = QPushButton("Auf DX richten")
@@ -804,8 +820,9 @@ class BeamReiter(QWidget):
         leiste.addWidget(self.btDX)
         self.btLP = QPushButton("Langer Weg")
         self.btLP.setToolTip("Beam-Richtung umdrehen (+180°), z. B. für den langen Weg")
-        self.btLP.clicked.connect(lambda: self.richtung_setzen(self.richtung() + 180))
+        self.btLP.clicked.connect(lambda: self.richtung_setzen(self.soll() + 180))
         leiste.addWidget(self.btLP)
+        self._rotor_leiste(leiste, m)
         self.cbNacht = QCheckBox("Tag/Nacht")
         self.cbNacht.setChecked(bool(m.get("BeamTagNacht", True)))
         self.cbPraefix = QCheckBox("Präfixe")
@@ -838,13 +855,235 @@ class BeamReiter(QWidget):
         self._n_beam = 0
         self._info_station = None
         self.fenster = None
+        self._rotor_anwenden()
+        self._dx_uhr = QTimer(self)                 # DX-Feld erst auswerten, wenn Rufzeichen und Locator stehen
+        self._dx_uhr.setSingleShot(True)
+        self._dx_uhr.setInterval(1200)
+        self._dx_uhr.timeout.connect(self._dx_auto)
+        for feld in (getattr(app, "dxCallEntry", None), getattr(app, "dxGridEntry", None)):
+            if feld is not None:
+                feld.textChanged.connect(self._dx_neu)
+
+    # ---------- Rotor über PstRotator ----------
+    ROTOR_HILFE = ("So verbindest du den Rotor:\n\n"
+                   "1. PstRotator starten und dein Steuergerät einrichten (z. B. Yaesu GS-232).\n"
+                   "2. In PstRotator deinen Locator eintragen.\n"
+                   "3. In PstRotator „Communication → UDP Control Port“: 12000 (Vorgabe).\n"
+                   "4. In PstRotator „Setup → UDP Control“ einschalten.\n"
+                   "5. Hier unter „Rotor“ „Mit PstRotator verbinden“ einschalten.\n\n"
+                   "Danach dreht der Rotor auf die eingestellte Richtung (Klick auf die Karte, „Auf DX richten“,\n"
+                   "„Langer Weg“), und die Keule zeigt jede Sekunde die echte Richtung. Dreht jemand am\n"
+                   "Steuergerät, folgt die Anzeige. Die Antworten kommen auf UDP-Port 12001 an.")
+
+    def _rotor_leiste(self, leiste, m):
+        from dxm_rotor import PstRotator
+        self.rotor = PstRotator(m.get("RotorHost") or "127.0.0.1", int(m.get("RotorPort") or 12000), self)
+        self.rotor.azimut.connect(self._rotor_meldet)
+        self.rotor.zustand.connect(self._rotor_zustand)
+        self.btRotor = QToolButton()
+        self.btRotor.setText("Rotor")
+        self.btRotor.setPopupMode(QToolButton.InstantPopup)
+        self.btRotor.setToolTip("Rotor über PstRotator steuern (UDP): verbinden, Adresse, Parken, Anleitung")
+        menue = QMenu(self.btRotor)
+        menue.setToolTipsVisible(True)
+        self.aRotorAn = QAction("Mit PstRotator verbinden", self, checkable=True)
+        self.aRotorAn.setToolTip("PstRotator jede Sekunde nach der Richtung fragen und den Rotor dorthin drehen,\n"
+                                 "wohin du den Beam stellst. Braucht ein Steuergerät am PC (z. B. GS-232).")
+        self.aRotorFolgt = QAction("Beam-Richtung dreht den Rotor", self, checkable=True)
+        self.aRotorFolgt.setToolTip("Aus: der Rotor wird nur angezeigt, nicht gedreht")
+        self.aRotorFolgt.setChecked(bool(m.get("RotorFolgt", True)))
+        a_park = QAction("Parken", self)
+        a_park.triggered.connect(lambda: self.rotor.laeuft() and self.rotor.parken())
+        a_halt = QAction("Anhalten", self)
+        a_halt.triggered.connect(self._rotor_anhalten)
+        self.aRotorAdresse = QAction("", self)
+        self.aRotorAdresse.triggered.connect(self._rotor_adresse)
+        a_hilfe = QAction("So richtest du PstRotator ein …", self)
+        a_hilfe.triggered.connect(lambda: QMessageBox.information(self, "Rotor über PstRotator", self.ROTOR_HILFE))
+        for a in (self.aRotorAn, self.aRotorFolgt, None, a_park, a_halt, None, self.aRotorAdresse, a_hilfe):
+            menue.addSeparator() if a is None else menue.addAction(a)
+        self.btRotor.setMenu(menue)
+        leiste.addWidget(self.btRotor)
+        self.btStopp = QPushButton("Stopp")
+        self.btStopp.setToolTip("Rotor sofort anhalten")
+        self.btStopp.setStyleSheet("QPushButton{background-color:#d00000; color:#ffffff; font-weight:bold; padding:3px 8px}")
+        self.btStopp.clicked.connect(self._rotor_anhalten)
+        leiste.addWidget(self.btStopp)
+        self.lbRotor = QLabel("")
+        leiste.addWidget(self.lbRotor)
+        self._dreh_uhr = QTimer(self)             # beim Ziehen über die Karte erst nach dem Loslassen drehen
+        self._dreh_uhr.setSingleShot(True)
+        self._dreh_uhr.setInterval(600)
+        self._dreh_uhr.timeout.connect(self._rotor_drehen)
+        self._sync = False
+        self._adresse_text()
+        self.aRotorFolgt.toggled.connect(lambda an: self._rotor_merken())
+        self.aRotorAn.setChecked(bool(m.get("RotorAn", False)))
+        self.aRotorAn.toggled.connect(self._rotor_umschalten)
+
+    def _rotor_anwenden(self):
+        """Beim Start: gespeicherten Zustand übernehmen (ohne zu speichern)."""
+        an = self.aRotorAn.isChecked()
+        if an:
+            self.rotor.starten()
+        self.btStopp.setVisible(an)
+        self.lbRotor.setVisible(an)
+
+    def _adresse_text(self):
+        self.aRotorAdresse.setText("Adresse und Port … (%s:%d)" % (self.rotor.host, self.rotor.port))
+
+    def _rotor_merken(self):
+        m = self.app.E.m
+        m["RotorAn"] = self.aRotorAn.isChecked()
+        m["RotorFolgt"] = self.aRotorFolgt.isChecked()
+        m["RotorHost"] = self.rotor.host
+        m["RotorPort"] = self.rotor.port
+        self.app.E.speichern()
+
+    def _rotor_umschalten(self, an):
+        if an:
+            self.rotor.starten()
+        else:
+            self.rotor.stoppen()
+        self.btStopp.setVisible(bool(an))
+        self.lbRotor.setVisible(bool(an))
+        self._rotor_merken()
+        self._geaendert_ohne_speichern()
+
+    def _rotor_adresse(self):
+        text, ok = QInputDialog.getText(self, "PstRotator", "Adresse und UDP-Port von PstRotator (Antworten kommen an Port + 1):",
+                                        text="%s:%d" % (self.rotor.host, self.rotor.port))
+        if not ok or not text.strip():
+            return
+        host, _, port = text.strip().rpartition(":")
+        if not host:
+            host, port = port, "12000"
+        try:
+            port = int(port)
+        except ValueError:
+            return
+        self.rotor.host, self.rotor.port = host.strip(), port
+        self._adresse_text()
+        self._rotor_merken()
+        if self.aRotorAn.isChecked():
+            self.rotor.starten()
+
+    def _rotor_anhalten(self):
+        self._dreh_uhr.stop()
+        if self.rotor.laeuft():
+            self.rotor.anhalten()
+
+    def _rotor_drehen(self):
+        if self.rotor.laeuft() and self.aRotorFolgt.isChecked():
+            self.rotor.drehen(self.soll())
+            self.app.status("Rotor dreht auf %d°." % self.soll(), 5000)
+
+    def _rotor_meldet(self, az):
+        # Steht der Rotor (auch nach Drehen von Hand am Steuergerät) woanders als das Ziel, übernimmt das Ziel seine Richtung
+        zuletzt = max(self.rotor.befehl_t, getattr(self, "_soll_t", 0.0))      # letzter Befehl oder letzte Eingabe
+        if self.rotor.steht() and time.time() - zuletzt > 8 and not self._dreh_uhr.isActive() \
+                and winkel_abstand(az, self.soll()) > 2:
+            self._sync = True
+            self.sbRichtung.setValue(int(round(az)) % 360)
+            self._sync = False
+        self._rotor_zustand("")
+        self._geaendert_ohne_speichern()
+
+    def _rotor_zustand(self, text):
+        if not self.aRotorAn.isChecked():
+            return
+        if self.rotor.antwortet():
+            unterwegs = self.rotor_dreht()
+            self.lbRotor.setText("Rotor %d°%s" % (round(self.rotor.ist) % 360, " → %d°" % self.soll() if unterwegs else ""))
+            self.lbRotor.setStyleSheet("QLabel{color:#16a34a; font-weight:bold}")
+            self.lbRotor.setToolTip("PstRotator meldet die Richtung jede Sekunde.")
+        elif text:
+            self.lbRotor.setText(text)
+            self.lbRotor.setStyleSheet("QLabel{color:#d97706; font-weight:bold}")
+            self.lbRotor.setToolTip("Läuft PstRotator, und ist dort „Setup → UDP Control“ eingeschaltet?\n"
+                                    "Adresse und Port: Menü „Rotor“.")
+            self._geaendert_ohne_speichern()
+
+    def rotor_live(self):
+        r = getattr(self, "rotor", None)
+        return bool(r is not None and r.antwortet())
+
+    def rotor_dreht(self):
+        """Rotor meldet sich und steht (noch) nicht auf dem Ziel."""
+        return self.rotor_live() and winkel_abstand(self.rotor.ist, self.soll()) > 2
+
+    def _soll_geaendert(self, *_):
+        self._geaendert()
+        if not self._sync and getattr(self, "rotor", None) is not None and self.rotor.laeuft():
+            self._soll_t = time.time()
+            self._dreh_uhr.start()
+
+    def _geaendert_ohne_speichern(self):
+        for a in self.karten():
+            a.update()
+        if self._info_station is None:
+            self._info_standard()
 
     # ---------- Werte ----------
+    def soll(self):
+        """Eingestellte Richtung (mit Rotor: das Ziel)."""
+        return float(self.sbRichtung.value())
+
     def richtung(self):
+        """Richtung der Keule: mit Rotor die gemeldete, sonst die eingestellte."""
+        if self.rotor_live():
+            return float(self.rotor.ist)
         return float(self.sbRichtung.value())
 
     def oeffnung(self):
-        return float(self.cbAntenne.currentData() or 56)
+        eigen = int(self.app.E.m.get("BeamKeule", 0) or 0)       # aus dem Datenblatt (Einstellungen → Rotor)
+        return float(eigen or self.cbAntenne.currentData() or 56)
+
+    def _antennen_texte(self, *_):
+        eigen = int(self.app.E.m.get("BeamKeule", 0) or 0)
+        for i, (n, w) in enumerate(ANTENNEN):
+            if eigen and i == self.cbAntenne.currentIndex():
+                self.cbAntenne.setItemText(i, "%d Elemente (Keule %d° laut Datenblatt)" % (n, eigen))
+            else:
+                self.cbAntenne.setItemText(i, "%d Elemente (Keule ≈ %d°)" % (n, w))
+
+    def einstellungen_neu(self):
+        """Nach „OK“ in den Einstellungen (Reiter „Rotor“): Verbindung, Bedienung und Antenne übernehmen."""
+        m = self.app.E.m
+        self.rotor.host, self.rotor.port = m.get("RotorHost") or "127.0.0.1", int(m.get("RotorPort") or 12000)
+        self._adresse_text()
+        for a, k, vorgabe in ((self.aRotorFolgt, "RotorFolgt", True), (self.aRotorAn, "RotorAn", False)):
+            a.blockSignals(True)
+            a.setChecked(bool(m.get(k, vorgabe)))
+            a.blockSignals(False)
+        an = self.aRotorAn.isChecked()
+        if an:
+            self.rotor.starten()                  # auch bei neuer Adresse neu verbinden
+        else:
+            self.rotor.stoppen()
+        self.btStopp.setVisible(an)
+        self.lbRotor.setVisible(an)
+        elemente = [n for n, _ in ANTENNEN]
+        el = int(m.get("BeamElemente", 4) or 4)
+        self.cbAntenne.blockSignals(True)
+        self.cbAntenne.setCurrentIndex(elemente.index(el) if el in elemente else elemente.index(4))
+        self.cbAntenne.blockSignals(False)
+        self._antennen_texte()
+        self._geaendert_ohne_speichern()
+
+    def _dx_neu(self, *_):
+        """„Bei neuer DX-Station automatisch auf DX richten“ (Einstellungen → Rotor)."""
+        if not self.app.dxCallEntry.text().strip():
+            self._dx_zuletzt = None                 # Feld geleert: dieselbe Station später wieder anpeilen
+        elif self.app.E.m.get("RotorAutoDX", False):
+            self._dx_uhr.start()
+
+    def _dx_auto(self):
+        call, pos = self.ansicht.azimutal.dx_ziel()
+        if not pos or call == getattr(self, "_dx_zuletzt", None):
+            return
+        self._dx_zuletzt = call
+        self._auf_dx()
 
     def richtung_setzen(self, w):
         self.sbRichtung.setValue(int(round(w)) % 360)
