@@ -3,6 +3,7 @@
 
 Quellen (alle ohne Anmeldung, im Hintergrund geholt):
   DX-Cluster   DX Summit (dxsummit.fi)            alle 60 s
+  DX-Cluster   IZ3MEZ-8 (web.cluster.iz3mez.it, JSON-Feed der letzten 50 Spots; Takt 60 s wie dort empfohlen)
   POTA         api.pota.app (Parks on the Air)     alle 90 s
   SOTA         api2.sota.org.uk (Summits on the Air) alle 120 s
   Sonne        hamqsl.com (N0NBH)                  alle 30 min
@@ -26,12 +27,14 @@ import dxm_cty
 
 URL = {
     "cluster": "https://www.dxsummit.fi/api/v1/spots?limit=200",
+    "iz3mez": "https://web.cluster.iz3mez.it/spots.json",
     "pota": "https://api.pota.app/spot/activator",
     "sota": "https://api2.sota.org.uk/api/spots/50/all",
     "sonne": "https://www.hamqsl.com/solarxml.php",
 }
-TAKT = {"cluster": 60, "pota": 90, "sota": 120, "sonne": 1800}
-NAME = {"cluster": "DX-Cluster", "pota": "POTA", "sota": "SOTA", "sonne": "Sonne"}
+TAKT = {"cluster": 60, "iz3mez": 60, "pota": 90, "sota": 120, "sonne": 1800}
+NAME = {"cluster": "DX Summit", "iz3mez": "IZ3MEZ", "pota": "POTA", "sota": "SOTA", "sonne": "Sonne"}
+CLUSTER = ("cluster", "iz3mez")              # DX-Cluster-Quellen: gleicher Spot doppelt → nur der neueste
 MODI_RE = re.compile(r"\b(FT8|FT4|CW|SSB|USB|LSB|RTTY|PSK31|PSK63|PSK|JS8|FM|AM|MSK144|Q65|JT65|JT9|FST4|SSTV|OLIVIA|VARAC|FREEDV)\b",
                      re.I)
 DIGI = {"FT8", "FT4", "RTTY", "PSK", "PSK31", "PSK63", "JS8", "MSK144", "Q65", "JT65", "JT9", "FST4", "OLIVIA", "VARAC", "DATA"}
@@ -42,9 +45,9 @@ BAND_GRUPPEN = ["80m-40m", "30m-20m", "17m-15m", "12m-10m"]
 
 # ---------------------------------------------------------------- Lesen (ohne Oberfläche, testbar)
 def _zeit(text):
-    """„2026-12-04T07:55:52“ (UTC) → Sekunden seit 1970."""
+    """„2026-12-04T07:55:52“ oder „2026-12-04 07:55:52“ (UTC) → Sekunden seit 1970."""
     try:
-        return float(timegm(time.strptime(str(text)[:19], "%Y-%m-%dT%H:%M:%S")))
+        return float(timegm(time.strptime(str(text)[:19].replace(" ", "T"), "%Y-%m-%dT%H:%M:%S")))
     except Exception:
         return time.time()
 
@@ -66,6 +69,21 @@ def cluster_lesen(text):
         aus.append({"quelle": "cluster", "call": call, "khz": khz, "info": (s.get("info") or "").strip(),
                     "spotter": (s.get("de_call") or "").strip().upper(), "t": _zeit(s.get("time")),
                     "lat": _zahl(s.get("dx_latitude")), "lon": _zahl(s.get("dx_longitude")), "ref": "", "grid": "",
+                    "mode": ""})
+    return aus
+
+
+def iz3mez_lesen(text):
+    """IZ3MEZ-8: Liste mit spotted, frequency (kHz), spotter, spotter_comment, spot_datetime (UTC), spotted_lat/lon."""
+    aus = []
+    for s in json.loads(text):
+        khz = _zahl(s.get("frequency"))
+        call = (s.get("spotted") or "").strip().upper()
+        if not khz or not call:
+            continue
+        aus.append({"quelle": "iz3mez", "call": call, "khz": khz, "info": (s.get("spotter_comment") or "").strip(),
+                    "spotter": (s.get("spotter") or "").strip().upper(), "t": _zeit(s.get("spot_datetime")),
+                    "lat": _zahl(s.get("spotted_lat")), "lon": _zahl(s.get("spotted_lon")), "ref": "", "grid": "",
                     "mode": ""})
     return aus
 
@@ -166,7 +184,7 @@ def _t(text):
         return text
 
 
-LESER = {"cluster": cluster_lesen, "pota": pota_lesen, "sota": sota_lesen, "sonne": sonne_lesen}
+LESER = {"cluster": cluster_lesen, "iz3mez": iz3mez_lesen, "pota": pota_lesen, "sota": sota_lesen, "sonne": sonne_lesen}
 
 
 class SpotDienst(QObject):
@@ -191,7 +209,7 @@ class SpotDienst(QObject):
 
     def an(self, quelle):
         m = self.app.E.m
-        return bool(m.get({"cluster": "SpotsCluster", "pota": "SpotsPOTA", "sota": "SpotsSOTA",
+        return bool(m.get({"cluster": "SpotsCluster", "iz3mez": "SpotsIZ3MEZ", "pota": "SpotsPOTA", "sota": "SpotsSOTA",
                            "sonne": "SonneAn"}[quelle], True))
 
     def jetzt_laden(self, quelle):
@@ -276,6 +294,7 @@ class SpotsReiter(QWidget):
         f = QHBoxLayout()
         self.cbQuelle = {}
         for q, schluessel, tipp in (("cluster", "SpotsCluster", "DX-Cluster über DX Summit (dxsummit.fi), alle 60 s"),
+                                    ("iz3mez", "SpotsIZ3MEZ", "DX-Cluster IZ3MEZ-8 (web.cluster.iz3mez.it), die letzten 50 Spots alle 60 s"),
                                     ("pota", "SpotsPOTA", "Parks on the Air: laufende Aktivierungen (api.pota.app), alle 90 s"),
                                     ("sota", "SpotsSOTA", "Summits on the Air: laufende Aktivierungen (sota.org.uk), alle 120 s")):
             cb = QCheckBox(NAME[q])
@@ -311,9 +330,11 @@ class SpotsReiter(QWidget):
         self.nur_neu.setToolTip("Nur DX-Expeditionen, gesuchte Rufzeichen und Länder, die noch nicht im Logbuch stehen")
         f.addWidget(self.nur_neu)
         self.alarm = QCheckBox("Alarm")
-        self.alarm.setChecked(bool(m.get("SpotsAlarm", True)))
-        self.alarm.setToolTip("Ton und Hinweis, wenn eine DX-Expedition oder ein gesuchtes Rufzeichen gespottet wird\n"
-                              "(höchstens alle 30 Minuten je Station; es gelten Quelle und Mode von oben).")
+        self.alarm.setChecked(bool(m.get("SpotsAlarmAn", False)))      # ab Werk aus
+        self.alarm.setToolTip("Kurzer Morse-Ton (kein Sprachhinweis) und Hinweis in der Statusleiste, wenn eine\n"
+                              "DX-Expedition oder ein gesuchtes Rufzeichen in FT8/FT4 gespottet wird – nur auf Bändern,\n"
+                              "auf denen du die Station noch nicht gearbeitet hast. Je Station und Band höchstens einmal\n"
+                              "pro Stunde, insgesamt höchstens alle 3 Minuten ein Ton.")
         f.addWidget(self.alarm)
         f.addStretch(1)
         for w in (self.band, self.mode, self.alter):
@@ -363,7 +384,7 @@ class SpotsReiter(QWidget):
         from dxmonitor import band_of
         neu = []
         for k in [k for k in self.spots if k[0] == q]:          # POTA/SOTA: was nicht mehr gemeldet wird, ist vorbei
-            if q != "cluster":
+            if q in ("pota", "sota"):
                 del self.spots[k]
         for s in daten:
             s["band"] = band_of(int(s["khz"] * 1000))
@@ -452,6 +473,13 @@ class SpotsReiter(QWidget):
             del self.spots[k]
         band_jetzt = band_of(int(self.app.dial or 0))
         liste = [s for s in self.spots.values() if self._passt(s, band_jetzt)]
+        neueste = {}                               # derselbe Spot von DX Summit und IZ3MEZ: nur einmal (der neueste)
+        for s in liste:
+            if s["quelle"] in CLUSTER:
+                k = (s["call"], s["band"])
+                if k not in neueste or s["t"] > neueste[k]["t"]:
+                    neueste[k] = s
+        liste = [s for s in liste if s["quelle"] not in CLUSTER or neueste.get((s["call"], s["band"])) is s]
         if self.nur_neu.isChecked():
             liste = [s for s in liste if self._kategorie(s) in ("dxe", "gesucht", "neu", "neu_band")]
         liste.sort(key=lambda s: -s["t"])
@@ -466,7 +494,7 @@ class SpotsReiter(QWidget):
             lk = self.app.cty.lookup(s["call"])
             land = self.app.cty.name(lk["e"], "de" if self.app.lang == "de" else "en") if lk else ""
             pos = None
-            if s.get("lat") is not None and s.get("lon") is not None and s["quelle"] != "cluster":
+            if s.get("lat") is not None and s.get("lon") is not None and s["quelle"] != "cluster":   # DX Summit: nur Landesmitte
                 pos = (s["lat"], s["lon"])
             elif s.get("grid"):
                 pos = dxm_cty.grid_to_ll(s["grid"])
@@ -508,7 +536,7 @@ class SpotsReiter(QWidget):
 
     def _stand_zeigen(self):
         teile = []
-        for q in ("cluster", "pota", "sota", "sonne"):
+        for q in ("cluster", "iz3mez", "pota", "sota", "sonne"):
             if q != "sonne" and not self.cbQuelle[q].isChecked():
                 continue
             if q in self.dienst.fehler:
@@ -562,28 +590,46 @@ class SpotsReiter(QWidget):
 
     # ---------- Alarm ----------
     def _alarm_pruefen(self, neu):
+        """Spot-Alarm: nur FT8/FT4, nur DX-Expeditionen und Gesuchte, die auf dem Band noch fehlen.
+        Je Station und Band einmal pro Stunde, ein Ton je Durchgang, Töne mindestens 3 Minuten auseinander.
+        Bewusst ein Morse-Ton und keine Sprache: die Ansage „DX-Expedition“ bleibt für Stationen, die du selbst hörst."""
         if not self.alarm.isChecked():
             return
         jetzt = time.time()
+        treffer = []
+        _l, _lb, calls_band = self._log_saetze()
         for s in neu:
-            if jetzt - s["t"] > 900 or not self._passt(s, "", mit_band=False):
+            if jetzt - s["t"] > 900 or s.get("mode") not in ("FT8", "FT4") or not self.cbQuelle[s["quelle"]].isChecked():
                 continue
-            kat = self._kategorie(s)
-            if kat not in ("dxe", "gesucht"):
+            if self._kategorie(s) not in ("dxe", "gesucht") or (s["call"], s["band"].lower()) in calls_band:
                 continue
-            if jetzt - self._gemeldet.get(s["call"], 0) < 1800:
+            k = (s["call"], s["band"])
+            if jetzt - self._gemeldet.get(k, 0) < 3600:
                 continue
-            self._gemeldet[s["call"]] = jetzt
-            text = "Spot (%s): %s auf %s kHz %s%s" % (NAME[s["quelle"]], s["call"], ("%.1f" % s["khz"]).rstrip("0").rstrip("."),
-                                                     s.get("mode") or "", " – " + s["info"][:60] if s.get("info") else "")
-            self.app.status(text, 20000)
-            try:
-                from dxmonitor import log
-                log(text)
-                import dxm_extra_einst as X
-                X.ton_abspielen(X.ton_datei("TonDXE" if kat == "dxe" else "TonCall", self.app.E.m))
-            except Exception:
-                pass
+            self._gemeldet[k] = jetzt
+            treffer.append(s)
+        if not treffer:
+            return
+        teile = ["%s %s %s" % (s["call"], s["band"], s["mode"]) for s in treffer[:4]]
+        text = "Spot: " + ", ".join(teile) + (" …" if len(treffer) > 4 else "") + " – Reiter „Spots“"
+        self.app.status(text, 20000)
+        try:
+            from dxmonitor import log
+            log(text)
+        except Exception:
+            pass
+        if jetzt - getattr(self, "_ton_t", 0) < 180:
+            return
+        self._ton_t = jetzt
+        try:
+            import os
+            import dxm_extra_einst as X
+            pfad = os.path.join(X.HIER, "sounds", "Spot.wav")
+            if not os.path.isfile(pfad):
+                X.dxe_ton_erzeugen(pfad, "... .--.", 900.0)      # „SP“ in Morse, höher als der DX-Ton
+            X.ton_abspielen(pfad)
+        except Exception:
+            pass
 
     # ---------- Bedienung ----------
     def _quelle_umschalten(self, q, schluessel, an):
@@ -597,7 +643,7 @@ class SpotsReiter(QWidget):
         m = self.app.E.m
         m["SpotsBand"], m["SpotsMode"] = self.band.currentData(), self.mode.currentData()
         m["SpotsAlter"], m["SpotsNurNeu"] = self.alter.currentData(), self.nur_neu.isChecked()
-        m["SpotsAlarm"] = self.alarm.isChecked()
+        m["SpotsAlarmAn"] = self.alarm.isChecked()
         self.app.E.speichern()
         self._zeigen()
 

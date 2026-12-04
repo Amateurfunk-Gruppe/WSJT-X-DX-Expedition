@@ -264,6 +264,9 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self._archiv_uhr = QTimer(self)
         self._archiv_uhr.timeout.connect(self.archiv_speichern)
         self._archiv_uhr.start(60 * 1000)                    # jede Minute sichern (auch bei Absturz fast nichts weg)
+        self._cq_uhr = QTimer(self)                           # „nur CQ“: abgelaufene CQ auch ohne eigenen Decoder entfernen
+        self._cq_uhr.timeout.connect(lambda: time.time() - getattr(self, "_cq_neu_t", 0) > 20 and self._cq_aufraeumen())
+        self._cq_uhr.start(15 * 1000)
         QTimer.singleShot(0, self.archiv_laden)
         import dxm_sprache
         self.sprecher = dxm_sprache.Sprecher(log)
@@ -679,6 +682,13 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.actionFahneSpalte.setChecked(bool(self.E.m.get("FahneSpalte", True)))
         self.actionFahneSpalte.setToolTip("Fahnen untereinander vor der Nachricht statt vor dem Rufzeichen (gilt für neue Zeilen)")
         self.actionFahneSpalte.toggled.connect(lambda an: (self.E.m.__setitem__("FahneSpalte", an), self.E.speichern()))
+        self.actionSpaltenLinien = QAction("Spaltenlinien und Spaltennamen", self, checkable=True)
+        self.actionSpaltenLinien.setChecked(bool(self.E.m.get("SpaltenLinien", True)))
+        self.actionSpaltenLinien.setToolTip("Bandaktivität und Rx-Frequenz: senkrechte Linien zwischen UTC, dB, DT, Freq,\n"
+                                            "Nachricht und Entfernung, die Spaltennamen im Balken darüber")
+        self.actionSpaltenLinien.toggled.connect(self.spalten_linien_umschalten)
+        self.decodedTextBrowser.kopf_setzen(self.lh_decodes_headings_label)
+        self.decodedTextBrowser2.kopf_setzen(self.rh_decodes_headings_label)
         self.actionNeuesteOben = QAction("Neueste Meldungen oben (Bandaktivität)", self, checkable=True)
         self.actionNeuesteOben.setToolTip("Jede neue Periode erscheint ganz oben, Älteres rutscht nach unten.\n"
                                           "Aus: wie WSJT-X, Neues kommt unten dazu.")
@@ -691,6 +701,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self._cq_effekt_menue()
         self.menuView.addAction(self.actionLandNeben)
         self.menuView.addAction(self.actionFahneSpalte)
+        self.menuView.addAction(self.actionSpaltenLinien)
         self.actionQrz = QAction("QRZ.com-Logbuch …", self)
         self.actionQrz.triggered.connect(self.qrz_dialog)
         self.menuFile.insertAction(self.actionSettings, self.actionQrz)
@@ -1491,6 +1502,9 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 self._nf_anzeige(d.get("clip", 0))
             elif art == "empfang":
                 self._empfang_status(d)
+            elif art == "fertig":
+                self._dekodiert_t0 = d.get("t0")   # Dekodierung dieser Periode abgeschlossen
+                self._cq_aufraeumen()
         except Exception:
             log("Fehler: " + traceback.format_exc())
 
@@ -1538,9 +1552,12 @@ class MainWindow(QMainWindow, SendeSteuerung):
         if _c and not d.get("low_confidence"):
             self.__dict__.setdefault("_snr_von", {})[_c.upper()] = (ts, int(d["snr"]))
             # Rapport für die aktuelle Gegenstation laufend nachführen, solange er noch nicht gesendet ist
-            # (Tx1–Tx3) – so steht in Tx2/Tx3 immer der Wert, mit dem sie gerade gehört wird
+            # (Tx1–Tx3) – so steht in Tx2/Tx3 der Wert, mit dem sie gerade gehört wird. Ist er einmal
+            # gesendet, bleibt er bei Wiederholungen gleich (wie WSJT-X).
+            _q = getattr(self, "qso", None) or {}
             if (_c.upper() == self.dxCallEntry.text().strip().upper() and self.rapport_auto()
-                    and getattr(self, "ntx", 6) in (1, 2, 3) and int(d["snr"]) != self.rptSpinBox.value()):
+                    and getattr(self, "ntx", 6) in (1, 2, 3) and int(d["snr"]) != self.rptSpinBox.value()
+                    and not (_q.get("call") == _c.upper() and _q.get("rpt_raus"))):
                 n = self.ntx
                 self.rptSpinBox.blockSignals(True)
                 self.rptSpinBox.setValue(max(-30, min(49, int(d["snr"]))))
@@ -1586,7 +1603,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
                     sp = "----------"
                 self._kopf_offen = sp               # Trennzeile erst mit der ersten Zeile, die auch erscheint
             links.new_period()
-        if not self._zeile_versteckt(d, band) and not self._cq_filter_weg(d["msg"]):   # Menü Filter / „nur CQ“
+        if (not self._zeile_versteckt(d, band) and not self._cq_filter_weg(d["msg"])   # Menü Filter / „nur CQ“
+                and not self._cq_veraltet(d)):
             if getattr(self, "_kopf_offen", None):
                 links.insertLineSpacer(self._kopf_offen)
                 self._kopf_offen = None
@@ -1649,6 +1667,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         liste = [x for x in getattr(self, "_archiv", []) if x.get("ts", 0) >= ab
                  and (x.get("band") or band_of(int(x.get("dial") or self.dial or 0))) == band][-1500:]
         typen = set(getattr(self, "alert_types", set()))
+        self._cq_besetzt = self._cq_besetzt_rechnen(liste) if self.nur_cq_an() else {}
+        self._cq_neu_t = time.time()
         b = self.decodedTextBrowser
         b.setUpdatesEnabled(False)
         b.still = True                              # beim Neuaufbau keine CQ-Effekte
@@ -1832,8 +1852,69 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.actionNurCQ.toggled.connect(self.nur_cq_umschalten)
 
     NUR_CQ_TIPP = ("Nur CQ: In der Bandaktivität und im Wasserfall nur Stationen zeigen, die CQ (oder QRZ) rufen.\n"
+                   "In der Bandaktivität stehen nur aktive CQ: Ein CQ verschwindet nach 3 Minuten und sobald die\n"
+                   "Station mit jemandem in Kontakt ist (ruft CQ sie danach wieder, steht sie wieder da).\n"
                    "Wer dich ruft und deine Gegenstation im laufenden QSO bleiben sichtbar.\n"
                    "„BP“ unten links hebt den Filter kurz auf. Ton und Ansage bleiben wie eingestellt.")
+    CQ_HALTEN = 180                     # s: so lange bleibt ein CQ bei „nur CQ“ in der Bandaktivität stehen
+
+    def _cq_besetzt_rechnen(self, liste):
+        """„nur CQ“: je Station der letzte Zeitpunkt (ms), an dem sie mit jemandem in Kontakt war –
+        eigene Nachricht, die kein CQ ist, oder Rapport / RRR / RR73 / 73 an sie."""
+        from widgets.displaytext import de_call_and_grid
+        from dxm_qso import basis_call, RPT_RE, RRPT_RE
+        besetzt = {}
+        for d in liste:
+            w = (d.get("msg") or "").replace("<", " ").replace(">", " ").split()
+            if not w or w[0] in ("CQ", "QRZ"):
+                continue
+            ts = d.get("ts", 0)
+            call, _g = de_call_and_grid(d["msg"])
+            if call:
+                k = basis_call(call.upper())
+                besetzt[k] = max(besetzt.get(k, 0), ts)
+            if len(w) >= 3 and (RPT_RE.match(w[2]) or RRPT_RE.match(w[2]) or w[2] in ("RRR", "RR73", "73")):
+                k = basis_call(w[0].upper())
+                besetzt[k] = max(besetzt.get(k, 0), ts)
+        return besetzt
+
+    def _cq_veraltet(self, d):
+        """„nur CQ“: True für ein CQ, das nicht mehr aktiv ist (älter als 3 Min. oder Station inzwischen im QSO)."""
+        if not self.nur_cq_an():
+            return False
+        w = (d.get("msg") or "").replace("<", " ").replace(">", " ").split()
+        if not w or w[0] not in ("CQ", "QRZ"):
+            return False
+        if dxm_zeit.jetzt() - d.get("ts", 0) / 1000.0 > self.CQ_HALTEN:
+            return True
+        from widgets.displaytext import de_call_and_grid
+        from dxm_qso import basis_call
+        call, _g = de_call_and_grid(d["msg"])
+        return bool(call) and getattr(self, "_cq_besetzt", {}).get(basis_call(call.upper()), 0) > d.get("ts", 0)
+
+    def _cq_aufraeumen(self):
+        """„nur CQ“: abgelaufene und besetzte CQ aus der Bandaktivität nehmen (nach jeder Periode)."""
+        if self.nur_cq_an():
+            self.bandaktivitaet_neu()
+
+    def dist_spalte_setzen(self, spalte):
+        """Spalte, ab der Entfernung/Richtung stehen (im Spaltenkopf verschoben); 0 = wie vorher."""
+        if spalte:
+            self.E.m["DistSpalte"] = int(spalte)
+        else:
+            self.E.m.pop("DistSpalte", None)
+        self.E.speichern()
+        self.bandaktivitaet_neu()               # Bandaktivität sofort neu; rechts gilt es für neue Zeilen
+        self.status("Entfernung steht jetzt ab Spalte %d." % spalte if spalte else
+                    "Entfernung wieder an der Stelle aus den Einstellungen.", 6000)
+
+    def spalten_linien_umschalten(self, an):
+        self.E.m["SpaltenLinien"] = bool(an)
+        self.E.speichern()
+        for b, lab in ((self.decodedTextBrowser, self.lh_decodes_headings_label),
+                       (self.decodedTextBrowser2, self.rh_decodes_headings_label)):
+            b.viewport().update()
+            lab.update()
 
     def nur_cq_an(self):
         return self.cbCQonly.isChecked() and not self.cbBypass.isChecked()
@@ -2122,6 +2203,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         k.alter.setCurrentIndex(max(0, k.alter.findData(int(m.get("KarteAlter", 15)))))
         self.actionLandNeben.setChecked(bool(m.get("LandNebenCall", True)))
         self.actionFahneSpalte.setChecked(bool(m.get("FahneSpalte", True)))
+        self.actionSpaltenLinien.setChecked(bool(m.get("SpaltenLinien", True)))
         self.anzeige_stil()
         import dxm_farben
         if m.get("DunkelStil", "icom") != dxm_farben.variante():

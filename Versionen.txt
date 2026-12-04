@@ -3,6 +3,116 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.100  (04.12.2026 14:45)
+  - Spaltenkopf über Bandaktivität und Rx-Frequenz: Die Linie vor „Entfernung · Richtung“ lässt sich mit der
+    Maus nach links oder rechts ziehen (Mauszeiger wird zum Doppelpfeil, beim Ziehen zeigt eine blaue
+    gestrichelte Linie die neue Stelle). Danach stehen die Entfernungen in allen Zeilen ab dieser Stelle
+    untereinander – auch hinter langen Nachrichten wie „a1 CQ Zone 15“, wenn die Linie weit genug rechts
+    liegt. Die Bandaktivität wird sofort neu geschrieben, rechts gilt es für neue Zeilen. Doppelklick auf
+    die Linie: wieder wie vorher. Die Linien zwischen UTC, dB, DT und Freq bleiben fest, weil diese Felder
+    immer gleich breit sind.
+
+v1.3.99  (04.12.2026 14:10)
+  - Bandaktivität und Rx-Frequenz: senkrechte Linien zwischen den Spalten UTC, dB, DT, Freq, Nachricht und
+    Entfernung/Richtung. Die Spaltennamen stehen im grauen Balken darüber genau über den Spalten, auch
+    „Entfernung · Richtung“. Die Linien sind auf hellen Zeilen dunkel und auf dunklen hell.
+    Ein- und ausschalten: Menü Ansicht → „Spaltenlinien und Spaltennamen“ oder Einstellungen → DX Expedition.
+
+v1.3.98  (04.12.2026 13:50)
+  - „QSO aufgeben“ gilt jetzt auch für Anrufe mit Tx1: Antwortet die gerufene Station nach 3 Anrufen nicht
+    (Einstellung, ab Werk 3), geht Tx aus und ein Hinweis steht in der Statuszeile. Tx1 bleibt gewählt; mit
+    „Tx aktivieren“ rufst du sie wieder so oft. Wait & Pounce und Hound behalten ihre eigenen Regeln.
+    In der Auswahl heißt es jetzt „nach 3 Aussendungen ohne Antwort“.
+  - Aufgegeben wird erst, wenn die Dekodierung der letzten Periode da ist. Seine Antwort kommt oft 1–3 s
+    nach Periodenbeginn; vorher würde ein QSO abgebrochen, das gerade zustande kommt. Kommt die Antwort,
+    geht es sofort mit der passenden Nachricht weiter.
+  - Bandaktivität mit „nur CQ“: Es stehen nur noch aktive CQ da. Ein CQ verschwindet nach 3 Minuten und
+    sobald die Station mit jemandem in Kontakt ist (sie sendet etwas anderes als CQ, oder jemand schickt ihr
+    Rapport, RRR, RR73 oder 73). Ruft sie danach wieder CQ, steht sie wieder da. Aufgeräumt wird nach jeder
+    Periode. Ohne „nur CQ“ bleibt die Bandaktivität wie bisher.
+  - Karte mit „nur CQ“: dieselbe Regel – CQ höchstens 3 Minuten alt (bzw. „Alter“, wenn kürzer) und Station
+    nicht im QSO. Ein Anruf an sie nur mit Locator zählt noch nicht als Kontakt.
+  - Karte, PSK Reporter: „Alter“ gilt jetzt streng ab jetzt. Bei 5 Min. erscheint nichts, was älter als
+    5 Minuten ist (bisher wurde ab der neuesten Meldung von PSK Reporter gezählt, daher „7 Min.“). Weil PSK
+    Reporter 5-10 Minuten verzögert liefert, bleiben bei kurzem „Alter“ nur wenige Stationen; unter
+    Einstellungen → DX Expedition → „PSK Reporter auf der Karte“ kann man eine längere Zeit wählen.
+
+v1.3.97  (04.12.2026 13:32)
+  - „QSO aufgeben“ (Einstellungen → DX Expedition) steht ab Werk auf 3 Rapporte ohne Antwort statt 4.
+    Wer etwas anderes eingestellt hat, behält seinen Wert.
+
+v1.3.96  (04.12.2026 13:25)
+  - Auto-Seq: Kommt von der Gegenstation „R-13“, während du noch mit Tx1 rufst, kann das nicht stimmen – sie
+    hat von dir ja noch keinen Rapport. Meist ist es eine unsichere Dekodierung von „-13“. Bisher sprang das
+    Programm dann auf Tx4 (RR73), also ohne deinen Rapport. Jetzt geht es mit Tx3 weiter (R + dein Rapport),
+    das passt in beiden Fällen.
+  - Rapport: Ist dein Rapport einmal gesendet, bleibt er für dieses QSO gleich, auch wenn die Gegenstation
+    ihre Nachricht wiederholt (wie WSJT-X). Bisher folgte er jedes Mal dem neuesten SNR (-06, -10, -09, -12).
+    Bei einem neuen Anlauf mit Tx1 oder CQ folgt er wieder dem SNR.
+  - Neu unter Einstellungen → DX Expedition: „QSO aufgeben“ (ab Werk nach 4 Rapporten ohne Antwort).
+    Wiederholt die Gegenstation immer wieder ihren Locator oder ihren Rapport, hat sie deinen nicht
+    mitbekommen. Nach so vielen Aussendungen von Tx2 bzw. Tx3 wird das QSO aufgegeben: zurück auf CQ, Tx aus
+    wie nach einem fertigen QSO, Hinweis in der Statuszeile. Ruft dich die Station danach weiter, antwortet
+    das Programm ihr 10 Minuten lang nicht von selbst (Doppelklick geht). „nie“ = wie WSJT-X.
+  - Logbuch: Sendest du 73, ohne dass von der Gegenstation je ein Rapport kam, wird das QSO nicht mehr von
+    selbst geloggt (und damit auch nicht zu QRZ.com hochgeladen). Hinweis in der Statuszeile; war es doch
+    gültig, mit „QSO loggen“ von Hand.
+  - Spalte „Nächste“: Ein Klick auf einen der Punkte steht jetzt als „Tx2 von Hand gewählt“ im Protokoll.
+    Wählst du Tx2, obwohl die Gegenstation dir schon einen Rapport geschickt hat, kommt ein Hinweis, dass
+    jetzt Tx3 üblich ist.
+
+v1.3.95  (04.12.2026 12:50)
+  - Reiter „Karte“, „nur CQ“: Der Filter ließ zu viel durch – alle PSK-Reporter-Empfänger („hört dich“, blaue
+    Schilder mit dB) und jede Station, die dich in den letzten 60 Minuten gerufen hatte, auch nach fertigem QSO.
+    Jetzt zeigt „nur CQ“ nur Stationen, deren letzte Aussendung CQ oder QRZ war, dazu DX-Expeditionen und wer
+    dich gerade ruft (letzte Nachricht an dich, innerhalb von „Alter“, kein 73/RR73). Gilt auch für die
+    Beam-Karte, die dieselben Stationen zeigt.
+
+v1.3.94  (04.12.2026 12:35)
+  - Reiter „Beam“: Der Gradring sitzt immer am Rand der Karte (am Kreis des Gegenpunkts) und wächst beim
+    Hineinzoomen mit der Karte nach außen, bis er aus dem Fenster wandert; die Karte breitet sich dabei über das
+    ganze Fenster aus. In 1.3.93 lag er fest in der Fenstermitte über der Karte. Hineingezoomt stehen die Grad
+    und die Marken (Beam, kurzer und langer Weg) zusätzlich am Fensterrand, damit sie immer zu sehen sind.
+
+v1.3.93  (04.12.2026 12:25)
+  - Reiter „Beam“: Beim Hineinzoomen breitet sich die Karte wieder über das ganze Fenster aus (wie vor 1.3.92),
+    und der Gradring bleibt dabei erhalten: Er liegt als Ring um deinen Standort über der Karte (leicht
+    durchscheinend), die Grad am Fensterrand stehen zusätzlich. Die Marken (Beam, kurzer und langer Weg,
+    Rotor-Ziel, Station unter der Maus) sitzen dann im Ring.
+  - Neues Häkchen „Gradring“ in der Leiste (ab Werk an): aus = hineingezoomt nur die Grad am Fensterrand,
+    die Marken dann wieder am Rand. „Rund“ zeigt die ganze Welt als Globus mit Gradring, „Fenster füllen“
+    die Karte im ganzen Fenster.
+
+v1.3.92  (04.12.2026 12:15)
+  - Reiter „Beam“: Beim Hineinzoomen in die runde Karte bleibt der Kreis mit dem Gradring erhalten. Die Karte
+    wird im Kreis größer, die Mitte bleibt dein Standort, die Grad am Ring stimmen weiter. Vorher sprang die
+    Karte beim ersten Zoomschritt ins Rechteck mit den Grad am Fensterrand.
+  - Neuer Knopf „Rund“ neben „Fenster füllen“: ganze Welt als Globus mit Gradring. „Fenster füllen“ bleibt
+    eckig, auch beim Zoomen; mit dem Mausrad ganz heraus wird die Karte wieder rund. Die gewählte Art wird
+    gespeichert.
+
+v1.3.91  (04.12.2026 12:05)
+  - Reiter „Beam“ (und Kartenart „Beam“): Ist die Karte rund (nicht „Fenster füllen“, nicht hineingezoomt),
+    stehen die Grad wieder rundherum direkt am Globus: ein Ring mit Strichen für jedes Grad, längere alle
+    5° und 10°, Zahlen alle 10° (bei großem Kreis alle 5°). Die Marken für Beam, kurzen und langen Weg,
+    Rotor-Ziel und die Station unter der Maus sitzen im Ring, das Schild mit der Gradzahl innen am Kreis.
+    Vorher standen die Grad dann weit weg am rechteckigen Fensterrand. Gefüllt oder hineingezoomt bleibt
+    der rechteckige Gradrahmen wie bisher.
+
+v1.3.90  (04.12.2026 11:55)
+  - Reiter „Spots“, Alarm: sagte ständig und oft mehrfach „DX-Expedition gefunden“, weil jede gespottete
+    DX-Expedition der Liste (CW, SSB, FT8, alle Bänder) einen Sprachhinweis auslöste, mehrere auf einmal.
+    Jetzt: ab Werk aus; wenn an, nur FT8/FT4-Spots von DX-Expeditionen und gesuchten Rufzeichen, die auf dem
+    Band noch nicht gearbeitet sind; je Station und Band höchstens einmal pro Stunde, ein Hinweis je Durchgang,
+    Töne mindestens 3 Minuten auseinander. Statt der Sprache ein kurzer Morse-Ton „SP“ (sounds/Spot.wav), damit
+    er nicht mit der Ansage für Stationen verwechselt wird, die du selbst hörst.
+
+v1.3.89  (04.12.2026 11:45)
+  - Reiter „Spots“: zweiter DX-Cluster IZ3MEZ-8 (web.cluster.iz3mez.it). Geholt wird dessen JSON-Feed mit den
+    letzten 50 Spots alle 60 Sekunden, wie auf der Seite empfohlen. Eigenes Häkchen „IZ3MEZ“ neben „DX Summit“.
+    Meldet sich derselbe Spot bei beiden Clustern, steht er nur einmal in der Tabelle (der neuere).
+    Die Spalte „Quelle“ zeigt jetzt „DX Summit“, „IZ3MEZ“, „POTA“ oder „SOTA“.
+
 v1.3.88  (04.12.2026 10:15)
   - Neuer Reiter „Spots“ (neue Datei dxm_spots.py), angelehnt an OpenHamClock:
     * DX-Cluster über DX Summit (alle 60 s), POTA (api.pota.app, alle 90 s) und SOTA (sota.org.uk, alle 120 s),

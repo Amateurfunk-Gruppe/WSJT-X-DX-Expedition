@@ -2,6 +2,7 @@
 """Reiter „Karte“: Weltkarte (NASA, OpenStreetMap, eingebaut) und Beam-Karte mit Stationen,
 Fahnen und Tag/Nacht-Grenze (Zusatz zu WSJT-X)."""
 import json
+import re
 import math
 import os
 import time
@@ -752,7 +753,9 @@ class Karte(QWidget):
         self._gearbeitet_knopf(m)
         self.cbNurCQ = QCheckBox("nur CQ")
         self.cbNurCQ.setToolTip("Nur Stationen zeigen, die gerade CQ rufen (grüner Ring, „CQ“ im Schild).\n"
-                                "Stationen, die dich rufen, bleiben immer sichtbar.\n"
+                                "Ein CQ verschwindet nach 3 Minuten und sobald die Station mit jemandem in Kontakt ist.\n"
+                                "Sichtbar bleiben außerdem DX-Expeditionen und wer dich gerade ruft.\n"
+                                "PSK-Reporter-Empfänger und Stationen nach fertigem QSO sind dann ausgeblendet.\n"
                                 "Ohne Haken: Stationen im QSO sind blass und zeigen „↔ Gegenstation“.")
         self.cbNurCQ.setChecked(bool(m.get("KarteNurCQ", False)))
         self.cbNurBand = QCheckBox("nur akt. Band")
@@ -1259,6 +1262,11 @@ class Karte(QWidget):
 
     def station(self, d, band):
         from widgets.displaytext import de_call_and_grid, GRID_RE
+        w = d["msg"].replace("<", " ").replace(">", " ").split()
+        if len(w) >= 3 and w[0] not in ("CQ", "QRZ", "DE") and (re.match(r"^R?[+-]\d\d$", w[2]) or w[2] in ("RRR", "RR73", "73")):
+            ziel = self.stationen.get(w[0])     # Rapport/RR73/73 an diese Station: sie ist mit jemandem in Kontakt
+            if ziel is not None:
+                ziel["besetzt"] = max(ziel.get("besetzt", 0), d["ts"] / 1000)
         call, grid = de_call_and_grid(d["msg"])
         if not call or call == self.app.my_call or "." in call:
             return
@@ -1321,12 +1329,27 @@ class Karte(QWidget):
             return False
         return self.app.gearbeitet_verstecken(s["call"], s["band"], s.get("mode", ""), s.get("msg", ""))
 
+    CQ_HALTEN = 180                     # s: „nur CQ“ – so lange gilt ein CQ als aktiv
+
     def _cq_filter(self, s):
-        if not self.cbNurCQ.isChecked() or s.get("empf") or s.get("cq") or s.get("rief_mich"):
+        """„nur CQ“: nur aktive CQ – letzte Aussendung CQ/QRZ, höchstens 3 Minuten alt und seitdem kein Rapport,
+        RR73 oder 73 an diese Station (dann ist sie mit jemandem in Kontakt). Außerdem bleiben DX-Expeditionen und wer dich
+        GERADE ruft (letzte Nachricht an dich, innerhalb von „Alter“, kein 73/RR73). PSK-Reporter-Empfänger und
+        frühere Anrufer (QSO schon fertig) sind dann ausgeblendet."""
+        if not self.cbNurCQ.isChecked():
             return True
-        if self.ist_dxe(s):                  # DX-Expeditionen immer zeigen, auch wenn sie gerade jemanden arbeiten
+        if s.get("empf"):
+            return False
+        if self.ist_dxe(s):
             return True
-        return self.kategorie(s) == "me"
+        if s.get("cq"):
+            # nur aktive CQ: höchstens 3 Minuten alt und seitdem mit niemandem in Kontakt
+            return (time.time() - s["t"] <= min(self.CQ_HALTEN, self.alter.currentData() * 60)
+                    and s.get("besetzt", 0) <= s["t"])
+        my = self.app.my_call
+        w = (s.get("msg") or "").replace("<", " ").replace(">", " ").split()
+        return bool(my and my in w and w[-1] not in ("73", "RR73", "RRR")
+                    and time.time() - s["t"] <= self.alter.currentData() * 60)
 
     def tooltip(self, s):
         land = self.app.cty.name(s["lk"]["e"], self.app.lang) if s["lk"] else ""
@@ -1473,8 +1496,7 @@ class Karte(QWidget):
     def _empf_sichtbar(self):
         if not self.cbWer.isChecked():
             return []
-        # eigenes Zeitfenster: PSK-Reporter-Meldungen kommen 5-10 Min. verzögert an,
-        # mit „Alter“ 3-15 Min. wären sie sonst schon beim Abholen „zu alt“
+        # Zeitfenster ab jetzt („wie Alter“ oder eigene Minuten aus den Einstellungen)
         grenze = self._psk_grenze()
         band = self._band()
         return [s for s in self.empfaenger.values()
@@ -1489,19 +1511,12 @@ class Karte(QWidget):
         return int(m.get("PSKMinuten", 0) or 0)
 
     def _psk_grenze(self):
-        """Bei „wie Alter“ zählt die Zeit ab der neuesten Meldung von PSK Reporter, nicht ab jetzt:
-        PSK Reporter liefert 5-10 Min. verzögert, sonst bliebe bei 5 Min. fast nichts übrig."""
-        mi = self._psk_minuten()
-        if mi:
-            return time.time() - mi * 60
-        neueste = max([e["t"] for e in self.empfaenger.values()] or [time.time()])
-        return min(time.time(), neueste) - self.alter.currentData() * 60
+        """Zeitfenster ab jetzt: eigene Minuten aus den Einstellungen oder wie „Alter“ der Karte."""
+        mi = self._psk_minuten() or self.alter.currentData()
+        return time.time() - mi * 60
 
     def _psk_fenster(self):
-        mi = self._psk_minuten()
-        if mi:
-            return "letzte " + alter_name(mi)
-        return alter_name(self.alter.currentData()) + " bis zur neuesten Meldung"
+        return "letzte " + alter_name(self._psk_minuten() or self.alter.currentData())
 
     def _psk_info(self, hoeren):
         teile = []

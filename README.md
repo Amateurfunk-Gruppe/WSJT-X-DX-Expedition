@@ -33,7 +33,7 @@ Entwickelt von Dietmar, DN9REH.
   Grad rundherum am Rand, kurzer und langer Weg zur DX-Station, Stationen im Beam hervorgehoben
 - Rotor über PstRotator (UDP-Steuerung): Klick auf die Karte, „Auf DX richten“ oder „Langer Weg“ dreht den Rotor,
   die Keule zeigt jede Sekunde die gemeldete Richtung, Stopp und Parken
-- Reiter „Spots“: DX-Cluster (DX Summit), POTA und SOTA, Filter nach Band, Mode und Alter, gesuchte Stationen
+- Reiter „Spots“: DX-Cluster (DX Summit und IZ3MEZ-8), POTA und SOTA, Filter nach Band, Mode und Alter, gesuchte Stationen
   und neue Länder farbig, Alarm; Doppelklick stellt bei FT8/FT4 das Funkgerät ein
 - Sonnendaten und Bandbedingungen (N0NBH) im Reiter „Spots“ und kurz in der Statusleiste
 

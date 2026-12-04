@@ -528,6 +528,7 @@ class Empfaenger:
             else:
                 self.melden("eigen_falsch", d)
         self.decodes_letzte = n
+        self.melden("fertig", {"t0": t0})      # alle Dekodierungen dieser Periode sind gemeldet
         self.status_melden()
 
     def decodieren_mtd(self, t0, stueck):
@@ -594,6 +595,7 @@ class Empfaenger:
             n += 1
             self.melden("eigen_decode", d)
         self.decodes_letzte = n
+        self.melden("fertig", {"t0": t0})      # alle Dekodierungen dieser Periode sind gemeldet
         self.status_melden()
         return True
 
@@ -649,4 +651,5 @@ class Empfaenger:
         if r.returncode not in (0, None) and not zeilen:
             self.log("jt9 (%s) meldet %s: %s" % (mode, r.returncode, (r.stderr or r.stdout)[-300:].strip()))
         self.decodes_letzte = n
+        self.melden("fertig", {"t0": t0})      # alle Dekodierungen dieser Periode sind gemeldet
         self.status_melden()

@@ -4,7 +4,7 @@ Zusatz WSJT-X DX Expedition: Fahne direkt vor dem Rufzeichen der sendenden Stati
 import math
 import re
 import time
-from PyQt5.QtCore import Qt, pyqtSignal, QUrl, QEvent, QTimer
+from PyQt5.QtCore import Qt, pyqtSignal, QUrl, QEvent, QTimer, QObject
 from PyQt5.QtGui import (QColor, QFont, QPalette, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextFormat,
                          QTextImageFormat, QTextDocument)
 from PyQt5.QtWidgets import QAction, QTextBrowser, QToolTip
@@ -87,6 +87,7 @@ class DisplayText(QTextBrowser):
         self._einf = None                # dort kommt bei „oben“ die nächste Zeile der laufenden Periode hin
         self.effekt = "aus"              # Effekt, wenn jemand CQ ruft (nur Bandaktivität): aus/aufleuchten/pulsieren/lauflicht
         self.still = False               # beim Neuaufbau keine Effekte
+        self._zieh = None                # Spaltenkopf: Linie vor „Entfernung“ wird gerade gezogen
         self._markierung = []            # angeklickte Zeile (blau)
         self._effekte = []               # laufende Effekte: {"c": QTextCursor, "t0": Startzeit}
         self._effekt_uhr = QTimer(self)
@@ -360,6 +361,213 @@ class DisplayText(QTextBrowser):
 
     def fahnen_spalte(self):
         return bool(self.app is not None and self.app.E.m.get("FahneSpalte", True))
+
+    # ---- Spaltenlinien (senkrecht) und beschrifteter Spaltenkopf ----
+    # Zeile: „hh:mm:ss  snr   dt freq ~  Nachricht … [Entfernung Richtung]“ – die Felder stehen an festen Stellen
+    _ZEILE_RE = re.compile(r"^\d\d:\d\d:\d\d ")
+    _DIST_RE = re.compile(r"\[\d+ (km|mi)[ \]]|\[\d+°\]")
+    SPALTEN_GRENZEN = (8, 12, 17, 22)    # Zeichen, vor denen eine Linie steht: dB, DT, Freq, Modus/Nachricht
+    SPALTE_NACHRICHT = 26                # hier beginnt die Nachricht (bzw. die Fahne davor)
+
+    def spalten_linien(self):
+        return bool(self.app is not None and self.app.E.m.get("SpaltenLinien", True))
+
+    def kopf_setzen(self, label):
+        """Den grauen Balken über der Liste mit Spaltennamen beschriften, genau über den Linien."""
+        self._kopf = label
+
+        class Maler(QObject):
+            def eventFilter(_s, obj, e):
+                if not self.spalten_linien():
+                    return False
+                t = e.type()
+                if t == QEvent.Paint:
+                    self._kopf_malen(obj)
+                    return True
+                if t in (QEvent.MouseMove, QEvent.MouseButtonPress, QEvent.MouseButtonRelease,
+                         QEvent.MouseButtonDblClick, QEvent.Leave):
+                    return self._kopf_maus(obj, e)
+                return False
+        self._kopf_maler = Maler(label)
+        label.installEventFilter(self._kopf_maler)
+        label.setMouseTracking(True)
+        self.horizontalScrollBar().valueChanged.connect(lambda _v: label.update())
+
+    def _zeichen_x(self, block, pos, dx):
+        lay = block.layout()
+        if lay is None or lay.lineCount() == 0:
+            return None
+        return lay.lineAt(0).cursorToX(pos)[0] + dx
+
+    def _spalten(self):
+        """x-Stellen (Viewport) der Linien vor dB, DT, Freq, Nachricht und Entfernung sowie Liste der
+        sichtbaren Zeilen [(oben, unten, [x …])]."""
+        from PyQt5.QtGui import QFontMetricsF
+        cw = QFontMetricsF(self.char_font).horizontalAdvance("0")
+        dl = self.document().documentLayout()
+        hx, vy = self.horizontalScrollBar().value(), self.verticalScrollBar().value()
+        hoehe = self.viewport().height()
+        blk = self.cursorForPosition(self.viewport().rect().topLeft()).block()
+        zeilen, fest, nachricht, dist = [], None, None, {}
+        n = 0
+        while blk.isValid() and n < 400:
+            n += 1
+            r = dl.blockBoundingRect(blk)
+            oben = r.top() - vy
+            if oben > hoehe:
+                break
+            text = blk.text()
+            if self._ZEILE_RE.match(text):
+                dx = r.left() - hx
+                xs = [self._zeichen_x(blk, p, dx) for p in self.SPALTEN_GRENZEN]
+                if None not in xs:
+                    xs = [x + cw / 2.0 for x in xs]          # mitten in die Leerstelle zwischen den Feldern
+                    if fest is None:
+                        fest = xs
+                        nachricht = self._zeichen_x(blk, self.SPALTE_NACHRICHT, dx)
+                    m = self._DIST_RE.search(text)
+                    if m:
+                        xd = self._zeichen_x(blk, m.start(), dx)
+                        if xd is not None:
+                            xd -= cw / 2.0
+                            xs = xs + [xd]
+                            k = round(xd)
+                            vor = text[:m.start()]           # Fahne (Bild + schmales Leerzeichen) zählt nicht als Zeichen
+                            sp_d = len(vor) - vor.count("\ufffc") - vor.count("\u2009")
+                            dist[k] = (dist.get(k, (0, sp_d))[0] + 1, sp_d)
+                    zeilen.append((oben, r.bottom() - vy, xs, blk.blockFormat().background()))
+            blk = blk.next()
+        if fest is None:                                    # keine Zeile zu sehen: aus der Schriftbreite
+            x0 = self.document().documentMargin() - hx
+            fest = [x0 + p * cw + cw / 2.0 for p in self.SPALTEN_GRENZEN]
+            nachricht = x0 + self.SPALTE_NACHRICHT * cw
+        xd = max(dist, key=lambda k: dist[k][0]) if dist else None
+        return {"fest": fest, "nachricht": nachricht, "dist": xd, "dist_spalte": dist[xd][1] if dist else None,
+                "zeilen": zeilen, "cw": cw}
+
+    def _linien_farbe(self, pinsel=None):
+        """Dunkle Linie auf hellem Grund, helle auf dunklem – je Zeile nach ihrer Hintergrundfarbe."""
+        if pinsel is not None and pinsel.style() != Qt.NoBrush:
+            grund = pinsel.color()
+        else:
+            grund = self.viewport().palette().color(QPalette.Base)
+        return QColor(0, 0, 0, 85) if grund.lightness() > 110 else QColor(255, 255, 255, 95)
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if not self.spalten_linien():
+            return
+        from PyQt5.QtGui import QPainter, QPen
+        from PyQt5.QtCore import QLineF
+        sp = self._spalten()
+        p = QPainter(self.viewport())
+        for oben, unten, xs, pinsel in sp["zeilen"]:
+            p.setPen(QPen(self._linien_farbe(pinsel), 1))
+            for x in xs:
+                p.drawLine(QLineF(x, oben, x, unten))
+        if self._zieh:                                        # Linie wird gerade verschoben: Führungslinie
+            p.setPen(QPen(QColor("#1e6fff"), 2, Qt.DashLine))
+            x = self._zieh["x"]
+            p.drawLine(QLineF(x, 0, x, self.viewport().height()))
+        p.end()
+        kopf = getattr(self, "_kopf", None)
+        if kopf is not None:
+            kopf.update()
+
+    ZIEH_TIPP = ("Linie vor „Entfernung“ mit der Maus nach links oder rechts ziehen: Ab dieser Stelle stehen\n"
+                 "die Entfernungen in allen Zeilen untereinander. Doppelklick auf die Linie: wieder wie vorher.")
+
+    def _zieh_grenzen(self, x):
+        """Nicht in die Nachricht hinein und rechts so viel Platz, dass „[12345 km 123°]“ noch in die Zeile passt."""
+        z = self._zieh
+        return max(z["min"], min(x, self.viewport().width() - 17 * z["cw"]))
+
+    def _kopf_maus(self, label, e):
+        """Linie vor „Entfernung“ im Spaltenkopf verschieben (die anderen Spalten haben feste Breiten)."""
+        from PyQt5.QtCore import QPoint
+        dx = label.mapFromGlobal(self.viewport().mapToGlobal(QPoint(0, 0))).x()
+        t = e.type()
+        if t == QEvent.Leave:
+            if not self._zieh:
+                label.unsetCursor()
+            return False
+        x = e.pos().x() - dx                                  # in Koordinaten der Liste
+        if self._zieh:
+            if t == QEvent.MouseMove:
+                self._zieh["x"] = self._zieh_grenzen(x)
+                label.update()
+                self.viewport().update()
+                return True
+            if t == QEvent.MouseButtonRelease:
+                self._zieh["x"] = self._zieh_grenzen(x)
+                z, self._zieh = self._zieh, None
+                label.unsetCursor()
+                neu = z["spalte"] + int(round((z["x"] - z["x0"]) / z["cw"]))
+                if neu != z["spalte"] and self.app is not None:
+                    self.app.dist_spalte_setzen(max(self.SPALTE_NACHRICHT + 8, min(neu, 160)))
+                label.update()
+                self.viewport().update()
+                return True
+            return False
+        sp = self._spalten()
+        nah = sp["dist"] is not None and abs(x - sp["dist"]) <= 5
+        if t == QEvent.MouseMove:
+            if nah:
+                label.setCursor(Qt.SplitHCursor)
+                label.setToolTip(self.ZIEH_TIPP)
+            else:
+                label.unsetCursor()
+                label.setToolTip("")
+            return False
+        if t == QEvent.MouseButtonDblClick and nah and self.app is not None:
+            self.app.dist_spalte_setzen(0)
+            return True
+        if t == QEvent.MouseButtonPress and e.button() == Qt.LeftButton and nah and sp["dist_spalte"] is not None:
+            self._zieh = {"x0": sp["dist"], "x": sp["dist"], "spalte": sp["dist_spalte"], "cw": sp["cw"],
+                          "min": (sp["nachricht"] or 0) + 8 * sp["cw"]}
+            label.setCursor(Qt.SplitHCursor)
+            return True
+        return False
+
+    def _kopf_malen(self, label):
+        from PyQt5.QtGui import QPainter, QPen
+        from PyQt5.QtCore import QPoint, QRectF, QLineF
+        try:
+            from dxm_i18n import tr
+        except Exception:
+            tr = str
+        sp = self._spalten()
+        dx = label.mapFromGlobal(self.viewport().mapToGlobal(QPoint(0, 0))).x()
+        p = QPainter(label)
+        p.setFont(label.font())
+        farbe = label.palette().color(QPalette.WindowText)
+        h = label.height()
+        grenzen = [dx + x for x in sp["fest"]]
+        links = [dx + self.document().documentMargin() - self.horizontalScrollBar().value()] + grenzen
+        titel = ["UTC", "dB", "DT", "Freq"]
+        p.setPen(farbe)
+        for i, t in enumerate(titel):
+            p.drawText(QRectF(links[i], 0, links[i + 1] - links[i], h), Qt.AlignCenter, t)
+        x_n = dx + (sp["nachricht"] if sp["nachricht"] is not None else grenzen[-1] + sp["cw"])
+        p.drawText(QRectF(x_n, 0, max(10.0, label.width() - x_n), h), Qt.AlignVCenter | Qt.AlignLeft, tr("Nachricht"))
+        striche = list(grenzen)
+        if self._zieh:
+            sp["dist"] = self._zieh["x"]
+        if sp["dist"] is not None:
+            x_d = dx + sp["dist"]
+            striche.append(x_d)
+            a = self.app
+            km = a is None or a.cfg_bool("showDistance")
+            az = a is not None and a.cfg_bool("showAzimuth")
+            t = "Entfernung · Richtung" if km and az else ("Richtung" if az else "Entfernung")
+            p.drawText(QRectF(x_d + sp["cw"] / 2.0, 0, max(10.0, label.width() - x_d), h),
+                       Qt.AlignVCenter | Qt.AlignLeft, tr(t))
+        c = QColor(farbe)
+        c.setAlpha(110)
+        p.setPen(QPen(c, 1))
+        for x in striche:
+            p.drawLine(QLineF(x, 2, x, h - 2))
+        p.end()
 
     def loadResource(self, typ, url):
         """Fahnen („flag:de“) immer liefern – nach Löschen/Leeren sind die eingebetteten Bilder sonst weg."""
@@ -869,7 +1077,11 @@ class DisplayText(QTextBrowser):
             bg, fg = QColor("#b91c1c"), QColor("#ffffff")
         # Entfernung / Richtung wie WSJT-X („Entfernung/Azimut in Nachrichten mit Locator anzeigen“)
         dist = app.distance_text(dx_call, dx_grid)
-        if dist:
+        spalte = int(app.E.m.get("DistSpalte", 0) or 0)       # mit der Maus im Spaltenkopf verschoben
+        if dist and spalte > 0:
+            m = message.rstrip()
+            message = m + " " * max(1, spalte - len(m)) + "[" + dist + "]"
+        elif dist:
             if app.cfg_bool("AlignDistanceAzimuth"):
                 a1, a2 = app.cfg_int("AlignSteps", 0), app.cfg_int("AlignSteps2", 0)
                 if app.cfg_bool("DXCCEntity", True):

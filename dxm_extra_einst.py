@@ -326,6 +326,10 @@ class Reiter(QScrollArea):
         self.fahnespalte = QCheckBox("Fahnen in einer Reihe untereinander (vor der Nachricht statt vor dem Rufzeichen)")
         self.fahnespalte.setChecked(bool(m.get("FahneSpalte", True)))
         f.addRow(self.fahnespalte)
+        self.spaltenlinien = QCheckBox("Senkrechte Linien zwischen den Spalten (UTC, dB, DT, Freq, Nachricht, Entfernung) "
+                                       "und die Spaltennamen darüber")
+        self.spaltenlinien.setChecked(bool(m.get("SpaltenLinien", True)))
+        f.addRow(self.spaltenlinien)
         lay.addWidget(g)
 
         # --- Uhrzeit ---
@@ -502,9 +506,10 @@ class Reiter(QScrollArea):
         for mi in (15, 30, 60, 120, 360, 1440):
             self.psk_min.addItem(("%d Minuten" % mi) if mi < 60 else ("1 Stunde" if mi == 60 else "%d Stunden" % (mi // 60)), mi)
         self.psk_min.setCurrentIndex(max(0, self.psk_min.findData(int(m.get("PSKMinuten", 0) or 0) if m.get("PSKMinutenV2") else 0)))
-        self.psk_min.setToolTip("So lange bleiben die Stationen, die dich laut PSK Reporter gehört haben, auf der Karte.\n"
-                                "„wie Alter“: gezählt ab der neuesten Meldung, weil PSK Reporter 5-10 Minuten verzögert liefert.\n"
-                                "Bei 5 Min. siehst du also die letzten 5 Minuten, die PSK Reporter schon kennt.")
+        self.psk_min.setToolTip("So lange bleiben die Stationen, die dich laut PSK Reporter gehört haben, auf der Karte,\n"
+                                "gezählt ab jetzt. „wie Alter“: dieselbe Zeit wie „Alter“ auf der Karte.\n"
+                                "PSK Reporter liefert 5-10 Minuten verzögert – bei kurzem „Alter“ bleiben daher nur wenige\n"
+                                "Stationen übrig. Wer mehr sehen will, stellt hier z. B. 15 oder 30 Minuten ein.")
         f.addRow("PSK Reporter auf der Karte:", self.psk_min)
         self.psk_hoerer = QCheckBox("PSK Reporter: auch Hörer/SDRs ohne Rufzeichen zeigen (z. B. „WESSEX“, „SWL-HOWA“)")
         self.psk_hoerer.setChecked(bool(m.get("PSKHoerer", False)))
@@ -516,6 +521,22 @@ class Reiter(QScrollArea):
         self.log73 = QCheckBox("Automatisch ins Logbuch, sobald ich oder die Gegenstation 73 / RR73 sendet (ohne Rückfrage)")
         self.log73.setChecked(bool(m.get("Log73", True)))
         f.addRow(self.log73)
+        self.rpt_versuche = QComboBox()
+        self.rpt_versuche.addItem("nie (wie WSJT-X, bis der Tx-Wächter stoppt)", 0)
+        for n in (3, 4, 5, 6, 8):
+            self.rpt_versuche.addItem("nach %d Aussendungen ohne Antwort" % n, n)
+        self.rpt_versuche.setCurrentIndex(max(0, self.rpt_versuche.findData(int(m.get("RapportVersuche", 3) or 0))))
+        self.rpt_versuche.setToolTip("Gilt für Tx1, Tx2 und Tx3:\n"
+                                     "Rufst du eine Station mit Tx1 und sie antwortet nach so vielen Anrufen nicht,\n"
+                                     "geht Tx aus (Tx1 bleibt gewählt, „Tx aktivieren“ ruft wieder so oft).\n"
+                                     "Bekommt die Gegenstation deinen Rapport nicht mit (sie wiederholt immer wieder\n"
+                                     "ihren Locator oder ihren Rapport), wird das QSO nach so vielen Aussendungen\n"
+                                     "von Tx2 bzw. Tx3 aufgegeben: zurück auf CQ, Tx aus wie nach einem fertigen QSO.\n"
+                                     "Es wird kein 73 gesendet, weil das QSO nicht vollständig ist.\n"
+                                     "Ruft die Station danach weiter, antwortet das Programm ihr 10 Minuten lang\n"
+                                     "nicht von selbst (Doppelklick auf ihre Zeile geht weiterhin).\n"
+                                     "Wait & Pounce und Hound haben eigene Regeln.")
+        f.addRow("QSO aufgeben:", self.rpt_versuche)
         self.smeter = QComboBox()
         for code, text in (("unten", "unten angedockt (unter „Automatik“)"), ("fenster", "schwebendes Fenster"),
                            ("dx", "unter DX Call (statt Datum/Uhrzeit)"), ("aus", "aus")):
@@ -675,6 +696,7 @@ class Reiter(QScrollArea):
         m["FalseDecodes"] = self.falsch.isChecked()
         m["LandNebenCall"] = self.landneben.isChecked()
         m["FahneSpalte"] = self.fahnespalte.isChecked()
+        m["SpaltenLinien"] = self.spaltenlinien.isChecked()
         m["AnzeigeStil"] = self.anzeige.currentData()
         m["KarteStil"] = self.stil.currentData()
         m["KarteGrau"], m["KarteZeiten"], m["KarteNamen"] = self.grau.isChecked(), self.zeiten.isChecked(), self.namen.isChecked()
@@ -686,6 +708,7 @@ class Reiter(QScrollArea):
             QTimer.singleShot(300, lambda c=neu_sprache: self.app.sprache(c))
         m["ArchivAn"] = self.archiv.isChecked()
         m["Log73"] = self.log73.isChecked()
+        m["RapportVersuche"] = self.rpt_versuche.currentData()
         m["RxNurMich"] = self.rxnurmich.isChecked()
         m["SofortAntworten"] = self.sofort.isChecked()
         m["AnruferMinuten"] = self.anrufer_min.value()

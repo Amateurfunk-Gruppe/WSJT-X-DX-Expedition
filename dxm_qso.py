@@ -111,6 +111,7 @@ class SendeSteuerung:
             getattr(self, "txb%d" % i).setStyleSheet(gruen)          # Knöpfe „Tx 1“ … „Tx 6“ grün
             getattr(self, "txb%d" % i).clicked.connect(lambda _=False, n=i: self._jetzt(n))
             getattr(self, "txrb%d" % i).toggled.connect(lambda an, n=i: an and self._naechste(n))
+            getattr(self, "txrb%d" % i).clicked.connect(lambda _=False, n=i: self._von_hand(n))
         self.autoButton.setCheckable(True)
         self.autoButton.toggled.connect(self._auto_umgeschaltet)
         self.tuneButton.setCheckable(True)
@@ -630,10 +631,28 @@ class SendeSteuerung:
                 log("Auto-Seq: nächste Nachricht Tx%d (%s), DX %s" % (n, wer, self.dxCallEntry.text().strip()))
             except Exception:
                 pass
+        if n == 1 and getattr(self, "ntx", None) != 1:
+            self._rufe = ("", 0)                # neuer Anlauf: Anrufe neu zählen
         self.ntx = n
+        if n in (1, 6) and self.qso:
+            for k in ("rpt_raus", "rpt_mal", "rpt_art"):
+                self.qso.pop(k, None)           # neuer Anlauf: Rapport darf wieder dem SNR folgen
         if getattr(self, "empfang", None):      # QSO-Stand für die AP-Dekodierung (wie WSJT-X)
             self.empfang.setzen({"fortschritt": self.qso_fortschritt()})
         getattr(self, "txrb%d" % n).setChecked(True)
+
+    def _von_hand(self, n):
+        """Punkt in der Spalte „Nächste“ angeklickt (oder Strg+Zahl): im Log kenntlich machen."""
+        dx = self.dxCallEntry.text().strip().upper()
+        try:
+            from dxmonitor import log
+            log("Tx%d von Hand gewählt (Spalte „Nächste“), DX %s" % (n, dx))
+        except Exception:
+            pass
+        q = self.qso or {}
+        if n == 2 and dx and q.get("call") == dx and q.get("rst_rcvd"):
+            self.status("%s hat dir schon den Rapport %s geschickt. Als Nächstes ist Tx3 üblich (R + dein Rapport)."
+                        % (dx, q["rst_rcvd"]), 15000)
 
     def _jetzt(self, n):
         """Knopf „Tx n“: diese Nachricht ab sofort (wie WSJT-X on_txbN_clicked)."""
@@ -689,6 +708,7 @@ class SendeSteuerung:
     def _auto_umgeschaltet(self, an):
         self._benutzer()
         if an:
+            self._rufe = ("", 0)                # Tx wieder an: Anrufe neu zählen
             self.autoButton.setStyleSheet("QPushButton:checked {color:#000000; background-color:#ff0000; border-style:outset;"
                                           " border-width:1px; border-radius:5px; border-color:black; min-width:5em; padding:3px;}")
 
@@ -805,6 +825,43 @@ class SendeSteuerung:
             if self.cfg_bool("73TxDisable", True):
                 self.autoButton.setChecked(False)
                 return
+        # Keine Antwort: nach so vielen Anrufen (Tx1) bzw. Rapporten (Tx2/Tx3) aufhören statt endlos weiter.
+        # Entschieden wird erst, wenn die Dekodierung der vorigen Periode da ist – seine Antwort kommt oft 1–3 s spät.
+        grenze = int(self.E.m.get("RapportVersuche", 3) or 0)
+        if grenze and self.ntx in (1, 2, 3):
+            dx = self.dxCallEntry.text().strip().upper()
+            q = self.qso or {}
+            if self.ntx == 1:
+                rufe = getattr(self, "_rufe", ("", 0))
+                pounce = jagd is not None and getattr(jagd, "ruft_seit", None)     # Wait & Pounce: eigene Regeln
+                mal = rufe[1] if (rufe[0] == dx and not self.hound_an() and not pounce) else 0
+            else:
+                mal = q.get("rpt_mal", 0) if q.get("call") == dx else 0
+            if dx and mal >= grenze:
+                fertig = abs(float(getattr(self, "_dekodiert_t0", -1.0) or -1.0) - (per - 1) * plen) < 0.5
+                if not fertig and t < 4.0 * plen / 15.0:
+                    return                      # noch auf die Dekodierung der vorigen Periode warten
+                try:
+                    from dxmonitor import log
+                except Exception:
+                    log = None
+                if self.ntx == 1:
+                    if log:
+                        log("Auto-Seq: %s hat auf %d Anrufe nicht geantwortet – Tx aus" % (dx, mal))
+                    self.status("%s hat auf %d Anrufe nicht geantwortet – Tx aus (Einstellungen: „QSO aufgeben“)."
+                                % (dx, mal), 20000)
+                    self._rufe = ("", 0)
+                    self.autoButton.setChecked(False)
+                    return
+                if log:
+                    log("Auto-Seq: %s hat meinen Rapport %d-mal nicht bestätigt – QSO aufgegeben" % (dx, mal))
+                self.status("%s hat deinen Rapport %d-mal nicht bestätigt – QSO aufgegeben (Einstellungen: „QSO aufgeben“)."
+                            % (dx, mal), 20000)
+                self.__dict__.setdefault("_aufgegeben", {})[basis_call(dx)] = time.time()
+                self._naechste(6)
+                if self.cfg_bool("73TxDisable", True):
+                    self.autoButton.setChecked(False)
+                    return
         if self.hound_an():
             if not self.dxCallEntry.text().strip():
                 self._warum("Hound: erst die Fox übernehmen (DX Call fehlt)")
@@ -889,6 +946,8 @@ class SendeSteuerung:
             if self.qso and self.qso.get("call") == dx:
                 self.qso["rst_sent"] = self.report()
             return
+        if self.qso and self.qso.get("call") == dx and self.qso.get("rpt_raus"):
+            return                              # schon gesendet: bei Wiederholungen derselbe Rapport (wie WSJT-X)
         t_snr = getattr(self, "_snr_von", {}).get(dx)
         if not dx or not t_snr or jetzt - t_snr[0] > 120:
             return
@@ -1028,6 +1087,7 @@ class SendeSteuerung:
         w = _woerter(teil)
         if len(w) >= 3 and basis_call(w[0]) == dx and (RPT_RE.match(w[2]) or RRPT_RE.match(w[2])):
             self.qso["rst_sent"] = w[2].lstrip("R")
+            self.qso["rpt_raus"] = True         # ab jetzt bleibt der Rapport für dieses QSO gleich
 
     # ---------- SWR in der Statusleiste ----------
     SWR_TIPP = ("SWR vom Funkgerät (über CAT), gemessen beim Senden und beim Abstimmen (Tune).\n"
@@ -1131,13 +1191,35 @@ class SendeSteuerung:
         letzte = w[-1] if w else ""
         if letzte == "RR73" and len(w) >= 2 and w[0] != "CQ":
             self._rr73_mal = getattr(self, "_rr73_mal", 0) + 1
+        # Anruf (Tx1): hintereinander gesendete Anrufe an dieselbe Station zählen
+        if (getattr(self, "_tx_ntx", None) == 1 and len(w) >= 2 and w[0] != "CQ" and letzte not in ("RR73", "RRR", "73")
+                and not RPT_RE.match(letzte) and not RRPT_RE.match(letzte)):
+            dx = self.dxCallEntry.text().strip().upper()
+            alt = getattr(self, "_rufe", ("", 0))
+            self._rufe = (dx, alt[1] + 1 if alt[0] == dx else 1)
+        # Rapport (Tx2) bzw. R+Rapport (Tx3) an die Gegenstation: gleiche Nachricht hintereinander zählen
+        if (len(w) >= 3 and ";" not in gesendet and self.qso and (RPT_RE.match(letzte) or RRPT_RE.match(letzte))
+                and basis_call(w[0]) == basis_call(self.qso.get("call", ""))):
+            art = 3 if RRPT_RE.match(letzte) else 2
+            self.qso["rpt_mal"] = self.qso.get("rpt_mal", 0) + 1 if self.qso.get("rpt_art") == art else 1
+            self.qso["rpt_art"] = art
         # nach 73 bzw. RR73: loggen (AutoLog / PromptToLog) und Tx aus (73TxDisable)
         if letzte in ("73", "RR73") and len(w) >= 2 and w[0] != "CQ":
             if not self.qso and len(w) >= 2 and basis_call(w[0]) == basis_call(self.dxCallEntry.text()):
                 self._qso_beginnen()
             if self.qso and self.qso["call"] not in self._geloggt:
-                frage = False if self.E.m.get("Log73", True) else (self.cfg_bool("PromptToLog") and not self.cfg_bool("AutoLog"))
-                self.qso_loggen(frage=frage)
+                if self.E.m.get("Log73", True) and not self.qso.get("rst_rcvd"):
+                    # 73 gesendet, aber von ihm kam nie ein Rapport: kein vollständiges QSO, nicht von selbst loggen
+                    try:
+                        from dxmonitor import log
+                        log("QSO mit %s nicht automatisch geloggt: kein Rapport empfangen" % self.qso["call"])
+                    except Exception:
+                        pass
+                    self.status("QSO mit %s nicht ins Logbuch: von ihm kam kein Rapport. Wenn es doch gültig war: "
+                                "„QSO loggen“." % self.qso["call"], 20000)
+                else:
+                    frage = False if self.E.m.get("Log73", True) else (self.cfg_bool("PromptToLog") and not self.cfg_bool("AutoLog"))
+                    self.qso_loggen(frage=frage)
             if letzte == "73" and self.cfg_bool("73TxDisable", True):
                 self.autoButton.setChecked(False)
                 self._naechste(6)
@@ -1198,6 +1280,8 @@ class SendeSteuerung:
         auto = self.cbAutoSeq.isChecked()
         if not auto:
             return
+        if self.ntx == 6 and time.time() - getattr(self, "_aufgegeben", {}).get(basis_call(his), 0) < 600:
+            return                              # gerade aufgegeben: 10 Min. nicht von selbst neu anfangen
         if his != dx:
             # jemand antwortet auf mein CQ
             if self.ntx == 6 and (rest == "" or GRID4_RE.match(rest) or RPT_RE.match(rest)) and self.autoButton.isChecked():
@@ -1232,6 +1316,20 @@ class SendeSteuerung:
                 self._naechste(6)
                 if self.cfg_bool("73TxDisable", True):
                     self.autoButton.setChecked(False)
+        elif RRPT_RE.match(rest) and self.ntx == 1:
+            # „R-13“, obwohl ich noch mit Tx1 rufe und noch keinen Rapport gesendet habe: das kann er so
+            # nicht schicken – meist eine unsichere Dekodierung von „-13“. Tx3 (R + mein Rapport) passt in
+            # beiden Fällen, RR73 wäre ohne meinen Rapport kein gültiges QSO.
+            self.qso["rst_rcvd"] = rest[1:]
+            try:
+                from dxmonitor import log
+                log("Auto-Seq: %s von %s, aber noch kein Rapport gesendet – als Rapport %s gewertet"
+                    % (rest, his, rest[1:]))
+            except Exception:
+                pass
+            self.rapport_setzen(d["snr"])
+            self.genStdMsgs(schritt=False)
+            self._naechste(3)
         elif RRPT_RE.match(rest):
             self.qso["rst_rcvd"] = rest[1:]
             self._rr73_mal = 0                  # er hat mein RR73 nicht gehört / neuer Anlauf
@@ -1240,8 +1338,10 @@ class SendeSteuerung:
             self.qso["rst_rcvd"] = rest
             # Wie WSJT-X: unser Rapport („R-xx“) ist das SNR, mit dem wir ihn gerade hören –
             # nicht der Wert, der noch im Feld „Rapport“ stand (oft -15).
-            self.rapport_setzen(d["snr"])
-            self.genStdMsgs(schritt=False)
+            # Wiederholt er seinen Rapport, nachdem meiner schon raus ist, bleibt meiner gleich.
+            if not self.qso.get("rpt_raus"):
+                self.rapport_setzen(d["snr"])
+                self.genStdMsgs(schritt=False)
             self._naechste(3)
         elif (rest == "" or GRID4_RE.match(rest)) and self.ntx in (1, 6):
             self.rapport_setzen(d["snr"])
@@ -1344,6 +1444,7 @@ class SendeSteuerung:
                 n = 2
         self.qso = None
         self._qso_beginnen()
+        self._rufe = ("", 0)
         if n >= 3 and len(w) >= 3:
             self.qso["rst_rcvd"] = w[2].lstrip("R") if w[2] not in ("RRR", "RR73") else ""
         self._naechste(n)

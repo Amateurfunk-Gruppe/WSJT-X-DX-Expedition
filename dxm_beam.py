@@ -25,6 +25,7 @@ import dxm_cty
 HIER = os.path.dirname(os.path.abspath(__file__))
 ERDE_HALB = 20015.1            # km vom QTH bis zum Gegenpunkt (halber Erdumfang)
 RAHMEN = 24                    # Breite des rechteckigen Gradrahmens am Rand (beim Hineinzoomen)
+RING = 26                      # Breite des Gradrings um den Globus (runde Karte)
 
 # Öffnungswinkel (−3 dB, horizontal) typischer Yagis – Richtwerte, je nach Bauart etwas anders
 ANTENNEN = [(2, 70), (3, 64), (4, 56), (5, 50), (6, 46), (7, 42), (8, 38)]
@@ -167,8 +168,9 @@ class Azimut(QWidget):
         return QRectF(self.rect()).adjusted(RAHMEN, RAHMEN, -RAHMEN, -RAHMEN)
 
     def voll(self):
-        """Hineingezoomt: die Karte füllt das ganze Rechteck, die Grad stehen zusätzlich am Rahmen."""
-        return self.zoom > 1.0001
+        """Hineingezoomt oder „Fenster füllen“: die Karte füllt das ganze Fenster, Grad am Fensterrand
+        und (wenn eingeschaltet) der Gradring um den Standort darüber. Ganz heraus: runder Globus mit Ring."""
+        return self.fuellen or self.zoom > 1.0001
 
     def reichweite(self, c, R):
         """Wie weit Strahlen, Keule und Ringe vom Mittelpunkt aus reichen müssen."""
@@ -280,7 +282,15 @@ class Azimut(QWidget):
                                                                          self.reiter.cbAntenne.currentText()), oben=True, fett=True))
             if self.reiter.lbInfo.text():
                 texte.append(self._schrift_kasten(p, F, self.reiter.lbInfo.text(), oben=False))
-        self._gradrahmen(p, c, F, texte)            # Grad am rechteckigen Rand, mit kurzem und langem Weg
+        if self.voll():
+            if self.reiter.cbRing.isChecked():      # Gradring bleibt am Rand der Karte und wächst beim Zoomen mit
+                p.save()
+                p.setClipRect(self.innen())
+                self._gradkreis(p, c, R * self.zoom, F, mit_marken=False)
+                p.restore()
+            self._gradrahmen(p, c, F, texte)        # Grad und Marken am Fensterrand
+        else:
+            self._gradkreis(p, c, R, F, texte)      # runde Karte: Grad rundherum direkt am Globus
 
     def _schrift_kasten(self, p, F, text, oben=True, fett=False):
         """Text oben bzw. unten links in der Kartenfläche, auf halbdurchsichtigem Grund."""
@@ -299,7 +309,7 @@ class Azimut(QWidget):
         p.drawText(rect.adjusted(6, 0, -4, 0), Qt.AlignLeft | Qt.AlignVCenter, fm.elidedText(text, Qt.ElideRight, int(b - 10)))
         return rect
 
-    def _gradrahmen(self, p, c, F, frei_halten=()):
+    def _gradrahmen(self, p, c, F, frei_halten=(), mit_marken=True):
         """Grad zusätzlich rechteckig am äußeren Rand: wo der Strahl vom QTH den Rahmen trifft (beim Hineinzoomen)."""
         i = self.innen()
         aussen = QPainterPath()
@@ -345,24 +355,7 @@ class Azimut(QWidget):
                     continue
                 belegt.append(rect)
                 p.drawText(rect, Qt.AlignCenter, text)
-        # Marken am Rahmen: Beam (gold), DX kurzer Weg (rot) und langer Weg (rot, hohl),
-        # beim Zeigen auf eine Station deren kurzer und langer Weg (gelb) – jeweils mit Gradzahl
-        marken = []
-        call, pos = self.dx_ziel()
-        if pos:
-            az = dxm_cty.dist_az(self._heim(), pos)[1]
-            marken += [(az, QColor("#e11d48"), True, "SP %d°" % (round(az) % 360)),
-                       ((az + 180) % 360, QColor("#e11d48"), False, "LP %d°" % (round(az + 180) % 360))]
-        s = self.hover
-        if s is not None and self.reiter.karte.pos(s):
-            az = dxm_cty.dist_az(self._heim(), self.reiter.karte.pos(s))[1]
-            marken += [(az, QColor("#ffe14d"), True, "SP %d°" % (round(az) % 360)),
-                       ((az + 180) % 360, QColor("#ffe14d"), False, "LP %d°" % (round(az + 180) % 360))]
-        import dxm_i18n
-        if self.reiter.rotor_dreht():               # Rotor unterwegs: Ziel hohl in Gold
-            marken.append((self.reiter.soll(), QColor("#ffb000"), False, dxm_i18n.tr("Ziel %d°" % self.reiter.soll())))
-        marken.append((self.reiter.richtung(), QColor("#ffb000"), True,
-                       dxm_i18n.tr(("Rotor %d°" if self.reiter.rotor_live() else "Beam %d°") % round(self.reiter.richtung()))))
+        marken = self._marken() if mit_marken else []
         p.setFont(QFont("Segoe UI", 8, QFont.Bold))
         fm = p.fontMetrics()
         schilder = list(frei_halten)                # Überschrift und Info nicht überdecken
@@ -390,11 +383,96 @@ class Azimut(QWidget):
                     break
                 rect.translate(-nx * (h + 2) if seite in ("oben", "unten") else -nx * (b + 2), -ny * (h + 2))
             schilder.append(rect)
-            p.setPen(QPen(farbe, 1.5) if not voll else QPen(QColor(0, 0, 0, 120), 1))
-            p.setBrush(QColor(20, 20, 20, 210) if not voll else farbe)
-            p.drawRoundedRect(rect, 4, 4)
-            p.setPen(farbe if not voll else QColor("#111111"))
-            p.drawText(rect, Qt.AlignCenter, text)
+            self._schild_zeichnen(p, rect, farbe, voll, text)
+
+    def _schild_zeichnen(self, p, rect, farbe, voll, text):
+        p.setPen(QPen(farbe, 1.5) if not voll else QPen(QColor(0, 0, 0, 120), 1))
+        p.setBrush(QColor(20, 20, 20, 210) if not voll else farbe)
+        p.drawRoundedRect(rect, 4, 4)
+        p.setPen(farbe if not voll else QColor("#111111"))
+        p.drawText(rect, Qt.AlignCenter, text)
+
+    def _gradkreis(self, p, c, R, F, frei_halten=(), mit_marken=True):
+        """Gradring immer direkt am Rand der Karte (Gegenpunkt-Kreis, Radius R): rund am Globus, hineingezoomt
+        wächst er mit der Karte nach außen. Marken (kurzer und langer Weg, Beam) nur bei der runden Karte."""
+        innen_r, aussen_r = R, R + RING
+        ring = QPainterPath()
+        ring.addEllipse(c, aussen_r, aussen_r)
+        loch = QPainterPath()
+        loch.addEllipse(c, innen_r, innen_r)
+        p.setPen(Qt.NoPen)
+        p.setBrush(F["ring"])
+        p.drawPath(ring.subtracted(loch))
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(F["strich"], 1))
+        p.drawEllipse(c, innen_r, innen_r)
+        p.drawEllipse(c, aussen_r, aussen_r)
+        for w in range(360):
+            a = math.radians(w)
+            sx, sy = math.sin(a), -math.cos(a)
+            lang = 8 if w % 10 == 0 else (5 if w % 5 == 0 else 3)
+            p.setPen(QPen(F["strich"], 1.2 if w % 10 == 0 else 0.8))
+            p.drawLine(QPointF(c.x() + sx * innen_r, c.y() + sy * innen_r),
+                       QPointF(c.x() + sx * (innen_r + lang), c.y() + sy * (innen_r + lang)))
+        p.setFont(QFont("Segoe UI", 8))
+        fm = p.fontMetrics()
+        p.setPen(F["ring_text"])
+        r_text = innen_r + 8 + (RING - 8) / 2.0
+        schritt = 5 if 2 * math.pi * r_text / 72 >= fm.horizontalAdvance("355°") + 8 else 10
+        for w in range(0, 360, schritt):
+            a = math.radians(w)
+            text = "%d°" % w
+            b, h = fm.horizontalAdvance(text) + 2, fm.height()
+            mx, my = c.x() + math.sin(a) * r_text, c.y() - math.cos(a) * r_text
+            p.drawText(QRectF(mx - b / 2, my - h / 2, b, h), Qt.AlignCenter, text)
+        if not mit_marken:
+            return
+        # Marken: Dreieck im Ring, Schild mit der Gradzahl innen am Kreis
+        p.setFont(QFont("Segoe UI", 8, QFont.Bold))
+        fm = p.fontMetrics()
+        schilder = list(frei_halten)
+        for az, farbe, voll, text in self._marken():
+            a = math.radians(az)
+            sx, sy = math.sin(a), -math.cos(a)
+            qx, qy = -sy, sx
+            spitze = QPointF(c.x() + sx * (innen_r - 1), c.y() + sy * (innen_r - 1))
+            basis = QPointF(c.x() + sx * (innen_r + 12), c.y() + sy * (innen_r + 12))
+            dreieck = QPolygonF([spitze, QPointF(basis.x() + qx * 7, basis.y() + qy * 7),
+                                 QPointF(basis.x() - qx * 7, basis.y() - qy * 7)])
+            p.setPen(QPen(farbe if not voll else QColor(0, 0, 0, 160), 2.0 if not voll else 1))
+            p.setBrush(farbe if voll else Qt.NoBrush)
+            p.drawPolygon(dreieck)
+            b, h = fm.horizontalAdvance(text) + 10, fm.height() + 2
+            abstand = 6 + abs(sx) * b / 2 + abs(sy) * h / 2
+            rect = QRectF(0, 0, b, h)
+            for _ in range(8):                      # nicht übereinander: ein Stück weiter nach innen
+                rect.moveCenter(QPointF(c.x() + sx * (innen_r - abstand), c.y() + sy * (innen_r - abstand)))
+                if not any(rect.intersects(x) for x in schilder):
+                    break
+                abstand += h + 2
+            schilder.append(rect)
+            self._schild_zeichnen(p, rect, farbe, voll, text)
+
+    def _marken(self):
+        """Beam (gold), DX kurzer Weg (rot) und langer Weg (rot, hohl), beim Zeigen auf eine Station deren
+        kurzer und langer Weg (gelb), mit Rotor das Ziel – jeweils (Richtung, Farbe, gefüllt, Text)."""
+        marken = []
+        call, pos = self.dx_ziel()
+        if pos:
+            az = dxm_cty.dist_az(self._heim(), pos)[1]
+            marken += [(az, QColor("#e11d48"), True, "SP %d°" % (round(az) % 360)),
+                       ((az + 180) % 360, QColor("#e11d48"), False, "LP %d°" % (round(az + 180) % 360))]
+        s = self.hover
+        if s is not None and self.reiter.karte.pos(s):
+            az = dxm_cty.dist_az(self._heim(), self.reiter.karte.pos(s))[1]
+            marken += [(az, QColor("#ffe14d"), True, "SP %d°" % (round(az) % 360)),
+                       ((az + 180) % 360, QColor("#ffe14d"), False, "LP %d°" % (round(az + 180) % 360))]
+        import dxm_i18n
+        if self.reiter.rotor_dreht():               # Rotor unterwegs: Ziel hohl in Gold
+            marken.append((self.reiter.soll(), QColor("#ffb000"), False, dxm_i18n.tr("Ziel %d°" % self.reiter.soll())))
+        marken.append((self.reiter.richtung(), QColor("#ffb000"), True,
+                       dxm_i18n.tr(("Rotor %d°" if self.reiter.rotor_live() else "Beam %d°") % round(self.reiter.richtung()))))
+        return marken
 
     def _netz(self, p, c, R, F):
         """Entfernungsringe und Richtungsstrahlen."""
@@ -707,6 +785,13 @@ class Azimut(QWidget):
         self.fuellen = True
         self.update()
 
+    def rund(self):
+        """Ganze Welt als Globus mit Gradring."""
+        self.fuellen = False
+        self.zoom = 1.0
+        self.reiter.zoom_gemerkt(self.zoom)
+        self.update()
+
     def zoom_faktor(self, f):
         if self.fuellen:
             self.zoom = self.fuell_zoom()
@@ -777,6 +862,9 @@ class BeamAnsicht(QWidget):
     def welt(self):
         self.azimutal.welt()
 
+    def rund(self):
+        self.azimutal.rund()
+
 
 class BeamReiter(QWidget):
     """Reiter „Beam“: Leiste mit Beam-Richtung und Antenne, darunter die Azimutalkarte."""
@@ -833,10 +921,22 @@ class BeamReiter(QWidget):
         self.btFenster = QPushButton("Großes Fenster")
         self.btFenster.setToolTip("Die Karte zusätzlich in einem eigenen, frei vergrößerbaren Fenster zeigen")
         self.btFenster.clicked.connect(self.fenster_zeigen)
+        self.btRund = QPushButton("Rund")
+        self.btRund.setToolTip("Ganze Welt als Globus mit Gradring.\n"
+                               "Mit dem Mausrad hineinzoomen: die Karte breitet sich über das ganze Fenster aus.")
+        self.btRund.clicked.connect(self._rund)
+        leiste.addWidget(self.btRund)
         self.btWelt = QPushButton("Fenster füllen")
-        self.btWelt.setToolTip("Zoom zurück: die Karte füllt das Fenster.\nMit dem Mausrad heraus siehst du die ganze Welt (rund).")
+        self.btWelt.setToolTip("Die Karte füllt das ganze Fenster, die Grad stehen am Fensterrand.\n"
+                               "Mit dem Mausrad ganz heraus wird sie wieder rund.")
         self.btWelt.clicked.connect(self._ganze_welt)
         leiste.addWidget(self.btWelt)
+        self.cbRing = QCheckBox("Gradring")
+        self.cbRing.setChecked(bool(m.get("BeamGradring", True)))
+        self.cbRing.setToolTip("Gradring am Rand der Karte – beim Hineinzoomen wächst er mit der Karte nach außen.\n"
+                               "Aus: hineingezoomt nur die Grad am Fensterrand.")
+        self.cbRing.toggled.connect(self._geaendert)
+        leiste.addWidget(self.cbRing)
         leiste.addWidget(self.btFenster)
         self.lbInfo = QLabel("")
         self.lbInfo.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # langer Text darf abgeschnitten werden
@@ -1152,6 +1252,7 @@ class BeamReiter(QWidget):
         m["BeamPraefixe"] = self.cbPraefix.isChecked()
         a = self.ansicht.azimutal
         m["BeamZoom2"] = None if a.fuellen else round(a.zoom, 3)
+        m["BeamGradring"] = self.cbRing.isChecked()
         self.app.E.speichern()
 
     def zoom_gemerkt(self, z):
@@ -1160,6 +1261,11 @@ class BeamReiter(QWidget):
     def _ganze_welt(self):
         for a in self.karten():
             a.welt()
+        self._speichern_uhr.start()
+
+    def _rund(self):
+        for a in self.karten():
+            a.rund()
         self._speichern_uhr.start()
 
     def _auf_dx(self):

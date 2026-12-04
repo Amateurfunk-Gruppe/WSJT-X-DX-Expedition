@@ -85,7 +85,7 @@ FUNKTIONEN = [
         "Filter „gehört“ von 5 Minuten bis 24 Stunden, „nur aktuelles Band“, Graulinie",
         "DX-Expeditionen: goldener Stern mit pulsierendem Ring, Schild „DX“ mit Gegenstation und Land, immer obenauf und auch im QSO und bei „nur CQ“ sichtbar; Leiste oben links mit allen gehörten Expeditionen – Klick springt hin",
         "Animierte Funkwellen (ein/aus)",
-        "PSK Reporter: wo du gehört wurdest, Knopf „Aktualisieren“ (höchstens alle 5 Minuten), richtet sich nach „Alter“ ab der neuesten Meldung oder eigenem Zeitraum, Anzeige ob eigene Spots gesendet werden, Hörer ohne Rufzeichen ausblendbar",
+        "PSK Reporter: wo du gehört wurdest, Knopf „Aktualisieren“ (höchstens alle 5 Minuten), richtet sich nach „Alter“ (ab jetzt) oder eigenem Zeitraum, Anzeige ob eigene Spots gesendet werden, Hörer ohne Rufzeichen ausblendbar",
         "Gearbeitet: alle Länder aus dem Logbuch umrandet – gelb gearbeitet, grün bestätigt, auch je Band",
         "Knöpfe Als Bild, Alle zeigen, Welt und Reset",
         "Karte groß im eigenen Fenster (Knopf ⛶): maximierbar, F11 = Vollbild, schließen = zurück in den Reiter",
