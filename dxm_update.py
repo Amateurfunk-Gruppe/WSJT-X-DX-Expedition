@@ -29,6 +29,7 @@ import shutil
 import ssl
 import sys
 import threading
+import time
 import urllib.request
 
 from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
@@ -151,19 +152,87 @@ def anwenden(info, fortschritt=None):
             raise RuntimeError("Datei %s kam beschädigt an – es wurde nichts ersetzt." % pfad)
         geladen.append((pfad, ziel, daten))
     sicherung = os.path.join(HIER, "_update_sicherung", "v" + info["hier"])
-    for pfad, ziel, daten in geladen:
-        if os.path.exists(ziel):
-            s = os.path.join(sicherung, pfad)
-            os.makedirs(os.path.dirname(s), exist_ok=True)
-            shutil.copy2(ziel, s)
-        os.makedirs(os.path.dirname(ziel), exist_ok=True)
-        tmp = ziel + ".neu"
-        with open(tmp, "wb") as f:
-            f.write(daten)
-        os.replace(tmp, ziel)
+    erledigt = []                       # (ziel, gesicherte Kopie oder None) – für das Zurücksetzen
+    try:
+        for pfad, ziel, daten in geladen:
+            s = None
+            if os.path.exists(ziel):
+                s = os.path.join(sicherung, pfad)
+                os.makedirs(os.path.dirname(s), exist_ok=True)
+                shutil.copy2(ziel, s)
+            os.makedirs(os.path.dirname(ziel), exist_ok=True)
+            tmp = ziel + ".neu"
+            with open(tmp, "wb") as f:
+                f.write(daten)
+            _ersetzen(tmp, ziel)
+            erledigt.append((ziel, s))
+    except Exception as e:
+        # nie einen halben Stand zurücklassen: schon ersetzte Dateien wiederherstellen
+        for ziel, s in reversed(erledigt):
+            try:
+                if s:
+                    shutil.copy2(s, ziel + ".neu")
+                    _ersetzen(ziel + ".neu", ziel)
+                else:
+                    os.remove(ziel)
+            except Exception:
+                pass
+        for _, ziel, _ in geladen:
+            try:
+                os.remove(ziel + ".neu")
+            except OSError:
+                pass
+        raise RuntimeError("%s\n\nEs wurde nichts geändert – das Programm ist auf dem bisherigen Stand." % e)
     if fortschritt:
         fortschritt(len(holen), len(holen), "")
     return [p for p, _, _ in geladen]
+
+
+def _ersetzen(tmp, ziel):
+    """Datei ersetzen – auch wenn sie unter Windows gerade benutzt wird.
+    Ein laufendes Programm (z. B. der Decoder, der jede Periode kurz startet) lässt sich nicht
+    überschreiben, wohl aber umbenennen: Die alte Datei wird dann zu „….alt“ und beim nächsten
+    Programmstart gelöscht. Hält ein Virenscanner die Datei kurz fest, wird einige Sekunden lang
+    erneut versucht."""
+    letzter, beiseite = None, None
+    for versuch in range(20):
+        try:
+            os.replace(tmp, ziel)
+            return
+        except PermissionError as e:
+            letzter = e
+            if os.path.exists(ziel):
+                alt = ziel + ".alt"
+                try:
+                    if os.path.exists(alt):
+                        os.remove(alt)
+                except OSError:
+                    alt = "%s.alt%d" % (ziel, versuch)
+                try:
+                    os.replace(ziel, alt)
+                    beiseite = alt
+                    continue                  # Platz ist frei – gleich noch einmal
+                except OSError:
+                    pass
+            time.sleep(0.5)
+    if beiseite and not os.path.exists(ziel):     # alte Datei wieder an ihren Platz
+        try:
+            os.replace(beiseite, ziel)
+        except OSError:
+            pass
+    raise letzter
+
+
+def reste_entfernen():
+    """Beim Start: alte, beim Update beiseitegelegte Dateien (….alt) löschen, sobald sie frei sind."""
+    for wurzel, ordner, dateien in os.walk(HIER):
+        ordner[:] = [o for o in ordner if o not in (".git", "_update_sicherung", "__pycache__")]
+        for d in dateien:
+            if re.search(r"\.alt\d*$", d) or d.endswith(".neu"):
+                try:
+                    os.remove(os.path.join(wurzel, d))
+                except OSError:
+                    pass
 
 
 def neu_starten(fenster):
@@ -289,6 +358,7 @@ class Updater(QObject):
         self.bote.fertig.connect(self._ergebnis)
         self._von_hand = False
         self._laeuft = False
+        threading.Thread(target=reste_entfernen, daemon=True).start()
         if app.E.m.get("UpdateBeimStart", True):
             QTimer.singleShot(8000, lambda: self.pruefen(False))
 
