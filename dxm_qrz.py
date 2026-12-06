@@ -160,6 +160,10 @@ class QrzLogbuch(QObject):
             self.cfg["Offset"] = os.path.getsize(self.pfad) if os.path.isfile(self.pfad) else 0
             self.E.speichern()
 
+    def _amateurfunk(self, recs):
+        """Ohne CB-Funk (11 m) und ohne QSOs mit einem anderen eigenen Rufzeichen (z. B. CB-Rufzeichen)."""
+        return [r for r in recs if dxm_log.amateurfunk(r, self.rufzeichen)]
+
     # ---------- Log beobachten ----------
     def _log_pruefen(self):
         if not self.pfad or not os.path.isfile(self.pfad):
@@ -185,7 +189,7 @@ class QrzLogbuch(QObject):
         self.E.speichern()
         for rec in dxm_log.adif_records(fertig_text):
             self.neues_qso.emit(rec)
-            if self.automatisch():
+            if self.automatisch() and dxm_log.amateurfunk(rec, self.rufzeichen):
                 self.q.put(("insert", rec, None))
 
     # ---------- Aufträge ----------
@@ -197,7 +201,7 @@ class QrzLogbuch(QObject):
             self.meldung.emit("QRZ.com: kein Log gefunden.")
             return 0
         with open(self.pfad, encoding="utf-8", errors="replace") as f:
-            recs = list(dxm_log.adif_records(f.read()))
+            recs = self._amateurfunk(dxm_log.adif_records(f.read()))
         self.q.put(("alle", recs, None))
         return len(recs)
 
@@ -208,11 +212,11 @@ class QrzLogbuch(QObject):
             return 0, 0
         with open(self.pfad, "rb") as f:
             roh = f.read()
-        alle = len(list(dxm_log.adif_records(roh.decode("utf-8", errors="replace"))))
+        alle = len(self._amateurfunk(dxm_log.adif_records(roh.decode("utf-8", errors="replace"))))
         ab = int(self.cfg.get("ExportOffset", 0))
         if ab > len(roh):
             ab = 0
-        neu = len(list(dxm_log.adif_records(roh[ab:].decode("utf-8", errors="replace")))) if ab else alle
+        neu = len(self._amateurfunk(dxm_log.adif_records(roh[ab:].decode("utf-8", errors="replace")))) if ab else alle
         return alle, neu
 
     def exportieren(self, ziel, nur_neue):
@@ -226,7 +230,7 @@ class QrzLogbuch(QObject):
             i = text.lower().find("<eoh>")
             if i >= 0:
                 text = text[i + 5:]
-        recs = list(dxm_log.adif_records(text))
+        recs = self._amateurfunk(dxm_log.adif_records(text))
         kopf = "WSJT-X DX Expedition ADIF Export für QRZ.com\n<adif_ver:5>3.1.4 <programid:20>WSJT-X DX Expedition <eoh>\n"
         with open(ziel, "w", encoding="utf-8", newline="\n") as f:
             f.write(kopf)

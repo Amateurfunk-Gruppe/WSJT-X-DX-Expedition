@@ -243,8 +243,15 @@ class UdpSchnittstelle(QObject):
 
     # ---------- Eingehend ----------
     def _lesen(self):
-        while self.sock.hasPendingDatagrams():
+        for _ in range(500):                    # nie endlos, auch wenn der Socket weiter „etwas da“ meldet
+            if not self.sock.hasPendingDatagrams():
+                break
             daten, _, _ = self.sock.readDatagram(self.sock.pendingDatagramSize())
+            if not daten:
+                # Windows: Hört auf der eingestellten UDP-Adresse kein Programm zu (z. B. kein JTAlert/GridTracker),
+                # meldet das System nach jedem gesendeten Paket „Port nicht erreichbar“ als leeres Paket. Das ist
+                # kein Fehler und gehört nicht ins Protokoll.
+                continue
             try:
                 self._auswerten(bytes(daten))
             except Exception as e:

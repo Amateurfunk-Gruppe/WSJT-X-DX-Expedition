@@ -93,6 +93,10 @@ class Cloudlog(QObject):
     def senden(self, rec, zwingen=False):
         if not (zwingen or self.an()):
             return
+        import dxm_log
+        if not dxm_log.amateurfunk(rec):                 # CB-Funk (11 m) gehört nicht ins Amateurfunk-Logbuch
+            self.meldung.emit("Cloudlog: QSO mit %s ist CB-Funk (11 m) – nicht gesendet." % rec.get("CALL", ""))
+            return
         daten = {"key": self.key(), "station_profile_id": self.cfg.get("Station") or "1", "type": "adif",
                  "string": _adif(rec)}
         basis = self.cfg.get("URL", "")

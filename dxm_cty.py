@@ -286,6 +286,66 @@ def locator_abweichung(cty, call, grid):
     return km
 
 
+import threading as _threading
+_CALL3 = {"daten": None, "mtime": None, "geprueft": 0.0}
+_CALL3_SPERRE = _threading.Lock()
+
+
+def call3_vorladen():
+    """CALL3.TXT im Hintergrund einlesen (dauert etwa eine Drittelsekunde), damit die erste Prüfung nicht hakt."""
+    _threading.Thread(target=call3_locator, args=("",), daemon=True).start()
+
+
+def call3_locator(call):
+    """Locator (4-stellig) aus CALL3.TXT – der Liste aktiver Digimode-Stationen von WSJT-X (über 200 000
+    Rufzeichen, Einstellungen → Dateien). None, wenn das Rufzeichen dort nicht steht. Liest die Datei beim
+    ersten Mal und wieder, wenn sie neu heruntergeladen wurde."""
+    import time as _t
+    with _CALL3_SPERRE:
+        return _call3_holen(call, _t.time())
+
+
+def _call3_holen(call, jetzt):
+    c3 = _CALL3
+    if c3["daten"] is None or jetzt - c3["geprueft"] > 60:
+        c3["geprueft"] = jetzt
+        try:
+            import dxm_dateien
+            pfad = dxm_dateien.CALL3
+            mt = os.path.getmtime(pfad)
+        except Exception:
+            pfad, mt = None, None
+        if c3["daten"] is None or mt != c3["mtime"]:
+            daten = {}
+            if pfad:
+                try:
+                    with open(pfad, encoding="latin-1") as f:
+                        for z in f:
+                            if z.startswith("//"):
+                                continue
+                            t = z.split(",", 2)
+                            if len(t) >= 2 and t[0]:
+                                daten[t[0].strip().upper()] = t[1].strip().upper()[:4]
+                except Exception:
+                    daten = {}
+            c3["daten"], c3["mtime"] = daten, mt
+    return (c3["daten"] or {}).get((call or "").strip("<>").upper())
+
+
+def call3_passt(call, grid):
+    """Steht das Rufzeichen in CALL3.TXT – und, wenn ein Locator dekodiert wurde, liegt er höchstens
+    300 km neben dem dort eingetragenen? Dann ist die Dekodierung echt."""
+    g3 = call3_locator(call)
+    if g3 is None:
+        return False
+    if not grid or not g3:
+        return True
+    a, b = grid_to_ll(grid), grid_to_ll(g3)
+    if not a or not b:
+        return True
+    return dist_az(a, b)[0] <= 300
+
+
 def phantom_anrufer(cty, call, grid=""):
     """Ruft mich jemand, den es so kaum geben kann? Typisch für Falschdekodierungen mit dem eigenen
     Rufzeichen vorne – der Decoder setzt es bei schwachen Signalen ein und rät den Rest:
@@ -294,6 +354,8 @@ def phantom_anrufer(cty, call, grid=""):
     c = (call or "").strip("<>").upper()
     if not c or not cty or "." in c or "/MM" in c or "/AM" in c:
         return False
+    if call3_passt(c, grid):
+        return False                        # laut CALL3.TXT gibt es die Station mit diesem Locator
     if not cty.lookup(c):
         return True
     return bool(grid) and locator_falsch(cty, c, grid)

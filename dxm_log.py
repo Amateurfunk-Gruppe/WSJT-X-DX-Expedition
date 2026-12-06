@@ -19,6 +19,35 @@ def adif_records(text):
             yield d
 
 
+# 11-m-Band (CB-Funk): zwischen 12 m (bis 24,99 MHz) und 10 m (ab 28 MHz) liegt kein Amateurfunkband.
+CB_VON, CB_BIS = 25.0, 28.0
+
+
+def kern_rufzeichen(call):
+    """Rufzeichen ohne Vorsatz und Zusatz: EA8/DN9REH/P -> DN9REH."""
+    teile = [t for t in (call or "").upper().strip().split("/") if t]
+    return max(teile, key=len) if teile else ""
+
+
+def amateurfunk(rec, mein_call=""):
+    """Gehört das QSO zu den Amateurfunk-Diensten (LoTW, DCL, eQSL, Club Log, QRZ.com, Cloudlog)?
+    Nein bei CB-Funk (11-m-Band) und wenn das eigene Rufzeichen im QSO ein anderes ist als mein_call
+    (z. B. das CB-Rufzeichen). Ohne eigenes Rufzeichen im QSO zählt es als eigenes."""
+    if (rec.get("BAND") or "").strip().lower() == "11m":
+        return False
+    try:
+        f = float(rec.get("FREQ") or 0)
+        if CB_VON <= f < CB_BIS:
+            return False
+    except ValueError:
+        pass
+    mein = kern_rufzeichen(mein_call)
+    eigen = rec.get("STATION_CALLSIGN") or rec.get("OPERATOR") or ""
+    if mein and eigen and kern_rufzeichen(eigen) != mein:
+        return False
+    return True
+
+
 class LogBook:
     def __init__(self, cty):
         self.cty = cty

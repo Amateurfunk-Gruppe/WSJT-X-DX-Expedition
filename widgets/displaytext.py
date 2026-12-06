@@ -316,6 +316,13 @@ class DisplayText(QTextBrowser):
         if not block.isValid():
             return
         text = block.text()
+        try:
+            from dxmonitor import log
+            welches = "Rx-Frequenz" if self.app is not None and self is getattr(self.app, "decodedTextBrowser2", None) \
+                else "Bandaktivität"
+            log("Zeile von Hand gelöscht (%s): %s" % (welches, " ".join(text.replace("\ufffc", "").split())))
+        except Exception:
+            pass
         doc = self.document()
         cur = QTextCursor(doc)
         if block.blockNumber() > 0:

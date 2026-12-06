@@ -52,6 +52,11 @@ class Logbuch(QWidget):
         self.ohne_cb.setToolTip("Einträge auf 26,9–27,5 MHz (CB-Funk) nicht zeigen und nicht mitzählen")
         self.ohne_cb.setChecked(bool(self.app.E.m.get("LogOhneCB", True)))
         self.ohne_cb.toggled.connect(lambda an: (self.app.E.m.__setitem__("LogOhneCB", an), self.zeigen()))
+        self.cb_weg = QPushButton("CB-QSOs löschen …")
+        self.cb_weg.setToolTip("Alle CB-Funk-QSOs (11 m) und QSOs mit einem anderen eigenen Rufzeichen (z. B. dem\n"
+                               "CB-Rufzeichen) aus dem Log löschen. Vorher wird eine Sicherung angelegt.")
+        self.cb_weg.clicked.connect(self.cb_loeschen)
+        self.cb_weg.hide()
         self.weg = QPushButton("Löschen …")
         self.weg.setToolTip("Markierte QSOs aus dem Log löschen (vorher wird eine Sicherung angelegt)")
         self.weg.clicked.connect(self.loeschen)
@@ -81,6 +86,7 @@ class Logbuch(QWidget):
             z.addWidget(QLabel(t))
             z.addWidget(c)
         z.addWidget(self.ohne_cb)
+        z.addWidget(self.cb_weg)
         z.addStretch(1)
         for b in (self.plus, self.weg, neu, exp, up, druck):
             z.addWidget(b)
@@ -123,6 +129,7 @@ class Logbuch(QWidget):
         recs, _ = dxm_export.lesen(pfad)
         self.qsos = [self._aufbereiten(r) for r in recs if r.get("CALL")]
         self.geladen = True
+        self.cb_weg.setVisible(bool(self._nicht_amateurfunk()))
         self._filter_fuellen()
         self.zeigen()
         if pfad:
@@ -137,6 +144,8 @@ class Logbuch(QWidget):
             return
         self.qsos.append(self._aufbereiten(rec))
         self._filter_fuellen()
+        if self.qsos[-1]["cb"]:
+            self.cb_weg.show()
         self.zeigen()
 
     def _aufbereiten(self, r):
@@ -400,6 +409,49 @@ class Logbuch(QWidget):
         self.laden()
         if n:
             QMessageBox.information(self, "Logbuch", "%d QSO(s) gelöscht.\n\nSicherung der vorigen Log-Datei:\n%s" % (n, gesichert))
+
+    def _nicht_amateurfunk(self):
+        """CB-Funk (11 m) und QSOs mit einem anderen eigenen Rufzeichen als dem Amateurfunk-Rufzeichen."""
+        import dxm_log
+        mein = getattr(self.app, "my_call", "") or ""
+        return [x for x in self.qsos if x["cb"] or not dxm_log.amateurfunk(x["r"], mein)]
+
+    def cb_loeschen(self):
+        from PyQt5.QtWidgets import QMessageBox
+        import dxm_logdatei
+        weg = sorted(self._nicht_amateurfunk(), key=lambda x: x["datum"] + x["zeit"])
+        if not weg:
+            QMessageBox.information(self, "Logbuch", "Im Log sind keine CB-QSOs.")
+            self.cb_weg.hide()
+            return
+        eigene = sorted({(x["r"].get("STATION_CALLSIGN") or x["r"].get("OPERATOR") or "").upper() for x in weg} - {""})
+        namen = []
+        for x in weg:
+            d = x["datum"]
+            namen.append("%s  %s  %-10s %s %s" % ("%s.%s.%s" % (d[6:8], d[4:6], d[:4]) if len(d) == 8 else d,
+                                                  "%s:%s" % (x["zeit"][:2], x["zeit"][2:4]), x["call"],
+                                                  x["band"] or (("%.3f MHz" % x["mhz"]) if x["mhz"] else ""), x["mode"]))
+        liste = "\n".join(namen[:12]) + ("\n… und %d weitere" % (len(namen) - 12) if len(namen) > 12 else "")
+        mein = getattr(self.app, "my_call", "") or ""
+        if QMessageBox.question(
+                self, "CB-QSOs löschen",
+                "Diese %d QSO(s) endgültig aus deinem Log löschen?\n\n"
+                "Es sind CB-Funk-QSOs (11 m)%s.%s\n\n%s\n\n"
+                "Die Log-Datei wird geändert (auch für WS). Vorher wird eine Sicherung angelegt."
+                % (len(weg),
+                   " bzw. QSOs mit dem eigenen Rufzeichen %s" % ", ".join(eigene) if eigene else "",
+                   " Deine QSOs als %s bleiben." % mein if mein else "", liste),
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        try:
+            n, gesichert = self.app.log_loeschen([dxm_logdatei.schluessel(x["r"]) for x in weg])
+        except Exception as ex:
+            QMessageBox.warning(self, "Logbuch", "Löschen hat nicht geklappt:\n\n%s" % ex)
+            return
+        self.laden()
+        if n:
+            QMessageBox.information(self, "Logbuch", "%d CB-QSO(s) gelöscht.\n\nSicherung der vorigen Log-Datei:\n%s"
+                                    % (n, gesichert))
 
     def _plus_menue(self):
         m = QMenu(self)

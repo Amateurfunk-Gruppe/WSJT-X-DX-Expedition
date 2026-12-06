@@ -68,7 +68,7 @@ FUNKTIONEN = [
         "Rechte Maustaste: QRZ.com, als DX-Expedition eintragen oder entfernen, QSO ins Logbuch eintragen",
         "Einzelne Zeilen in Bandaktivität / Rx-Frequenz löschen: Rechtsklick „Diese Zeile löschen“ oder Zeile anklicken und Entf",
         "DX-Expeditionen dunkelrot, fett, Rufzeichen golden und „★ DX-Expedition“ am Zeilenende – auch bei „CQ only“ sichtbar",
-        "Phantom-Anrufer (dein Rufzeichen vorne, dahinter Rufzeichen ohne Land oder Locator weit neben dem Land) lila und kursiv mit „? vermutlich falsch dekodiert“ – kein Alarm, nicht auf der Karte, keine automatische Antwort",
+        "Phantom-Anrufer (dein Rufzeichen vorne, dahinter Rufzeichen ohne Land oder Locator weit neben dem Land – außer die Station steht mit diesem Locator in CALL3.TXT) lila und kursiv mit „? vermutlich falsch dekodiert“ – kein Alarm, nicht auf der Karte, keine automatische Antwort",
     ]),
     ("Wasserfall und Spektrum", [
         "Rufzeichen im Wasserfall anklickbar: Klick = Rx dorthin, Doppelklick = QSO beginnen",

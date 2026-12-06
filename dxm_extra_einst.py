@@ -484,8 +484,8 @@ class Reiter(QScrollArea):
         self.bandweg = QCheckBox("Beim Wechsel auf ein anderes Band alles Gehörte aus der Anzeige nehmen")
         self.bandweg.setChecked(bool(m.get("BandWechselLoeschen", True)))
         f.addRow(self.bandweg)
-        self.rxnurmich = QCheckBox("Rx-Frequenz (rechts): nur Stationen, die mich rufen, und meine Gegenstation "
-                                   "(aus = wie WSJT-X, zusätzlich alles auf der Rx-Frequenz ±10 Hz)")
+        self.rxnurmich = QCheckBox("Rx-Frequenz (rechts): nur Stationen, die mich rufen (aus = wie WSJT-X, "
+                                   "zusätzlich alles auf der Rx-Frequenz ±10 Hz und die Gegenstation)")
         self.rxnurmich.setChecked(bool(m.get("RxNurMich", True)))
         f.addRow(self.rxnurmich)
         self.sofort = QCheckBox("Anruf auf mein CQ sofort beantworten: läuft mein nächstes CQ schon, wird es in den "

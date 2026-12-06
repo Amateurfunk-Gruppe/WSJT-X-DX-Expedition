@@ -264,6 +264,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self._archiv_uhr = QTimer(self)
         self._archiv_uhr.timeout.connect(self.archiv_speichern)
         self._archiv_uhr.start(60 * 1000)                    # jede Minute sichern (auch bei Absturz fast nichts weg)
+        dxm_cty.call3_vorladen()                              # CALL3.TXT für die Prüfung auf Falschdekodierungen
         self._cq_uhr = QTimer(self)                           # „nur CQ“: abgelaufene CQ auch ohne eigenen Decoder entfernen
         self._cq_uhr.timeout.connect(lambda: time.time() - getattr(self, "_cq_neu_t", 0) > 20 and self._cq_aufraeumen())
         self._cq_uhr.start(15 * 1000)
@@ -1236,6 +1237,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
                     from dxm_qso import basis_call
                     t0 = "%s %s " % (basis_call(dx), basis_call(my))
                     msgs[3:] = [t0 + rr, t0 + "73"]
+            if self.gruss_an():
+                msgs[4] = self.gruss_text()        # „Gruß statt 73“ (Kasten Automatik)
             for i, m in enumerate(msgs, 1):
                 w = getattr(self, "tx%d" % i)
                 if hasattr(w, "setCurrentText"):
@@ -1613,14 +1616,18 @@ class MainWindow(QMainWindow, SendeSteuerung):
     def _zeile_rechts(self, d, band, line):
         my = self.my_call
         to_me = my and my in d["msg"].replace("<", " ").replace(">", " ").split()
-        # Rechts wie in WSJT-X: Zeilen bei der Rx-Frequenz (±10 Hz) und Nachrichten an mich.
-        # Zusätzlich die Gegenstation aus „DX Call“ – aber nur, solange mit ihr gerade ein QSO läuft
-        # (Tx eingeschaltet oder QSO noch nicht im Log). Sonst tauchte jede einmal angeklickte oder
-        # schon gearbeitete Station immer wieder rechts auf.
-        # Einstellung „RxNurMich“ (Vorgabe an): nur wer mich ruft und meine Gegenstation – nicht jeder,
-        # der zufällig auf der Rx-Frequenz CQ ruft. Aus: wie WSJT-X (zusätzlich alles bei Rx ±10 Hz).
-        bei_rx = abs(d["df"] - self.rx_freq) <= 10 and not self.E.m.get("RxNurMich", True)
-        if bei_rx or to_me or self._qso_partner_zeile(d["msg"]):
+        # Einstellung „RxNurMich“ (Vorgabe an): rechts stehen nur Nachrichten, die mein Rufzeichen enthalten,
+        # also wer mich ruft bzw. mit mir im QSO ist. Was die Gegenstation an andere sendet (ihr CQ, ihr QSO
+        # mit einer anderen Station), gehört nicht dazu – das steht links in der Bandaktivität.
+        # Aus: wie WSJT-X – zusätzlich alles bei der Rx-Frequenz (±10 Hz) und die Gegenstation aus „DX Call“,
+        # solange mit ihr ein QSO läuft (Tx eingeschaltet oder QSO noch nicht im Log).
+        if to_me:
+            zeigen = True
+        elif self.E.m.get("RxNurMich", True):
+            zeigen = False
+        else:
+            zeigen = abs(d["df"] - self.rx_freq) <= 10 or self._qso_partner_zeile(d["msg"])
+        if zeigen:
             self.decodedTextBrowser2.displayDecodedText(line, d, band, self.mode)
 
     # ---------- Menü Filter: auf diesem Band gearbeitete Stationen ausblenden (wie WSJT-X Improved) ----------

@@ -33,6 +33,81 @@ RRPT_RE = re.compile(r"^R[+-]\d\d$")
 GRID4_RE = re.compile(r"^[A-R]{2}\d\d$")
 
 
+FREITEXT_ZEICHEN = set(" 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+-./?")
+
+
+def gruss_bereinigen(text):
+    """FT8-Freitext: Großbuchstaben, erlaubte Zeichen, höchstens 13 Zeichen."""
+    t = "".join(c for c in str(text or "").upper() if c in FREITEXT_ZEICHEN)
+    return " ".join(t.split())[:13]
+
+
+_RUF_RE = re.compile(r"^<?[A-Z0-9/]*[0-9][A-Z0-9/]*>?$")
+
+
+def _ist_ruf(w):
+    w = w.strip()
+    return 3 <= len(w.strip("<>")) <= 11 and bool(_RUF_RE.match(w)) and any(c.isalpha() for c in w)
+
+
+def ist_standard(msg):
+    """Grob wie pack77 in WSJT-X: Ist das eine Standardnachricht (Rufzeichen + Locator/Rapport …)? Sonst ist es
+    FT8-Freitext und darf höchstens 13 Zeichen haben."""
+    t = " ".join((msg or "").upper().split())
+    if not t or ";" in t:
+        return True                             # Doppel-Nachricht „A RR73; B <C> -08“
+    w = t.split()
+    ende = lambda x: (GRID4_RE.match(x) or RPT_RE.match(x) or RRPT_RE.match(x) or x in ("RRR", "RR73", "73"))
+    if w[0] in ("CQ", "QRZ", "DE"):
+        r = w[1:]
+        if r and (r[0].isdigit() and len(r[0]) == 3 or (r[0].isalpha() and len(r[0]) <= 4 and not _ist_ruf(r[0]))):
+            r = r[1:]                           # CQ DX / CQ POTA / CQ 145
+        return 1 <= len(r) <= 2 and _ist_ruf(r[0]) and (len(r) == 1 or bool(GRID4_RE.match(r[1])))
+    if len(w) == 2:
+        return _ist_ruf(w[0]) and _ist_ruf(w[1])
+    if len(w) == 3:
+        return _ist_ruf(w[0]) and _ist_ruf(w[1]) and bool(ende(w[2]))
+    if len(w) == 4 and w[2] == "R":
+        return _ist_ruf(w[0]) and _ist_ruf(w[1]) and bool(GRID4_RE.match(w[3]))
+    return len(w) >= 4 and _ist_ruf(w[0]) and _ist_ruf(w[1])     # Contest-Nachrichten u. Ä.
+
+
+def freitext_kuerzen(msg):
+    """Freitext auf 13 Zeichen kürzen – an Wortgrenzen statt mitten im Wort („RK4FF MERRY“ statt „RK4FF MERRY X“)."""
+    t = " ".join((msg or "").split())
+    if ist_standard(t) or len(t) <= 13:
+        return t
+    raus = ""
+    for x in t.split():
+        neu = (raus + " " + x).strip()
+        if len(neu) > 13:
+            break
+        raus = neu
+    return raus or t[:13]
+
+
+def gruss_einpassen(call, gruss):
+    """Rufzeichen + Gruß in 13 Zeichen: ganz, ohne Leerzeichen, dann vorne Wörter weg („MERRY“),
+    dann hinten Wörter weg. Passt nichts: leer (dann normales 73)."""
+    w = gruss.split()
+    if not call or not w:
+        return ""
+    versuche = []
+    for i in range(len(w)):                     # vorne weglassen: MERRY XMAS 73 → XMAS 73 → 73
+        rest = w[i:]
+        versuche += [" ".join(rest), "".join(rest)]
+    for j in range(len(w) - 1, 0, -1):          # hinten weglassen: XMAS 73 → XMAS
+        rest = w[:j]
+        versuche += [" ".join(rest), "".join(rest)]
+    for g in versuche:
+        if g.isdigit():
+            continue                            # nur „73“ übrig: dann lieber das normale „CALL DN9REH 73“
+        t = "%s %s" % (call, g)
+        if len(t) <= 13:
+            return t
+    return ""
+
+
 def _woerter(msg):
     return msg.replace("<", "").replace(">", "").split()
 
@@ -112,6 +187,11 @@ class SendeSteuerung:
             getattr(self, "txb%d" % i).clicked.connect(lambda _=False, n=i: self._jetzt(n))
             getattr(self, "txrb%d" % i).toggled.connect(lambda an, n=i: an and self._naechste(n))
             getattr(self, "txrb%d" % i).clicked.connect(lambda _=False, n=i: self._von_hand(n))
+            feld = getattr(self, "tx%d" % i)
+            if hasattr(feld, "editTextChanged"):            # Tx5 ist eine Auswahlliste mit Eingabefeld
+                feld.editTextChanged.connect(lambda _t="", c=feld: c.lineEdit() and self._freitext_pruefen(c.lineEdit()))
+            elif hasattr(feld, "textChanged"):
+                feld.textChanged.connect(lambda _t="", f=feld: self._freitext_pruefen(f))
         self.autoButton.setCheckable(True)
         self.autoButton.toggled.connect(self._auto_umgeschaltet)
         self.tuneButton.setCheckable(True)
@@ -320,6 +400,67 @@ class SendeSteuerung:
         self.cqAnzahl.currentIndexChanged.connect(
             lambda _: (self.E.m.__setitem__("CQAnzahl", self.cqAnzahl.currentData()), setattr(self, "_cq_mal", 0)))
         f.addRow("CQ-Rufe:", self.cqAnzahl)
+        # Gruß statt 73 (z. B. zu Weihnachten): Freitext, in FT8 höchstens 13 Zeichen
+        from PyQt5.QtWidgets import QCheckBox as _CB, QHBoxLayout as _HB
+        from PyQt5.QtGui import QRegExpValidator
+        from PyQt5.QtCore import QRegExp
+        self.cbGruss = _CB()
+        self.cbGruss.setChecked(bool(self.E.m.get("GrussAn", False)))
+        self.leGruss = QLineEdit(self._gruss_wort())
+        self.leGruss.setMaxLength(13)
+        self.leGruss.setMinimumWidth(self.leGruss.fontMetrics().horizontalAdvance("MERRY XMAS 73") + 14)
+        self.labGrussZahl = QLabel("")                  # Zeichen der ganzen Nachricht, z. B. 13/13
+        self.leGruss.setValidator(QRegExpValidator(QRegExp(r"[A-Za-z0-9 +\-./?]*"), self.leGruss))
+        self.labGruss = QLabel("")                      # Rufzeichen der Gegenstation steht vorne
+        tipp = ("Haken gesetzt: Am Ende des QSO geht statt „RK4FF DN9REH 73“ das Rufzeichen der Gegenstation mit\n"
+                "diesem Gruß raus (Tx5).\n"
+                "Rufst du: nach seinem RR73. Rufst du CQ: nach seinem 73 einmal zusätzlich.\n"
+                "Danach wie nach einem 73: Tx aus bzw. zurück auf CQ. Das QSO ist da schon geloggt.\n"
+                "FT8-Freitext hat höchstens 13 Zeichen – die Zahl daneben zählt die ganze Nachricht mit.\n"
+                "Passt es nicht, kürzt das Programm: erst ohne Leerzeichen, dann vorne Wörter weg\n"
+                "(„RK4FF MERRY XMAS 73“ → „RK4FF XMAS 73“), dann hinten („UA4FEN XMAS73“ → „UA4FEN XMAS“).\n"
+                "Nur A–Z, 0–9, Leerzeichen und + - . / ?  Hinweis: Dein eigenes Rufzeichen ist in dieser\n"
+                "letzten Nachricht nicht enthalten.")
+        for w_ in (self.cbGruss, self.leGruss, self.labGruss):
+            w_.setToolTip(tipp)
+
+        def gruss_ruf(*_):
+            import dxm_i18n
+            dx = self.dxCallEntry.text().strip().upper()
+            self.labGruss.setText(dx if dx else dxm_i18n.tr("Rufz."))
+            self.labGruss.setStyleSheet("" if dx else "QLabel{color:#94a3b8}")
+            wort = self._gruss_wort()
+            beispiel = dx or "RK4FF"
+            ganz = "%s %s" % (beispiel, wort)
+            raus = gruss_einpassen(beispiel, wort)
+            n = len(ganz)
+            self.labGrussZahl.setText("%d/13" % n)
+            self.labGrussZahl.setStyleSheet("QLabel{color:%s; font-weight:bold}" % ("#16a34a" if n <= 13 else "#ea580c"))
+            self.labGrussZahl.setToolTip(dxm_i18n.tr("Gesendet wird: %s") % (raus or dxm_i18n.tr("normales 73 (Gruß passt nicht)"))
+                                         + ("" if dx else "\n" + dxm_i18n.tr("(Beispiel mit RK4FF – noch keine Gegenstation)")))
+        self.dxCallEntry.textChanged.connect(gruss_ruf)
+        gruss_ruf()
+
+        def gruss_geaendert(*_):
+            t = self.leGruss.text()
+            if t != t.upper():
+                pos = self.leGruss.cursorPosition()
+                self.leGruss.setText(t.upper())
+                self.leGruss.setCursorPosition(pos)
+            self.E.m["GrussAn"] = self.cbGruss.isChecked()
+            self.E.m["GrussText"] = gruss_bereinigen(self.leGruss.text())
+            gruss_ruf()                         # Zähler erst nach dem Speichern: sonst zählt er den alten Text
+            if self.dxCallEntry.text().strip():
+                self.genStdMsgs(schritt=False)  # Tx5 gleich mit dem Gruß bzw. wieder mit 73
+        self.cbGruss.toggled.connect(gruss_geaendert)
+        self.leGruss.textChanged.connect(gruss_geaendert)
+        reihe = _HB()
+        reihe.setContentsMargins(0, 0, 0, 0)
+        reihe.addWidget(self.cbGruss)
+        reihe.addWidget(self.labGruss)
+        reihe.addWidget(self.leGruss, 1)
+        reihe.addWidget(self.labGrussZahl)
+        f.addRow("Gruß statt 73:", reihe)
         # Auto-ALC: Haken an/aus und Ziel mit + / −
         from PyQt5.QtWidgets import QAbstractSpinBox, QCheckBox, QHBoxLayout, QSpinBox
         self.cbAutoALC = QCheckBox("an")
@@ -629,7 +770,7 @@ class SendeSteuerung:
     def _nachricht(self, n):
         w = getattr(self, "tx%d" % n)
         t = w.currentText() if hasattr(w, "currentText") else w.text()
-        return t.strip().upper()
+        return freitext_kuerzen(t.strip().upper())   # Freitext > 13 Zeichen: an Wortgrenzen kürzen
 
     def _naechste(self, n):
         if n != getattr(self, "ntx", None):
@@ -654,6 +795,24 @@ class SendeSteuerung:
         if getattr(self, "empfang", None):      # QSO-Stand für die AP-Dekodierung (wie WSJT-X)
             self.empfang.setzen({"fortschritt": self.qso_fortschritt()})
         getattr(self, "txrb%d" % n).setChecked(True)
+
+    def _freitext_pruefen(self, feld):
+        """Tx-Feld: Freitext über 13 Zeichen rot umranden und zeigen, was wirklich gesendet wird.
+        (Zustand als Qt-Eigenschaft am Feld – Python-Attribute gehen bei neu erzeugten Hüllen verloren.)"""
+        import dxm_i18n
+        t = " ".join(feld.text().upper().split())
+        zu_lang = bool(t) and not ist_standard(t) and len(t) > 13
+        war = bool(feld.property("dxmZuLang"))
+        if zu_lang:
+            if not war:
+                feld.setProperty("dxmStilVorher", feld.styleSheet() or "")
+                feld.setStyleSheet((feld.styleSheet() or "") + "QLineEdit{border:2px solid #ef4444;}")
+            feld.setToolTip(dxm_i18n.tr("Freitext hat %d Zeichen, FT8 sendet höchstens 13. Gesendet wird: %s")
+                            % (len(t), freitext_kuerzen(t)))
+        elif war:
+            feld.setStyleSheet(feld.property("dxmStilVorher") or "")
+            feld.setToolTip("")
+        feld.setProperty("dxmZuLang", zu_lang)
 
     def _von_hand(self, n):
         """Punkt in der Spalte „Nächste“ angeklickt (oder Strg+Zahl): im Log kenntlich machen."""
@@ -719,6 +878,21 @@ class SendeSteuerung:
             lab.setToolTip(self.WD_TIPP)
 
     # ---------- Tx aktivieren / anhalten / abstimmen ----------
+    def _gruss_wort(self):
+        """Der Gruß aus dem Feld (ohne Rufzeichen); ab Werk und statt der früheren Vorgaben „XMAS 73“."""
+        t = gruss_bereinigen(self.E.m.get("GrussText", "MERRY XMAS 73"))
+        return t or "MERRY XMAS 73"
+
+    def gruss_text(self):
+        """Ganze Nachricht: Rufzeichen der Gegenstation + Gruß, auf 13 Zeichen eingepasst („RK4FF XMAS 73“)."""
+        dx = self.dxCallEntry.text().strip().upper()
+        return gruss_bereinigen(gruss_einpassen(dx, self._gruss_wort()))
+
+    def gruss_an(self):
+        """„Gruß statt 73“ eingeschaltet und Text vorhanden (nur in FT8/FT4 sinnvoll)."""
+        return (bool(self.E.m.get("GrussAn", False)) and bool(self.gruss_text())
+                and getattr(self, "mode", "FT8") in ("FT8", "FT4", "FT2"))
+
     def _dx_besetzt_pruefen(self, d):
         """Ich rufe mit Tx1, und die gerufene Station funkt mit jemand anderem (Locator, Rapport oder RRR an ihn):
         sofort aufhören – auch eine schon laufende Aussendung. Beendet sie gerade ein QSO (RR73/73), wird
@@ -789,7 +963,7 @@ class SendeSteuerung:
         from PyQt5.QtGui import QColor
         try:
             uhr = time.strftime(ZEIT, time.gmtime(per * plen))
-            balken = "  ⏸ %s: %s · %s · %s UTC" % (dxm_i18n.tr("Pause"), dxm_i18n.tr("nur hören"), dxm_i18n.tr(grund), uhr)
+            balken = "  ⏸ %s – %s · %s UTC" % (dxm_i18n.tr(grund), dxm_i18n.tr("Bandbeobachtung"), uhr)
             self.decodedTextBrowser2.insertText(balken, QColor("#475569"), QColor("#ffffff"))
             self.decodedTextBrowser2.ensureCursorVisible()
         except Exception as e:
@@ -1340,7 +1514,8 @@ class SendeSteuerung:
             self.qso["rpt_mal"] = self.qso.get("rpt_mal", 0) + 1 if self.qso.get("rpt_art") == art else 1
             self.qso["rpt_art"] = art
         # nach 73 bzw. RR73: loggen (AutoLog / PromptToLog) und Tx aus (73TxDisable)
-        if letzte in ("73", "RR73") and len(w) >= 2 and w[0] != "CQ":
+        gruss = getattr(self, "_tx_ntx", None) == 5 and self.gruss_an() and bool(w) and w[0] != "CQ"
+        if (letzte in ("73", "RR73") and len(w) >= 2 and w[0] != "CQ") or gruss:
             if not self.qso and len(w) >= 2 and basis_call(w[0]) == basis_call(self.dxCallEntry.text()):
                 self._qso_beginnen()
             if self.qso and self.qso["call"] not in self._geloggt:
@@ -1356,9 +1531,11 @@ class SendeSteuerung:
                 else:
                     frage = False if self.E.m.get("Log73", True) else (self.cfg_bool("PromptToLog") and not self.cfg_bool("AutoLog"))
                     self.qso_loggen(frage=frage)
-            if letzte == "73" and self.cfg_bool("73TxDisable", True):
+            if (letzte == "73" or gruss) and self.cfg_bool("73TxDisable", True):
                 self.autoButton.setChecked(False)
                 self._naechste(6)
+            elif gruss:
+                self._naechste(6)               # Gruß nur einmal, dann wieder CQ
 
     def _tx_fehler_anzeige(self, text):
         self.tx_status_label.setText(" Tx-Fehler ")
@@ -1447,7 +1624,11 @@ class SendeSteuerung:
             if self.ntx in (2, 3):
                 # Gegenstation beendet gleich mit 73 (statt RR73): einmal 73 zurück, dann fertig
                 self._naechste(5)
-            if self.ntx == 4:
+            if self.ntx == 4 and self.gruss_an():
+                # QSO fertig: noch einmal den Gruß (Tx5), danach wie nach einem 73
+                self._rr73_mal = 0
+                self._naechste(5)
+            elif self.ntx == 4:
                 # QSO fertig: zurück auf CQ; Tx aus nur, wenn „Tx nach 73 abschalten“ eingestellt ist
                 self._rr73_mal = 0
                 self._naechste(6)

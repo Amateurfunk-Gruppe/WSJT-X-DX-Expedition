@@ -487,8 +487,23 @@ class Ansicht(QGraphicsView):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
     def min_zoom(self):
-        """Weiter heraus nicht, sonst sähe man das Ende der wiederholten Welt."""
-        return max(0.15, self.viewport().width() / (2.0 * W), self.viewport().height() / W)
+        """Weiter heraus nicht: die Welt füllt mindestens die ganze Fensterbreite – links und rechts erscheint
+        keine zweite Weltkarte."""
+        return max(0.05, self.viewport().width() / float(W), self.viewport().height() / float(W))
+
+    def zoom_auf(self, f):
+        """Um f zoomen, aber nie weiter heraus als min_zoom (dann genau bis zur Grenze)."""
+        jetzt = self.transform().m11()
+        neu = max(self.min_zoom(), min(160.0, jetzt * f))
+        if abs(neu - jetzt) > 1e-9:
+            self.scale(neu / jetzt, neu / jetzt)
+            return True
+        return False
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if self.transform().m11() < self.min_zoom() - 1e-9:      # Fenster breiter geworden
+            self.zoom_auf(1.0)
 
     def scrollContentsBy(self, dx, dy):
         super().scrollContentsBy(dx, dy)
@@ -502,9 +517,7 @@ class Ansicht(QGraphicsView):
 
     def wheelEvent(self, e):
         f = 1.25 if e.angleDelta().y() > 0 else 0.8
-        neu = self.transform().m11() * f
-        if self.min_zoom() <= neu <= 160:
-            self.scale(f, f)
+        if self.zoom_auf(f):
             self.karte._gezoomt = True
 
     def mousePressEvent(self, e):
@@ -740,6 +753,11 @@ class Karte(QWidget):
         self.cbWer.setToolTip("Zeigt von PSK Reporter, wo dein Rufzeichen gehört wurde (hellblau, mit SNR).\n"
                               "Abfrage höchstens alle 5 Minuten, wie es PSK Reporter wünscht.")
         self.cbWer.setChecked(bool(m.get("WerHoert", False)))
+        self.cbNurHoerer = QCheckBox("nur wer mich hört")
+        self.cbNurHoerer.setToolTip("Nur die Stationen zeigen, die dich laut PSK Reporter gehört haben (hellblau, mit SNR) –\n"
+                                    "wie die Karte auf pskreporter.info. Alle anderen Stationen sind dann ausgeblendet.\n"
+                                    "Schaltet „PSK Reporter“ mit ein; „nur CQ“ geht dabei aus.")
+        self.cbNurHoerer.setChecked(bool(m.get("KarteNurHoerer", False)) and self.cbWer.isChecked())
         self.empfaenger = {}
         self.empf_items = []
         self.cbWellen = QCheckBox("Funkwellen")
@@ -843,7 +861,7 @@ class Karte(QWidget):
         reihe = [self._lab_karte, self.auswahl, self._trenner[0],
                  self.cbNurCQ, self.cbNurBand, self._lab_alter, self.alter, self._trenner[1],
                  self.cbNamen, self.cbZeiten, self.cbGray, self.cbWellen, self.anzeige, self._trenner[2],
-                 self.cbWer, self.pskNeu, self._trenner[3], self.gearb, None,
+                 self.cbWer, self.cbNurHoerer, self.pskNeu, self._trenner[3], self.gearb, None,
                  self.alle, self.welt, self.bild, self.dl, self.mehr, self.reset, self.gross]
         for w in reihe:
             if w is None:
@@ -890,6 +908,8 @@ class Karte(QWidget):
         self.wer = WerHoert(self.app)
         self.wer.daten.connect(self._wer_daten)
         self.cbWer.toggled.connect(self._wer_umschalten)
+        self.cbNurHoerer.toggled.connect(self._nur_hoerer_umschalten)
+        self.cbNurCQ.toggled.connect(lambda an: an and self.cbNurHoerer.setChecked(False))
         self._psk_uhr = QTimer(self)
         self._psk_uhr.timeout.connect(self._psk_knopf)
         self._psk_uhr.start(1000)
@@ -1168,7 +1188,7 @@ class Karte(QWidget):
         def b(w):
             return min(w.sizeHint().width(), w.maximumWidth()) + 6
         noetig = sum(b(w) for w in self._breit) + 40
-        rest = sum(b(w) for w in (self.auswahl, self.cbNurCQ, self.alter, self.cbWer, self.pskNeu,
+        rest = sum(b(w) for w in (self.auswahl, self.cbNurCQ, self.alter, self.cbWer, self.cbNurHoerer, self.pskNeu,
                                                        self.gearb, self.alle, self.welt, self.reset, self.gross)) + 4 * 15 + 20
         kompakt = self.width() < noetig + rest
         if kompakt == self._kompakt:
@@ -1190,12 +1210,10 @@ class Karte(QWidget):
         if self.stil == "beam" and getattr(self, "beam_ansicht", None) is not None:
             self.beam_ansicht.zoom_faktor(f)
             return
-        neu = self.view.transform().m11() * f
-        if self.view.min_zoom() <= neu <= 160:
-            self.view.setTransformationAnchor(QGraphicsView.AnchorViewCenter)
-            self.view.scale(f, f)
-            self.view.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
+        self.view.setTransformationAnchor(QGraphicsView.AnchorViewCenter)
+        if self.view.zoom_auf(f):
             self._gezoomt = True
+        self.view.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
 
     def alle_zeigen(self):
         pkte = [self.pos(s) for s in self.sichtbar()]
@@ -1216,6 +1234,7 @@ class Karte(QWidget):
         r.adjust(-rand, -rand * 2, rand * 3, rand)        # rechts Platz für die Schilder
         self.view.resetTransform()
         self.view.fitInView(r, Qt.KeepAspectRatio)
+        self.view.zoom_auf(1.0)                     # nie so weit heraus, dass sich die Welt wiederholt
         self._gezoomt = True
 
     def ist_dxe(self, s):
@@ -1319,6 +1338,8 @@ class Karte(QWidget):
     def sichtbar(self):
         """Stationen, die gerade gezeigt werden (für Karte und Azimutalkarte)."""
         band = self._band()
+        if self.cbNurHoerer.isChecked() and self.cbWer.isChecked():      # „nur wer mich hört“
+            return [s for s in self._empf_sichtbar() if s["call"] not in self.app.E.m.get("Ignorieren", [])]
         return [s for s in list(self.stationen.values()) + self._empf_sichtbar()
                 if (s.get("empf") or not self._zu_alt(s)) and (not self.cbNurBand.isChecked() or s["band"] == band) and self.pos(s)
                 and s["call"] not in self.app.E.m.get("Ignorieren", []) and self._cq_filter(s) and not self._gearbeitet_weg(s)]
@@ -1445,6 +1466,17 @@ class Karte(QWidget):
         self.wer.an(an)
         if not an:
             self.empfaenger = {}
+            self.cbNurHoerer.setChecked(False)   # ohne PSK Reporter gibt es niemanden, der mich hört
+        self.aktualisieren()
+
+    def _nur_hoerer_umschalten(self, an):
+        """„nur wer mich hört“: Karte wie auf pskreporter.info – nur die Empfänger meiner Aussendungen."""
+        self.app.E.m["KarteNurHoerer"] = bool(an)
+        if an:
+            if self.cbNurCQ.isChecked():
+                self.cbNurCQ.setChecked(False)
+            if not self.cbWer.isChecked():
+                self.cbWer.setChecked(True)       # schaltet ein und fragt gleich ab
         self.aktualisieren()
 
     def _psk_jetzt(self):

@@ -44,9 +44,43 @@ TQSL_CODES = {
     7: "Ausgabedatei konnte nicht geschrieben werden",
     8: "nichts Neues: alle QSOs waren schon bei LoTW",
     9: "hochgeladen, einige QSOs waren schon bei LoTW",
-    10: "falscher Aufruf von TQSL",
+    10: "TQSL hat den Aufruf abgelehnt",
     11: "keine Verbindung zu LoTW",
 }
+
+
+def _tqsl_zeilen(roh):
+    """Ausgabe von TQSL in Zeilen – ohne die Versionszeile und die Schlusszeile „Final Status“."""
+    if not roh:
+        return []
+    for enc in ("utf-8", "cp1252"):
+        try:
+            t = roh.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        t = roh.decode("utf-8", "replace")
+    aus = []
+    for z in t.splitlines():
+        z = z.strip()
+        if not z or z.startswith("TQSL Version") or z.lower().startswith(("final status", "endstatus")):
+            continue
+        aus.append(z)
+    return aus
+
+
+def _tqsl_fehlertext(code, text, zeilen, ort):
+    """Fehlertext für das Fenster: die eigentliche Meldung von TQSL statt nur „Final Status“."""
+    zeile = zeilen[-1][:200] if zeilen else ""
+    if code == 10 and ort:
+        # Mit -x beendet sich TQSL mit Code 10, wenn es den Standort (-l) nicht gibt.
+        hinweis = ("Standort „%s“ gibt es in TQSL nicht. In TQSL unter „Standort“ → „Hinzufügen eines Standortes“ "
+                   "genau mit diesem Namen anlegen (oder hier den Namen eintragen, den der Standort in TQSL hat)." % ort)
+        if not zeile or "standort" in zeile.lower() or "location" in zeile.lower():
+            return hinweis
+        return "%s – %s (Gibt es in TQSL den Standort „%s“?)" % (text, zeile, ort)
+    return text + (" – " + zeile if zeile else "")
 
 
 def tqsl_suchen():
@@ -78,9 +112,16 @@ class Upload(QObject):
     def aktiv(self):
         return self.app.E.m.setdefault("UploadAktiv", ["lotw", "dcl", "eqsl", "clublog", "qrz"])
 
+    def _amateurfunk(self, recs):
+        """Nur Amateurfunk-QSOs: CB-Funk (11 m) und QSOs mit einem anderen eigenen Rufzeichen
+        (z. B. dem CB-Rufzeichen) gehen zu keinem Dienst. Im Log bleiben sie unverändert."""
+        import dxm_log
+        mein = getattr(self.app, "my_call", "") or ""
+        return [r for r in recs if dxm_log.amateurfunk(r, mein)]
+
     def offen(self, key):
         recs, _ = X.lesen(self.pfad, int(self.cfg(key).get("ExportOffset", 0)))
-        return len(recs)
+        return len(self._amateurfunk(recs))
 
     def offen_max(self):
         werte = [(self.offen(k), k) for k in self.aktiv()]
@@ -90,7 +131,7 @@ class Upload(QObject):
         """Schreibt die offenen QSOs für einen Dienst. Zähler erst mit erledigt() weiter."""
         recs, groesse = X.lesen(self.pfad, int(self.cfg(key).get("ExportOffset", 0)))
         from dxm_qrz import eigenes_rufzeichen
-        recs = [eigenes_rufzeichen(r, alle=(key == "qrz")) for r in recs]
+        recs = [eigenes_rufzeichen(r, alle=(key == "qrz")) for r in self._amateurfunk(recs)]
         if key == "lotw":
             ordner = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "WSJT-X DX Expedition", "Upload")
         else:
@@ -128,12 +169,11 @@ class Upload(QObject):
         def lauf():
             try:
                 flags = 0x08000000 if os.name == "nt" else 0      # kein schwarzes Fenster
-                r = subprocess.run(befehl, capture_output=True, text=True, timeout=600, creationflags=flags)
+                r = subprocess.run(befehl, capture_output=True, timeout=600, creationflags=flags)
                 code = r.returncode
                 text = TQSL_CODES.get(code, "TQSL meldet Code %d" % code)
-                rest = (r.stderr or r.stdout or "").strip().splitlines()
-                if code not in (0, 8, 9) and rest:
-                    text += " – " + rest[-1][:200]
+                if code not in (0, 8, 9):
+                    text = _tqsl_fehlertext(code, text, _tqsl_zeilen(r.stderr) + _tqsl_zeilen(r.stdout), c.get("Ort", ""))
             except Exception as e:
                 code, text = 4, "TQSL konnte nicht gestartet werden (%s)" % e
             try:

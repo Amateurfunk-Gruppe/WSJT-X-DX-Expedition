@@ -3,6 +3,107 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.120  (05.12.2026 13:25)
+  - Grauer Balken bei ausgesetzter Periode (Fenster Rx-Frequenz) neu formuliert: statt
+    „⏸ Pause: nur hören · CQ-Pause · 12:17:15 UTC“ jetzt „⏸ CQ-Pause – Bandbeobachtung · 12:17:15 UTC“.
+    Entsprechend „CQ-Pause 2/3 – Bandbeobachtung“ und „Sende-Anteil 50 % – Bandbeobachtung“.
+
+v1.3.119  (05.12.2026 13:20)
+  - Protokoll: Die Zeilen „UDP: Nachricht nicht lesbar (cannot convert 'NoneType' object to bytes)“ kommen nicht
+    mehr – über 30 000 Stück seit dem 04.12., nach jeder Dekodierung ein ganzer Schwung. Ursache: Hört auf der
+    eingestellten UDP-Adresse kein Programm zu (JTAlert, GridTracker o. Ä.), meldet Windows nach jedem gesendeten
+    Paket „Port nicht erreichbar“ als leeres Paket zurück. Das ist kein Fehler und wird jetzt still übergangen.
+    Echte, aber unlesbare Nachrichten anderer Programme stehen weiter im Protokoll.
+  - Wird eine Zeile in der Bandaktivität oder im Fenster Rx-Frequenz von Hand gelöscht (Entf, Rücktaste oder
+    Rechtsklick „Diese Zeile löschen“), steht das jetzt im Protokoll – auch bei eigenen Tx-Zeilen. Anlass: Beim
+    QSO mit 5R8IC fehlten rechts zwei Tx-Zeilen (11:59:45 und 12:03:15 UTC), obwohl beide laut Protokoll gesendet
+    wurden; im Test erscheinen sie. So lässt sich beim nächsten Mal sehen, ob sie gelöscht wurden.
+
+v1.3.118  (05.12.2026 11:45)
+  - Rx-Frequenz (rechts): Hier stehen jetzt nur noch Nachrichten, die das eigene Rufzeichen enthalten – wer
+    mich ruft oder mit mir im QSO ist. Bisher kam zusätzlich alles von der Station aus „DX Call“ dazu, solange
+    das QSO mit ihr nicht im Log war. Wer erst eine Station angeklickt hatte und dann auf CQ-Rufen umstieg,
+    sah rechts weiter deren CQ und deren QSOs mit anderen (z. B. „CQ AP5ARS“ und „AP5ARS YB5NDR“). Das steht
+    jetzt nur noch links in der Bandaktivität. Gilt mit der Einstellung „Rx-Frequenz (rechts): nur Stationen,
+    die mich rufen“ (Vorgabe an); ausgeschaltet ist es wie in WSJT-X: zusätzlich alles auf der
+    Rx-Frequenz ±10 Hz und die Gegenstation.
+
+v1.3.117  (05.12.2026 11:40)
+  - „? vermutlich falsch dekodiert“: Vor dieser Markierung schaut das Programm jetzt in CALL3.TXT nach – der
+    Liste aktiver Digimode-Stationen von WSJT-X mit über 200 000 Rufzeichen und Locatoren, die schon auf dem
+    PC liegt (Einstellungen → Dateien). Steht die Station dort und liegt der dekodierte Locator höchstens
+    300 km neben dem eingetragenen, ist die Dekodierung echt: keine Markierung, Alarm, Karte und
+    automatische Antwort wie bei jeder anderen Station. Beispiel: RX9CN mit LO02 (Rufzeichen aus dem
+    asiatischen Teil Russlands, Locator im europäischen) wurde bisher fälschlich markiert – laut CALL3.TXT
+    hat RX9CN genau LO02. Die Datei wird beim Start im Hintergrund gelesen und nach einem neuen Download
+    von selbst neu eingelesen.
+
+v1.3.116  (05.12.2026 11:35)
+  - Karte: Beim Herauszoomen erscheint links und rechts keine zweite Weltkarte mehr. Weiter heraus als
+    „die Welt füllt genau die Fensterbreite“ geht nicht – Mausrad und „−“ halten dort an. Wird das Fenster
+    breiter, zoomt die Karte so weit mit, dass sich nichts wiederholt; „Alle zeigen“ hält sich auch daran.
+    Verschieben über die Datumsgrenze (Pazifik) geht weiter wie bisher.
+
+v1.3.115  (05.12.2026 11:30)
+  - „Gruß statt 73“: Die Zahl neben dem Feld zählte beim Tippen noch den vorigen Text (z. B. „19/13“, obwohl
+    nur noch „XMAS 73“ im Feld stand). Jetzt zählt sie sofort den aktuellen Text: RK4FF + „XMAS 73“ = 13/13.
+
+v1.3.114  (05.12.2026 11:25)
+  - „Gruß statt 73“: Ins Feld passt wieder „MERRY XMAS 73“ (13 Zeichen). Daneben zählt eine Zahl die ganze
+    Nachricht mit Rufzeichen mit, z. B. „19/13“ in Orange = zu lang; der Tooltip zeigt, was wirklich rausgeht.
+    Das Programm passt den Gruß selbst ein: erst ohne Leerzeichen, dann vorne Wörter weg, dann hinten:
+    RK4FF → „RK4FF XMAS 73“, UA4FEN → „UA4FEN XMAS73“. Bleibt nur „73“ übrig (sehr lange Rufzeichen), geht
+    das normale „CALL DN9REH 73“ raus.
+  - Tx-Felder: Wird von Hand ein Freitext mit mehr als 13 Zeichen eingetragen (z. B. „RK4FF MERRY XMAS 73“),
+    bekommt das Feld einen roten Rand und der Tooltip zeigt, was gesendet wird. Gesendet wird an
+    Wortgrenzen gekürzt („RK4FF MERRY“ statt „RK4FF MERRY X“). Normale Nachrichten mit Rufzeichen,
+    Locator und Rapport sind davon nicht betroffen.
+
+v1.3.113  (05.12.2026 11:15)
+  - „Gruß statt 73“: Vorne steht jetzt das Rufzeichen der Gegenstation, z. B. „RK4FF XMAS 73“ (ab Werk
+    „XMAS 73“ im Feld; davor zeigt das Programm das Rufzeichen der aktuellen Gegenstation). FT8-Freitext hat
+    höchstens 13 Zeichen – ist das Rufzeichen länger, wird gekürzt: erst ohne Leerzeichen („UA4FEN XMAS73“),
+    dann Wörter von hinten weg („UA4FEN XMAS“). Passt gar nichts (z. B. VP2V/WE9G), geht das normale 73 raus.
+    „MERRY“ passt mit Rufzeichen nicht hinein.
+
+v1.3.112  (05.12.2026 11:10)
+  - „Gruß statt 73“: Das eigene Rufzeichen steht jetzt immer vorne dran, z. B. „DN9REH XMAS“ – nach § 11 AFuV
+    muss das Rufzeichen auch bei Beendigung jeder Funkverbindung gesendet werden; „MERRY XMAS 73“ hatte
+    keins. Ins Feld kommt nur noch der Gruß selbst (ab Werk „XMAS“); daneben steht, was rausgeht. Weil
+    FT8-Freitext höchstens 13 Zeichen hat, bleiben bei DN9REH 6 Zeichen für den Gruß (z. B. XMAS, XMAS73,
+    HNY 73). Ein gespeicherter längerer Text wird zu „XMAS“.
+
+v1.3.111  (05.12.2026 11:00)
+  - Kasten „Automatik“: neue Zeile „Gruß statt 73“ mit Haken und Textfeld (ab Werk „MERRY XMAS 73“).
+    Mit Haken geht am QSO-Ende dieser Text statt „… 73“ raus (Tx5) – rufst du, nach seinem RR73; rufst du
+    CQ, nach seinem 73 einmal zusätzlich. Danach wie nach einem 73: Tx aus bzw. zurück auf CQ. Das QSO ist
+    da schon geloggt. Das Feld nimmt nur FT8-Freitext an: höchstens 13 Zeichen, A–Z, 0–9, Leerzeichen und
+    + - . / ? (Kleinbuchstaben werden groß). Ohne Haken bleibt alles wie bisher.
+
+v1.3.110  (04.12.2026 17:05)
+  - Log-Upload: CB-Funk bleibt draußen. QSOs auf dem 11-m-Band (25 bis 28 MHz) und QSOs mit einem anderen
+    eigenen Rufzeichen als deinem Amateurfunk-Rufzeichen (z. B. dem CB-Rufzeichen 13FB006) gehen zu keinem
+    Dienst mehr: nicht zu LoTW, DCL, eQSL, Club Log, QRZ.com (Datei, automatisch und „Ganzes Log“) und
+    nicht zu Cloudlog/Wavelog. Die Zahl „Neu“ zählt nur noch Amateurfunk-QSOs. Im Log bleiben die
+    CB-QSOs stehen. Vorsätze und Zusätze wie EA8/DN9REH oder DN9REH/P zählen als dein Rufzeichen.
+  - Logbuch: neuer Knopf „CB-QSOs löschen …“ neben „CB-Funk (11 m) ausblenden“ (nur sichtbar, wenn es welche
+    gibt). Löscht alle CB-QSOs (11 m) und QSOs mit einem anderen eigenen Rufzeichen (z. B. 13FB006) auf
+    einmal aus der Log-Datei. Vorher kommt eine Liste zum Bestätigen, die alte Log-Datei wird unter
+    „Log-Sicherungen“ gesichert, und die Upload-Zähler für LoTW, QRZ.com usw. werden angepasst.
+
+v1.3.109  (04.12.2026 16:45)
+  - Log-Upload, LoTW: Bei einem Fehler steht jetzt die eigentliche Meldung von TQSL im Fenster statt nur
+    „Final Status: Command Syntax Error(10)“. Code 10 kommt, wenn es den eingetragenen „Standort in TQSL“
+    dort nicht gibt – dann steht da: Standort „Ebelsbach“ gibt es in TQSL nicht, bitte in TQSL unter
+    „Standort“ → „Hinzufügen eines Standortes“ genau mit diesem Namen anlegen. Umlaute in den
+    TQSL-Meldungen werden richtig angezeigt.
+
+v1.3.108  (04.12.2026 16:30)
+  - Karte: neues Häkchen „nur wer mich hört“ neben „PSK Reporter“. Dann zeigt die Karte nur die Stationen,
+    die dich laut PSK Reporter gehört haben (hellblau, mit SNR) – wie die Karte auf pskreporter.info. Alle
+    anderen Stationen sind ausgeblendet. Schaltet „PSK Reporter“ mit ein; „nur CQ“ und „nur wer mich hört“
+    schließen sich gegenseitig aus. Gilt auch für die Beam-Karte.
+
 v1.3.107  (04.12.2026 16:05)
   - „CQ-Rufe“ im Kasten „Automatik“: Auswahl jetzt „ohne Stopp“, 1, 2, 3, 4 oder 5 Perioden (6 entfällt).
     War 6 eingestellt, gilt jetzt 5.
