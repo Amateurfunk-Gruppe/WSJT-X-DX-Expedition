@@ -3,6 +3,85 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.130  (07.12.2026 13:00)
+  - Reiter „Wasserfall-Bild“ (1.3.122 bis 1.3.129) wieder vollständig entfernt: der Reiter selbst, das Umschalten
+    auf USB-D, Filter und Spektrum-Anzeige über CAT, die Erweiterung des Senders für fertige Tonsignale, die
+    Ausnahme bei der Auto-ALC und die zugehörigen Übersetzungen. Am Funkgerät kam das Bild nur als schmaler
+    Streifen an. Senden, CAT und Auto-ALC arbeiten wieder genau wie in 1.3.121.
+  - Die Datei dxm_wasserfallbild.py wird nicht mehr benutzt und kann gelöscht werden. Gespeicherte Einstellungen
+    des Reiters stören nicht.
+
+v1.3.129  (07.12.2026 12:50)
+  - Wasserfall-Bild breiter: Vorgabe für den Tonbereich jetzt 300–2900 Hz (2,6 kHz, die volle SSB-Kanalbreite)
+    statt 500–2500 Hz. Wer noch die alte Vorgabe eingestellt hatte, bekommt einmalig die neue. Für mehr als
+    2700 Hz wird beim Senden ein 3600-Hz-Filter eingestellt, sonst 3000 Hz. Tooltip mit Hinweis zur
+    Anzeige am IC-7300 (SPAN ±2,5 kHz).
+
+v1.3.128  (07.12.2026 12:45)
+  - Wasserfall-Bild: Das Protokoll hält jetzt fest, wie lange ein Bild tatsächlich gesendet wurde
+    („… 11,0 s von 25,0 s gesendet (angehalten)“) und wodurch es angehalten wurde (Knopf „Stopp“, „Halt Tx“,
+    Wächter usw.). Laut Protokoll lief bisher kein Bild bis zum Ende.
+
+v1.3.127  (07.12.2026 12:40)
+  - Wasserfall-Bild: Während des Sendens zeigt der Knopf „Stopp (noch … s)“, darunter der Hinweis, dass sich
+    das Bild Zeile für Zeile von unten (Rufzeichen) nach oben aufbaut und erst am Ende ganz zu sehen ist.
+    Laut Protokoll wurden die Bilder nach weniger als 1 s bzw. nach 4 s wieder gestoppt – zu dem Zeitpunkt ist
+    im Wasserfall erst ein schmaler Streifen zu sehen.
+  - Ein zweiter Klick innerhalb von 1,5 s nach dem Start (Doppelklick) bricht nicht mehr gleich wieder ab.
+
+v1.3.126  (07.12.2026 12:35)
+  - Wasserfall-Bild: automatische Dauer deutlich länger – 0,6 s je Bildzeile, mindestens 25 s, höchstens 90 s
+    (bisher 0,25 s, mindestens 5 s). Der Wasserfall am Funkgerät (IC-7300) läuft langsam; ein kurzes Bild wie
+    „TEST“ mit Rufzeichen (6,8 s) kam dort nur als flacher Strich an. Hinweis dazu im Tooltip der Dauer.
+
+v1.3.125  (07.12.2026 12:30)
+  - Wasserfall-Bild: Vor dem Senden wird neben USB-D auch ein breites Filter (3000 Hz) eingestellt, danach
+    Betriebsart und Filterbreite wie vorher. Beim IC-7300 bestimmt in USB-D das gewählte Filter auch die
+    Sendebandbreite: Mit einem schmalen Filter (z. B. 500 Hz um 1500 Hz) kommt vom 2 kHz breiten Bild nur ein
+    schmaler Streifen heraus – für FT8 mit einem einzigen Ton um 1500 Hz merkt man davon nichts. Passend dazu
+    stand im Protokoll eine ALC von über 30 % bei weniger als 1 W Ausgangsleistung.
+  - Das Protokoll nennt jetzt Betriebsart und Filterbreite vor, während und nach dem Bild.
+
+v1.3.124  (07.12.2026 12:25)
+  - Wasserfall-Bild kommt kräftiger an: Viele Töne gleichzeitig ergeben hohe Spitzen (bei Text etwa 15 dB über
+    dem Mittelwert); weil die Spitze den Pegel bestimmt, kam bisher nur rund 1 W mittlere Leistung heraus
+    (FT8 bei gleichem Pwr: 25 W). Neu „Kräftiger senden“ (Vorgabe an): Spitzen mehrmals auf 6 dB über dem
+    Mittelwert begrenzen und danach alles außerhalb des Tonbereichs herausfiltern. Gemessen: +7,6 dB mittlere
+    Leistung je Bildpunkt, der Kontrast im Bild sinkt nur um etwa 2 dB, außerhalb des Tonbereichs weiterhin
+    über 90 dB weniger.
+  - Auto-ALC verstellt den Pwr-Regler nach einem Wasserfall-Bild nicht mehr. Das Bild ist ein ganz anderes
+    Signal als FT8; bisher wurde Pwr nach jedem Bild um 0,5 dB lauter gestellt – das hätte danach FT8 übersteuert.
+
+v1.3.123  (07.12.2026 12:10)
+  - Wasserfall-Bild: Das Funkgerät wird vor dem Senden über CAT auf USB-D (Data) gestellt und danach auf die
+    vorige Betriebsart zurück. Stand es auf USB ohne Data, nahm der IC-7300 den Ton vom Mikrofon statt vom PC
+    (Menü „DATA OFF MOD“) – gesendet wurde dann nichts, auf dem Display war nur ein Strich zu sehen.
+    Steht es schon auf USB-D, wird nichts umgeschaltet. Beides steht im Protokoll.
+
+v1.3.122  (07.12.2026 11:55)
+  - Neuer Reiter „Wasserfall-Bild“: Text oder ein Bild so senden, dass es im Wasserfall der anderen Stationen
+    (und auf dem Spektrum-Display z. B. von IC-7300/IC-9700) als Bild erscheint – etwa „MERRY XMAS TO ALL“.
+    Jede Bildspalte wird ein Ton (500–2500 Hz einstellbar), jede Bildzeile ein kurzer Zeitabschnitt; die
+    unterste Zeile kommt zuerst, damit das Bild im Wasserfall aufrecht steht.
+  - Drei Arten: Text (mehrzeilig), Motiv + Text oder ein eigenes Bild. Eingebaute, selbst gezeichnete Motive:
+    Weihnachtsmann, Weihnachtsbaum und ein Baum aus gestapelten Getränkedosen (zusammen oder einzeln),
+    darunter z. B. „MERRY CHRISTMAS / TO ALL“.
+    Die Motive nutzen drei Stärkestufen (Bart, Fell, Kugeln und Stern hell, Mantel und Zweige mittel, Gesicht,
+    Gürtel und Stamm dunkel) – beim Empfänger erscheinen sie dadurch in verschiedenen Farben.
+  - Eigene Bilder laden (PNG, JPG, BMP, GIF). Auswahl, was vom Bild gesendet wird:
+    helle Teile, dunkle Teile oder die ganze Form – PNG mit durchsichtigem Hintergrund werden erkannt, der
+    durchsichtige Teil bleibt still. Graustufen ergeben beim Empfänger verschiedene Farben seiner Palette
+    (z. B. Stern rot, Baum blau); echte Farben lassen sich nicht senden.
+  - Das eigene Rufzeichen kommt als „DE <Rufzeichen>“ unter das Bild (abschaltbar) und wird damit als Erstes
+    gesendet – bei Text und Motiv in derselben Schriftgröße wie der Text, bei Bildern als schmaler Streifen.
+  - Vorschau „So erscheint es im Wasserfall“: echtes Spektrogramm des erzeugten Signals mit Bandrauschen.
+  - Sauberes Signal: durchgehende Phasen, weiche Übergänge zwischen den Zeilen, Ein- und Ausblenden;
+    gemessen über 80 dB weniger Leistung außerhalb des Tonbereichs. Die Spitze entspricht einem FT8-Signal,
+    der Pwr-Regler gilt wie gewohnt.
+  - Warnung, wenn das Bild in einem FT8-/FT4-/WSPR-…-Bereich läge, mit Rückfrage vor dem Senden. Gesendet
+    wird ohne Split genau über der Anzeige-Frequenz in USB; Tx (Automatik) wird dafür ausgeschaltet. Im Fenster
+    Rx-Frequenz steht eine Tx-Zeile, beim Abbruch ein grauer Balken.
+
 v1.3.121  (06.12.2026 14:30)
   - Update: Brach bisher mit „[WinError 5] Zugriff verweigert … decoder\dxm_ft8.exe“ ab, wenn der Decoder
     genau in dem Moment lief (er startet jede Periode kurz). Windows lässt ein laufendes Programm nicht
