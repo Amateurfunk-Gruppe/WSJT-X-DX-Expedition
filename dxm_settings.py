@@ -41,8 +41,12 @@ class EinstellungenDialog(QDialog):
         self.map = json.load(open(os.path.join(HIER, "cfgmap.json"), encoding="utf-8"))
         for w, k in EXTRA.items():
             self.map[w] = [k, "text" if not w.endswith("spin_box") else "setValue"]
+        # Contest (Advanced → „Special operating activity“): Austausch und eigener CQ-Name
+        self.map["RTTY_Exchange"] = ["RTTY_Exchange", "setText"]
+        self.map["Contest_Name"] = ["Contest_Name", "setText"]
         self._listen_fuellen()
         self._fuellen()
+        self._kontest_einrichten()
         # Reiter mit den Einstellungen der ersten Version (nur eigene Einstellungen, nicht WS.ini)
         import dxm_extra_einst
         self.extra = dxm_extra_einst.Reiter(app)
@@ -82,6 +86,64 @@ class EinstellungenDialog(QDialog):
         if g:
             from PyQt5.QtCore import QByteArray
             self.restoreGeometry(QByteArray.fromBase64(g.encode()))
+
+    # Knöpfe in „Special operating activity“ mit den Nummern aus WSJT-X (Configuration::SpecialOperatingActivity)
+    KONTEST_KNOEPFE = {"rbNA_VHF_Contest": 1, "rbEU_VHF_Contest": 2, "rbField_Day": 3, "rbRTTY_Roundup": 4,
+                       "rbWW_DIGI": 5, "rbFox": 6, "rbHound": 7, "rbARRL_Digi": 8, "rbQ65pileup": 9}
+
+    def _kontest_einrichten(self):
+        """Contest-Arten wie WSJT-X wählbar machen. Was das Programm (noch) nicht kann, ist ausgegraut."""
+        import dxm_kontest
+        from PyQt5.QtCore import QRegularExpression
+        from PyQt5.QtGui import QRegularExpressionValidator
+        gruppe = getattr(self, "special_op_activity_button_group", None)
+        try:
+            gewaehlt = int(self.c.get("SelectedActivity", 1) or 1)
+        except (TypeError, ValueError):
+            gewaehlt = 1
+        for name, nr in self.KONTEST_KNOEPFE.items():
+            b = getattr(self, name, None)
+            if b is None:
+                continue
+            if gruppe is not None:
+                gruppe.setId(b, nr)
+            b.setChecked(nr == gewaehlt)
+            if nr == dxm_kontest.HOUND:
+                b.setToolTip("Hound-Betrieb: Knopf „H“ im Hauptfenster.")
+            elif nr not in dxm_kontest.UNTERSTUETZT:
+                b.setToolTip("Gibt es in WSJT-X DX Expedition noch nicht.")
+        self._kontest_aus()
+        gb = getattr(self, "gbSpecialOpActivity", None)
+        if gb is not None:
+            gb.toggled.connect(lambda _an: self._kontest_aus())      # Häkchen schaltet die Kinder wieder ein
+        x = getattr(self, "RTTY_Exchange", None)
+        if isinstance(x, QLineEdit):
+            muster = "DX|#|" + "|".join(sorted(dxm_kontest.MULT, key=len, reverse=True)) + "|0{0,3}[1-9]\\d{0,3}"
+            x.setValidator(QRegularExpressionValidator(QRegularExpression(
+                "^(%s)$" % muster, QRegularExpression.CaseInsensitiveOption), x))
+            x.setToolTip("Austausch hinter dem RST: „DX“ = laufende Nummer (0001, 0002 …, Feld „Tx#“ im Hauptfenster).\n"
+                         "Stationen in den USA und Kanada geben ihren Staat bzw. ihre Provinz an (z. B. MA, ON).")
+            if not str(self.c.get("RTTY_Exchange", "") or "").strip():
+                x.setText("DX")                 # Vorgabe außerhalb USA/Kanada (in der .ui steht „NJ“ aus WSJT-X)
+        n = getattr(self, "Contest_Name", None)
+        if isinstance(n, QLineEdit):
+            n.setValidator(QRegularExpressionValidator(QRegularExpression("^[A-Za-z]{0,4}$"), n))
+            n.setToolTip("Eigenes Wort hinter CQ (höchstens 4 Buchstaben), z. B. „CQ BU DN9REH JN59“.")
+
+    KONTEST_GESPERRT = ("Field_Day_Exchange", "labFD", "cb_NCCC_Sprint", "cbSuperFox", "cbOTP", "OTPSeed", "lblOTPSeed",
+                        "sbOTPinterval", "lblOTPEvery", "OTPUrl", "lblOTPUrl", "cbShowOTP")
+
+    def _kontest_aus(self):
+        """Was das Programm nicht kann, ausgrauen: EU VHF, Field Day, Fox, Hound (Knopf „H“), Q65 Pileup, OTP."""
+        import dxm_kontest
+        for name, nr in self.KONTEST_KNOEPFE.items():
+            b = getattr(self, name, None)
+            if b is not None and nr not in dxm_kontest.UNTERSTUETZT:
+                b.setEnabled(False)
+        for name in self.KONTEST_GESPERRT:
+            w = getattr(self, name, None)
+            if w is not None:
+                w.setEnabled(False)
 
     def _ordner(self, key, label):
         d = QFileDialog.getExistingDirectory(self, "", self.c.get(key, ""))
@@ -382,6 +444,13 @@ class EinstellungenDialog(QDialog):
                 o = getattr(self, w, None)
                 if o is not None and o.isChecked():
                     c[key] = val
+        for name, nr in self.KONTEST_KNOEPFE.items():                 # Contest-Art (wie WSJT-X SelectedActivity)
+            b = getattr(self, name, None)
+            if b is not None and b.isChecked():
+                c["SelectedActivity"] = str(nr)
+        for key in ("RTTY_Exchange", "Contest_Name"):
+            if key in c:
+                c[key] = str(c[key]).strip().upper()
         if hasattr(self, "mac_model"):
             c["Macros"] = ", ".join(self.mac_model.item(i).text() for i in range(self.mac_model.rowCount()))
         if hasattr(self, "hl_model"):

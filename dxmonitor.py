@@ -26,6 +26,7 @@ from PyQt5.QtWidgets import (QAction, QActionGroup, QApplication, QLabel, QMainW
                              QPushButton, QSizePolicy, QTabWidget, QFrame, QInputDialog)
 
 import dxm_cty
+import dxm_kontest
 import dxm_log
 from widgets.displaytext import ZEIT     # Uhrzeit vorne in den Zeilen (hh:mm:ss)
 
@@ -461,6 +462,9 @@ class MainWindow(QMainWindow, SendeSteuerung):
         from dxm_spots import SpotsReiter            # DX-Cluster, POTA, SOTA, Sonne und Bandbedingungen
         self.spots = SpotsReiter(self)
         self.mainTabs.addTab(self.spots, "Spots")
+        from dxm_contestkalender import ContestReiter  # Contest-Kalender aus ICS-Dateien und ICS-Adressen
+        self.contests = ContestReiter(self)
+        self.mainTabs.addTab(self.contests, "Contests")
         from dxm_logbuch import Logbuch
         self.logbuch = Logbuch(self)
         self.mainTabs.addTab(self.logbuch, "Logbuch")
@@ -1034,6 +1038,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 self.last_period = None
             self.genStdMsgs(schritt=False)
             self.status("Betriebsart %s · T/R %g s" % (mode, tr), 5000)
+        if hasattr(self, "kontest_anzeige"):
+            self.kontest_anzeige()                      # Contest gibt es nur in FT8/FT4/FT2
         self.E.speichern()
         self.empfang_einstellen()
 
@@ -1237,7 +1243,14 @@ class MainWindow(QMainWindow, SendeSteuerung):
                     from dxm_qso import basis_call
                     t0 = "%s %s " % (basis_call(dx), basis_call(my))
                     msgs[3:] = [t0 + rr, t0 + "73"]
-            if self.gruss_an():
+            ka = self.kontest()
+            if ka:
+                # Contest (Einstellungen → Advanced): Locator bzw. RST + Nummer statt dB-Rapport (dxm_kontest)
+                from dxm_qso import std_call
+                if std_call(my) and std_call(dx):
+                    msgs = dxm_kontest.nachrichten(ka, dx, my, g4, self.rptSpinBox.value(),
+                                                   self.kontest_austausch(), rr)
+            elif self.gruss_an():
                 msgs[4] = self.gruss_text()        # „Gruß statt 73“ (Kasten Automatik)
             for i, m in enumerate(msgs, 1):
                 w = getattr(self, "tx%d" % i)
@@ -1250,6 +1263,10 @@ class MainWindow(QMainWindow, SendeSteuerung):
             # Bake: Rufzeichen, Locator, Leistung in dBm (WSPR-Nachricht)
             self.tx6.setText("%s %s %d" % (my, g4, int(self.E.m.get("WSPRdBm", 37) or 37)))
         else:
+            from dxm_qso import std_call
+            ka = self.kontest()
+            if ka and std_call(my):
+                zusatz = dxm_kontest.cq_wort(self.E.c, ka)     # CQ WW / CQ TEST / CQ RU (wie genCQMsg)
             self.tx6.setText(("CQ %s %s %s" % (zusatz, my, g4)) if zusatz else ("CQ %s %s" % (my, g4)))
         if not schritt:
             return
@@ -1493,6 +1510,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         try:
             if art == "eigen_decode":
                 self.decode(d)
+            elif art == "eigen_falsch" and self.kontest() and (d.get("msg", "").startswith("TU; ") or "/R" in d.get("msg", "")):
+                self.decode(d)          # Contest: „TU; …“ und /R (Rover) sind echt – der Decoder kennt den Modus nicht
             elif art == "eigen_falsch":
                 self.stationen.neu(d, band_of(int(d.get("dial") or self.dial)), falsch=True)
             elif art == "audio":
@@ -2180,6 +2199,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 self.cat.neu_verbinden()
             self.hl = self._highlight_laden()
             self.empfang_einstellen()
+            self.kontest_anzeige()                      # Contest-Modus (Einstellungen → Advanced)
             self.genStdMsgs(schritt=False)              # gewählte Nachricht (z. B. CQ) bleibt
             self._dx_changed()
             self._wd_anzeige()

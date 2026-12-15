@@ -221,11 +221,13 @@ class UdpSchnittstelle(QObject):
         except ValueError:
             hz = 0
         modus = rec.get("SUBMODE") or rec.get("MODE") or "FT8"
+        import dxm_kontest
+        x = dxm_kontest.austausch(rec, rec.get("MY_GRIDSQUARE", "")) or ("", "")      # Contest: Austausch
         self._senden(kopf(QSO_LOGGED) + _qdatetime(aus) + _utf8(rec.get("CALL", "")) + _utf8(rec.get("GRIDSQUARE", ""))
                      + _u64(hz) + _utf8(modus) + _utf8(rec.get("RST_SENT", "")) + _utf8(rec.get("RST_RCVD", ""))
                      + _utf8(rec.get("TX_PWR", "")) + _utf8(rec.get("COMMENT", "")) + _utf8(rec.get("NAME", ""))
                      + _qdatetime(ein) + _utf8(rec.get("OPERATOR", "")) + _utf8(rec.get("STATION_CALLSIGN", ""))
-                     + _utf8(rec.get("MY_GRIDSQUARE", "")) + _utf8("") + _utf8("") + _utf8(""))
+                     + _utf8(rec.get("MY_GRIDSQUARE", "")) + _utf8(x[0]) + _utf8(x[1]) + _utf8(""))
         felder = "".join("<%s:%d>%s" % (k.lower(), len(str(v)), v) for k, v in rec.items() if str(v) != "")
         adif = "\n<adif_ver:5>3.1.0\n<programid:6>WSJT-X\n<EOH>\n" + felder + " <EOR>"
         self._senden(kopf(LOGGED_ADIF) + _utf8(adif))

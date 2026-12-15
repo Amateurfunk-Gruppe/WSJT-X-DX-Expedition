@@ -17,6 +17,7 @@ from PyQt5.QtCore import QTimer, Qt
 from PyQt5.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QLineEdit, QMainWindow, QMessageBox
 
 import dxm_cty
+import dxm_kontest
 from widgets.displaytext import ZEIT
 
 PERIODE = 15.0
@@ -208,6 +209,7 @@ class SendeSteuerung:
         self.txrb6.setChecked(True)
         self._cq_pause_einrichten()
         self._hound_einrichten()
+        self._kontest_einrichten()
         if not self.E.m.get("ALCWaechterV2"):
             self.E.m["ALCWaechter"] = "auto"            # Wunsch: ALC wird automatisch geregelt
             self.E.m["ALCWaechterV2"] = True
@@ -232,6 +234,98 @@ class SendeSteuerung:
             self.cat.neu_verbinden()
         else:
             self._cat_status(False, "Kein Funkgerät eingestellt (Einstellungen → Funkgerät)")
+
+    # ---------- Contest (Einstellungen → Advanced → „Special operating activity“, siehe dxm_kontest) ----------
+    def _kontest_einrichten(self):
+        """Feld „Tx#“ (laufende Nummer) und rotes Etikett mit der Contest-Art – beide aus WSJT-X übernommen."""
+        if not self.E.m.get("KontestUebernahmeGeprueft"):
+            # Bis 1.3.130 hat das Programm „Special operating activity“ nicht beachtet. Ein Häkchen dort stammt also aus
+            # der Übernahme der WS-/WSJT-X-Einstellungen und wurde hier nie bewusst gesetzt: einmal ausschalten,
+            # sonst liefe jedes QSO plötzlich im Contest-Format.
+            if str(self.E.c.get("SpecialOpActivity", "")).strip().lower() in ("true", "1"):
+                self.E.c["SpecialOpActivity"] = "false"
+                try:
+                    from dxmonitor import log
+                    log("Contest-Modus: Häkchen „Special operating activity“ aus der WS-Übernahme ausgeschaltet")
+                except Exception:
+                    pass
+            self.E.m["KontestUebernahmeGeprueft"] = True
+            self.E.speichern()
+        sb = getattr(self, "sbSerialNumber", None)
+        if sb is not None:
+            sb.setRange(1, 7999)
+            try:
+                sb.setValue(max(1, min(7999, int(self.E.m.get("KontestNummer", 1) or 1))))
+            except (TypeError, ValueError):
+                sb.setValue(1)
+            sb.setToolTip("Laufende Nummer für das nächste Contest-QSO (FT Roundup mit Austausch „DX“).\n"
+                          "Zählt nach jedem geloggten QSO um 1 weiter. Vor einem neuen Contest auf 1 stellen.")
+            sb.valueChanged.connect(self._kontest_nummer_geaendert)
+        lab = getattr(self, "labDXped", None)
+        if lab is not None:
+            lab.setStyleSheet("QLabel {background-color: #dc2626; color: #ffffff; font-weight: bold; padding: 1px 4px;}")
+            lab.setToolTip("Contest-Modus ist an: Locator bzw. RST + Nummer statt dB-Rapport.\n"
+                           "Ein- und ausschalten: Einstellungen → Advanced → „Special operating activity“.")
+        self._kontest_hinweis_t = {}
+        self.kontest_anzeige()
+
+    def kontest(self):
+        """Aktive Contest-Art (dxm_kontest.NA_VHF, RTTY, WW_DIGI, ARRL_DIGI) oder 0."""
+        return dxm_kontest.art(self.E.c, getattr(self, "mode", "FT8"))
+
+    def kontest_austausch(self):
+        """Eigener Austausch hinter dem RST (FT Roundup): laufende Nummer oder eingestellter Staat/Provinz."""
+        sb = getattr(self, "sbSerialNumber", None)
+        return dxm_kontest.eigener_austausch(self.E.c, sb.value() if sb is not None else 1)
+
+    def kontest_anzeige(self):
+        """Etikett mit der Contest-Art zeigen, „Tx#“ nur bei FT Roundup mit laufender Nummer (wie WSJT-X)."""
+        ka = self.kontest()
+        lab = getattr(self, "labDXped", None)
+        if lab is not None and not self.hound_an():
+            lab.setText(dxm_kontest.NAME.get(ka, ""))
+            lab.setVisible(bool(ka))
+        sb = getattr(self, "sbSerialNumber", None)
+        if sb is not None:
+            sb.setVisible(ka == dxm_kontest.RTTY and dxm_kontest.mit_nummer(self.E.c))
+
+    def _kontest_nummer_geaendert(self, v):
+        self.E.m["KontestNummer"] = int(v)
+        self.genStdMsgs(schritt=False)
+
+    def _kontest_merken(self, ka, kx):
+        """Empfangenen Austausch fürs Logbuch merken (Locator bzw. RST + Nummer/Staat)."""
+        if not self.qso:
+            return
+        typ, _r, werte = kx
+        if typ == "gitter":
+            if not self.qso.get("grid"):
+                self.qso["grid"] = werte["gitter"]
+            if not self.dxGridEntry.text().strip():
+                self.dxGridEntry.setText(werte["gitter"])
+        if not dxm_kontest.ist_austausch(ka, kx):
+            return
+        if typ == "gitter":
+            self.qso["x_rcvd"] = werte["gitter"]
+        else:
+            self.qso["rst_rcvd"] = werte["rst"]
+            self.qso["x_rcvd"] = werte["x"]
+
+    def _kontest_hinweis(self, his, kx):
+        """Contest-Nachricht an mich, aber der Contest-Modus ist aus: einmal in 10 Min. darauf hinweisen."""
+        if not kx or not (kx[0] == "ru" or kx[1]):
+            return                              # nur Locator: sieht aus wie ein normaler Anruf
+        jetzt = time.time()
+        if jetzt - self._kontest_hinweis_t.get(his, 0) < 600:
+            return
+        self._kontest_hinweis_t[his] = jetzt
+        self.status("%s sendet Contest-Nachrichten. Contest-Modus: Einstellungen → Advanced → "
+                    "„Special operating activity“." % his, 20000)
+        try:
+            from dxmonitor import log
+            log("Contest-Nachricht von %s, Contest-Modus ist aus" % his)
+        except Exception:
+            pass
 
     # ---------- Hound (FT8 DXpedition-Betrieb, Fox/Hound wie WSJT-X) ----------
     def _hound_einrichten(self):
@@ -1088,7 +1182,7 @@ class SendeSteuerung:
             self._cq_antwort_waehlen()
         # Warteliste: statt RR73 die Doppel-Nachricht „A RR73; B <ICH> -08“ – A fertig, B hat seinen Rapport
         weiter_msg = None
-        if self.ntx == 4 and jagd is not None and self._nachricht(4).endswith(" RR73"):
+        if self.ntx == 4 and jagd is not None and self._nachricht(4).endswith(" RR73") and not self.kontest():
             from dxm_jagd import dual_moeglich
             a_call = self.dxCallEntry.text().strip().upper()
             if dual_moeglich(a_call):
@@ -1392,7 +1486,16 @@ class SendeSteuerung:
         dx = basis_call(self.qso.get("call", ""))
         teil = gesendet.partition(";")[2] if ";" in gesendet else gesendet
         w = _woerter(teil)
-        if len(w) >= 3 and basis_call(w[0]) == dx and (RPT_RE.match(w[2]) or RRPT_RE.match(w[2])):
+        kx = dxm_kontest.zerlegen(w[2:]) if len(w) >= 3 and basis_call(w[0]) == dx and self.kontest() else None
+        if kx:
+            # Contest: gesendeten Austausch merken (Locator bzw. RST + Nummer)
+            if kx[0] == "ru":
+                self.qso["rst_sent"] = kx[2]["rst"]
+                self.qso["x_sent"] = kx[2]["x"]
+                self.qso["rpt_raus"] = True
+            else:
+                self.qso["x_sent"] = kx[2]["gitter"]
+        elif len(w) >= 3 and basis_call(w[0]) == dx and (RPT_RE.match(w[2]) or RRPT_RE.match(w[2])):
             self.qso["rst_sent"] = w[2].lstrip("R")
             self.qso["rpt_raus"] = True         # ab jetzt bleibt der Rapport für dieses QSO gleich
 
@@ -1508,9 +1611,10 @@ class SendeSteuerung:
             alt = getattr(self, "_rufe", ("", 0))
             self._rufe = (dx, alt[1] + 1 if alt[0] == dx else 1)
         # Rapport (Tx2) bzw. R+Rapport (Tx3) an die Gegenstation: gleiche Nachricht hintereinander zählen
-        if (len(w) >= 3 and ";" not in gesendet and self.qso and (RPT_RE.match(letzte) or RRPT_RE.match(letzte))
+        kontest_tx = bool(self.kontest()) and getattr(self, "_tx_ntx", None) in (2, 3) and letzte not in ("RR73", "RRR", "73")
+        if (len(w) >= 3 and ";" not in gesendet and self.qso and (RPT_RE.match(letzte) or RRPT_RE.match(letzte) or kontest_tx)
                 and basis_call(w[0]) == basis_call(self.qso.get("call", ""))):
-            art = 3 if RRPT_RE.match(letzte) else 2
+            art = (self._tx_ntx if kontest_tx else 3) if (kontest_tx or RRPT_RE.match(letzte)) else 2
             self.qso["rpt_mal"] = self.qso.get("rpt_mal", 0) + 1 if self.qso.get("rpt_art") == art else 1
             self.qso["rpt_art"] = art
         # nach 73 bzw. RR73: loggen (AutoLog / PromptToLog) und Tx aus (73TxDisable)
@@ -1519,7 +1623,7 @@ class SendeSteuerung:
             if not self.qso and len(w) >= 2 and basis_call(w[0]) == basis_call(self.dxCallEntry.text()):
                 self._qso_beginnen()
             if self.qso and self.qso["call"] not in self._geloggt:
-                if self.E.m.get("Log73", True) and not self.qso.get("rst_rcvd"):
+                if self.E.m.get("Log73", True) and not (self.qso.get("rst_rcvd") or self.qso.get("x_rcvd")):
                     # 73 gesendet, aber von ihm kam nie ein Rapport: kein vollständiges QSO, nicht von selbst loggen
                     try:
                         from dxmonitor import log
@@ -1551,7 +1655,8 @@ class SendeSteuerung:
             jetzt = datetime.now(timezone.utc)
             self._rr73_mal = 0
             self.qso = {"call": call, "grid": self.dxGridEntry.text().strip().upper(), "on": jetzt,
-                        "rst_sent": self.report(), "rst_rcvd": "", "dial": self.dial, "tx": self.TxFreqSpinBox.value()}
+                        "rst_sent": self.report(), "rst_rcvd": "", "dial": self.dial, "tx": self.TxFreqSpinBox.value(),
+                        "kontest": self.kontest()}
             self._geloggt.discard(call)
 
     # ---------- Auto-Seq ----------
@@ -1568,8 +1673,11 @@ class SendeSteuerung:
                 self._auto_hound(d)
             return
         self._dx_besetzt_pruefen(d)
+        roh = d["msg"]
+        if roh.startswith("TU; "):
+            roh = roh[4:]                       # FT Roundup „TU; A B R 579 MA“: das TU gilt dem vorigen QSO
         # Sammelnachricht „A RR73; DN9REH <DX> -06“ bzw. „DN9REH RR73; B <DX> -04“: den Teil für mich nehmen
-        msg_fuer_mich = sammel_aufloesen(d["msg"], my)
+        msg_fuer_mich = sammel_aufloesen(roh, my)
         w = _woerter(msg_fuer_mich)
         if len(w) < 2 or w[0] not in (my, basis_call(my)):
             return
@@ -1579,6 +1687,16 @@ class SendeSteuerung:
         # wie WSJT-X über das Grundrufzeichen vergleichen: HC1MD/2 im DX-Feld passt zu <HC1MD/2> und HC1MD
         if dx and his != dx and basis_call(his) == basis_call(dx):
             his = dx
+        # Contest: Locator bzw. RST + Nummer statt Rapport (dxm_kontest)
+        ka = self.kontest()
+        kx = dxm_kontest.zerlegen(w[2:])
+        if not ka:
+            self._kontest_hinweis(his, kx)
+            kx = None
+        if his == dx and kx:
+            if self.qso is None or self.qso["call"] != his:
+                self._qso_beginnen()
+            self._kontest_merken(ka, kx)        # empfangenen Austausch immer merken (auch ohne Auto-Seq)
         # empfangenen Rapport immer merken (auch ohne Auto-Seq), fürs Logbuch
         if his == dx and (RPT_RE.match(rest) or RRPT_RE.match(rest)):
             if self.qso is None or self.qso["call"] != his:
@@ -1598,7 +1716,8 @@ class SendeSteuerung:
             return                              # gerade aufgegeben: 10 Min. nicht von selbst neu anfangen
         if his != dx:
             # jemand antwortet auf mein CQ
-            if self.ntx == 6 and (rest == "" or GRID4_RE.match(rest) or RPT_RE.match(rest)) and self.autoButton.isChecked():
+            anruf = rest == "" or GRID4_RE.match(rest) or RPT_RE.match(rest) or (kx is not None and not kx[1])
+            if self.ntx == 6 and anruf and self.autoButton.isChecked():
                 if dxm_cty.phantom_anrufer(self.cty, his, rest if GRID4_RE.match(rest) else ""):
                     try:                         # nicht auf eine Falschdekodierung antworten
                         from dxmonitor import log
@@ -1615,6 +1734,16 @@ class SendeSteuerung:
         self._wd_start = time.time() if self.autoButton.isChecked() else self._wd_start
         if self.qso is None or self.qso["call"] != his:
             self._qso_beginnen()
+        if kx:
+            n = dxm_kontest.naechster_schritt(ka, kx, self.ntx)
+            if n is not None:
+                if n == 4:
+                    self._rr73_mal = 0          # er hat meinen Austausch – RR73 (auch, wenn er es wiederholt)
+                if n in (2, 3) and not self.qso.get("rpt_raus"):
+                    self.rapport_setzen(d["snr"])       # RST aus dem SNR, mit dem ich ihn gerade höre
+                    self.genStdMsgs(schritt=False)
+                self._naechste(n)
+            return
         if rest in ("RR73", "RRR"):
             self.qso["rst_rcvd"] = self.qso.get("rst_rcvd", "")
             self._naechste(5)
@@ -1703,13 +1832,19 @@ class SendeSteuerung:
         w = _woerter(d["msg"])
         rest = w[2] if len(w) > 2 else ""
         self.dxCallEntry.setText(w[1])
-        self.dxGridEntry.setText(rest if GRID4_RE.match(rest) else "")
+        self.dxGridEntry.setText(rest if GRID4_RE.match(rest) and rest != "RR73" else "")
         self.rapport_setzen(d["snr"])
         self.RxFreqSpinBox.setValue(int(d["df"]))
         self.genStdMsgs()
         self.qso = None
         self._qso_beginnen()
-        if RPT_RE.match(rest):
+        ka = self.kontest()
+        kx = dxm_kontest.zerlegen(w[2:]) if ka else None
+        if kx:
+            # Contest: auf den Locator gleich R + Locator (Gitter-Conteste) bzw. RST + Nummer (FT Roundup)
+            self._kontest_merken(ka, kx)
+            self._naechste(dxm_kontest.naechster_schritt(ka, kx, 6) or 2)
+        elif RPT_RE.match(rest):
             self.qso["rst_rcvd"] = rest
             self._naechste(3)
         else:
@@ -1748,9 +1883,15 @@ class SendeSteuerung:
             sek = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
             seine_gerade = int(sek // float(getattr(self, "TRperiod", PERIODE) or PERIODE)) % 2 == 0
             self.txFirstCheckBox.setChecked(False if self.hound_an() else not seine_gerade)
-        w = _woerter(sammel_aufloesen(msg, self.my_call))
+        w = _woerter(sammel_aufloesen(msg[4:] if msg.startswith("TU; ") else msg, self.my_call))
         n = 1
-        if len(w) >= 3 and w[0] in (self.my_call, basis_call(self.my_call)):
+        ka = self.kontest()
+        kx = None
+        if ka and len(w) >= 3 and w[0] in (self.my_call, basis_call(self.my_call)):
+            kx = dxm_kontest.zerlegen(w[2:])
+        if kx:
+            n = dxm_kontest.naechster_schritt(ka, kx, 1) or 1     # Contest: Austausch statt Rapport
+        elif len(w) >= 3 and w[0] in (self.my_call, basis_call(self.my_call)):
             r = w[2]
             if RRPT_RE.match(r):
                 n = 4
@@ -1763,7 +1904,9 @@ class SendeSteuerung:
         self.qso = None
         self._qso_beginnen()
         self._rufe = ("", 0)
-        if n >= 3 and len(w) >= 3:
+        if kx:
+            self._kontest_merken(ka, kx)
+        elif n >= 3 and len(w) >= 3:
             self.qso["rst_rcvd"] = w[2].lstrip("R") if w[2] not in ("RRR", "RR73") else ""
         self._naechste(n)
         if self.cfg_bool("QuickCall"):
@@ -1789,6 +1932,21 @@ class SendeSteuerung:
                "BAND": band_of(int(dial)).lower(), "FREQ": "%.6f" % f_mhz,
                "STATION_CALLSIGN": self.my_call, "MY_GRIDSQUARE": self.my_grid,
                "TX_PWR": self.cfg("TxPower", ""), "COMMENT": "", "NAME": ""}
+        ka = q.get("kontest", self.kontest()) if q.get("call") == call else self.kontest()
+        nummer_x = None
+        if ka:
+            # Contest: Austausch ins Logbuch (STX/SRX bzw. STX_STRING/SRX_STRING, CONTEST_ID) wie WSJT-X
+            if ka == dxm_kontest.RTTY:
+                x_s = q.get("x_sent") or self.kontest_austausch()
+                rs = q.get("rst_sent", "")
+                rec["RST_SENT"] = rs if dxm_kontest.RST_RE.match(rs) else dxm_kontest.rst(self.rptSpinBox.value())
+                rr = q.get("rst_rcvd", "")
+                rec["RST_RCVD"] = rr if dxm_kontest.RST_RE.match(rr) else ""
+                if x_s.isdigit():
+                    nummer_x = x_s
+            else:
+                x_s = self.my_grid[:4]
+            rec.update(dxm_kontest.adif_felder(ka, x_s, q.get("x_rcvd", "")))
         if frage:
             dlg = LogDialog(self, rec)
             if dlg.exec_() != QDialog.Accepted:
@@ -1798,11 +1956,21 @@ class SendeSteuerung:
             self._geloggt.add(call)
             self.status("%s steht heute auf %s schon im Logbuch – nicht doppelt eingetragen." % (call, rec.get("BAND", "")), 10000)
             self._log_zeile(rec, doppelt=True)
+            self._kontest_weiterzaehlen(nummer_x)
             return
         if self._adif_schreiben(rec):
             self._geloggt.add(call)
             self.status("QSO mit %s geloggt." % call, 8000)
             self._log_zeile(rec)
+            self._kontest_weiterzaehlen(nummer_x)
+
+    def _kontest_weiterzaehlen(self, nummer_x):
+        """Laufende Nummer nach dem QSO um 1 weiter – nur, wenn dieses QSO die aktuelle Nummer bekommen hat
+        (wie WSJT-X acceptQSO). Die gesendete Nummer ist damit vergeben, auch wenn das QSO schon im Log stand."""
+        sb = getattr(self, "sbSerialNumber", None)
+        if sb is None or not nummer_x or int(nummer_x) != sb.value():
+            return
+        sb.setValue(min(7999, sb.value() + 1))
 
     # ---------- QSO aus dem Empfangenen zusammensetzen (zum Nachtragen ins Logbuch) ----------
     def qso_rekonstruieren(self, call, bis=None):
@@ -1955,8 +2123,10 @@ class SendeSteuerung:
                 self.decodedTextBrowser2.insertText(text, QColor("#15803d"), QColor("#ffffff"))
                 self.decodedTextBrowser2.ensureCursorVisible()
                 return
+            x = dxm_kontest.austausch(rec, self.my_grid)       # Contest: Austausch statt Rapport zeigen
+            gesendet, empfangen = x if x else (rec.get("RST_SENT", ""), rec.get("RST_RCVD", ""))
             text = "  ✔ Logbuch: %s · %s · gesendet %s / empfangen %s · %s:%s UTC" % (
-                rec["CALL"], rec.get("BAND", ""), rec.get("RST_SENT", "") or "–", rec.get("RST_RCVD", "") or "–",
+                rec["CALL"], rec.get("BAND", ""), gesendet or "–", empfangen or "–",
                 rec.get("TIME_OFF", "")[:2], rec.get("TIME_OFF", "")[2:4])
             self.decodedTextBrowser2.insertText(text, QColor("#16a34a"), QColor("#ffffff"))
             self.decodedTextBrowser2.ensureCursorVisible()
@@ -2002,6 +2172,9 @@ class LogDialog(QDialog):
               ("TIME_OFF", "Ende (UTC)"), ("BAND", "Band"), ("FREQ", "Frequenz (MHz)"), ("MODE", "Betriebsart"),
               ("RST_SENT", "Rapport gesendet"), ("RST_RCVD", "Rapport empfangen"), ("TX_PWR", "Leistung"),
               ("NAME", "Name"), ("COMMENT", "Kommentar")]
+    # nur bei Contest-QSOs (dxm_kontest.adif_felder)
+    KONTEST = [("STX", "Nummer gesendet"), ("SRX", "Nummer empfangen"), ("STX_STRING", "Austausch gesendet"),
+               ("SRX_STRING", "Austausch empfangen"), ("CONTEST_ID", "Contest")]
 
     def __init__(self, parent, rec):
         super().__init__(parent)
@@ -2009,7 +2182,7 @@ class LogDialog(QDialog):
         self.rec = dict(rec)
         lay = QFormLayout(self)
         self.felder = {}
-        for k, text in self.FELDER:
+        for k, text in self.FELDER + [x for x in self.KONTEST if x[0] in rec]:
             e = QLineEdit(str(rec.get(k, "")))
             self.felder[k] = e
             lay.addRow(text + ":", e)

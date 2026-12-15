@@ -3,6 +3,48 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.132  (14.12.2026 04:55)
+  - Neuer Reiter „Contests“: ein Contest-Kalender aus ICS-Dateien und ICS-Adressen.
+    „ICS-Datei laden …“ übernimmt eine oder mehrere .ics-Dateien vom PC (oder Datei einfach auf den Reiter ziehen),
+    „ICS-Adresse …“ trägt einen Online-Kalender ein (https:// oder webcal://), der beim Start und danach alle
+    12 Stunden neu geholt wird. Unter „Vorschläge“ steht der WA7BNM Contest Calendar (Google-Kalender, laufender
+    und nächster Monat). Über „Kalender“ lassen sich die Kalender ein- und ausschalten oder entfernen.
+  - Die Liste zeigt Beginn, Ende, Contest, Betriebsart und Quelle, wahlweise für 8 Tage, 5 Wochen, 3 Monate oder
+    12 Monate, alle Conteste, nur digitale oder nur FT8/FT4, mit Suchfeld; Zeiten in UTC oder in Ortszeit.
+    Laufende Conteste sind grün, solche in den nächsten 24 Stunden gelb markiert, FT8/FT4 blau.
+    Ganz oben steht, was gerade läuft, sonst der nächste Contest.
+  - Rechts die Einzelheiten (Zeiten in UTC und Ortszeit, Beschreibung, Link). Doppelklick oder „Regeln öffnen“
+    öffnet die Regeln im Browser. Bei WW Digi, ARRL Digi und FT/RTTY Roundup schaltet ein Knopf den passenden
+    Contest-Modus ein und wieder aus.
+  - Wiederkehrende Termine (wöchentlich, „erster Samstag im Monat“, „letztes Wochenende im August“ …), abgesagte
+    und einzeln verschobene Termine sowie Zeitzonen mit Sommerzeit werden wie in Kalenderprogrammen gelesen.
+  - Die Kalender liegen unter %LOCALAPPDATA%\WSJT-X DX Expedition (Contest-Kalender.json und Ordner
+    „Contest-Kalender“); mitgeliefert wird kein Kalender.
+
+v1.3.131  (14.12.2026 04:38)
+  - Contest-Betrieb wie WSJT-X: Einstellungen → Advanced → „Special operating activity“ anhaken und die Art wählen.
+    WW Digi Contest, ARRL Digi Contest und NA VHF: Ausgetauscht wird nur der 4-stellige Locator
+    („CQ WW DN9REH JN59“ → Anruf mit Locator → „R JN59“ → RR73 → 73).
+    FT Roundup und ähnliche Conteste: RST und laufende Nummer („DL1ABC DN9REH 559 0001“), Austausch „DX“;
+    Stationen aus USA und Kanada senden ihren Staat bzw. ihre Provinz.
+  - Die Automatik (Auto-Seq) beherrscht den Contest-Ablauf beim CQ-Rufen und beim Anrufen, auch bei Doppelklick.
+    Auf ein „R …“ folgt RR73, der Austausch der Gegenstation wird gemerkt. Die Nachrichten Tx1–Tx6 werden
+    passend erzeugt (CQ WW, CQ TEST, CQ RU oder ein eigener Contest-Name).
+  - Neues Feld „Tx#“ im Hauptfenster (nur bei FT Roundup mit „DX“): die laufende Nummer, sie zählt nach jedem
+    geloggten QSO um 1 weiter. Rotes Etikett mit der Contest-Art, solange der Contest-Modus an ist.
+  - Logbuch: Austausch in STX/SRX (Nummern) bzw. STX_STRING/SRX_STRING (Locator, Staat), bei WW Digi und
+    ARRL Digi dazu CONTEST_ID. Das Log-Fenster zeigt die Austausch-Felder, die grüne Logbuch-Zeile den Austausch.
+  - Cabrillo-Export: Contest-QSOs mit genau dem Austausch (Locator bzw. RST + Nummer/Staat). Ist der
+    Contest-Modus an, steht WW-DIGI bzw. ARRL-DIGI schon als Contest-Name im Export-Fenster.
+  - UDP (QSO Logged): gesendeter und empfangener Austausch werden mitgeschickt (für N1MM und andere Logprogramme).
+  - Kommt eine Contest-Nachricht an, während der Contest-Modus aus ist, steht ein Hinweis in der Statusleiste.
+  - Im Contest-Modus gelten Nachrichten mit „TU;“ (FT Roundup) und Rover-Rufzeichen (/R) nicht mehr als
+    Falschdekodierung – sie kommen in die Bandaktivität und an die Automatik.
+  - EU VHF Contest, ARRL Field Day und Q65 Pileup gibt es noch nicht – sie sind in den Einstellungen ausgegraut.
+    Hound bleibt der Knopf „H“ im Hauptfenster.
+  - Ein Häkchen bei „Special operating activity“, das beim ersten Start aus WS bzw. WSJT-X übernommen wurde,
+    wird nach dem Update einmal ausgeschaltet. Den Contest-Modus schaltet man in diesem Programm bewusst ein.
+
 v1.3.130  (07.12.2026 13:00)
   - Reiter „Wasserfall-Bild“ (1.3.122 bis 1.3.129) wieder vollständig entfernt: der Reiter selbst, das Umschalten
     auf USB-D, Filter und Spektrum-Anzeige über CAT, die Erweiterung des Senders für fertige Tonsignale, die

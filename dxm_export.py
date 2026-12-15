@@ -130,12 +130,20 @@ def schreibe_cabrillo(recs, ziel, mein_call, mein_grid, contest, name=""):
         if name:
             f.write("NAME: %s\n" % name)
         f.write("CREATED-BY: %s %s\n" % (PROGRAMM, VERSION))
+        import dxm_kontest
         for r in recs:
             z = zeit(r)
             if not z:
                 continue
             mein_x = (r.get("MY_GRIDSQUARE") or mein_grid or "")[:4]
             sein_x = (r.get("GRIDSQUARE") or "")[:4] or "-"
+            x = dxm_kontest.austausch(r, mein_x)
+            if x:
+                # Contest-QSO: genau der Austausch – Locator („JN59“) bzw. RST + Nummer/Staat („559 1“)
+                f.write("QSO: %s %s %s %s %-13s %-10s %-13s %-10s\n" % (
+                    _cab_freq(r), _cab_mode(r), z.strftime("%Y-%m-%d"), z.strftime("%H%M"),
+                    (r.get("STATION_CALLSIGN") or mein_call), x[0], r.get("CALL", ""), x[1]))
+                continue
             f.write("QSO: %s %s %s %s %-13s %-4s %-6s %-13s %-4s %-6s\n" % (
                 _cab_freq(r), _cab_mode(r), z.strftime("%Y-%m-%d"), z.strftime("%H%M"),
                 (r.get("STATION_CALLSIGN") or mein_call), r.get("RST_SENT") or "-", mein_x,
@@ -215,8 +223,16 @@ class ExportDialog(QDialog):
         zeile.addWidget(self.bereich)
         zeile.addWidget(self.ab)
         zl.addRow("Zeitraum:", zeile)
-        self.contest = QLineEdit(app.E.m.get("CabrilloContest", ""))
-        self.contest.setPlaceholderText("z. B. DARC-WAEDC, CQ-WW-DIGI, ARRL-DIGI")
+        vorschlag = app.E.m.get("CabrilloContest", "")
+        try:
+            import dxm_kontest                          # Contest-Modus an: dessen Cabrillo-Name vorschlagen
+            ka = dxm_kontest.art(app.E.c, getattr(app, "mode", "FT8"))
+            if ka in dxm_kontest.CONTEST_ID and not vorschlag:
+                vorschlag = dxm_kontest.CONTEST_ID[ka]
+        except Exception:
+            pass
+        self.contest = QLineEdit(vorschlag)
+        self.contest.setPlaceholderText("z. B. DARC-WAEDC, WW-DIGI, ARRL-DIGI")
         zl.addRow("Contest (nur Cabrillo):", self.contest)
         lay.addWidget(z)
         self.status = QLabel("")
