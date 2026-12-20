@@ -58,6 +58,7 @@ FUNKTIONEN = [
         "Test CAT (grün = verbunden, rot = Fehler) und Test PTT mit den Werten im Fenster",
         "S-Meter vom Funkgerät über CAT (z. B. IC-7300) als schwebendes Fenster oder unter DX Call: Zeiger mit Spitzenwert, warm oder hell beleuchtet; beim Senden ALC mit ALC-Zone, Leistung und SWR",
         "Hamlib aktualisieren und Update rückgängig – in einen eigenen Ordner, die WS-Installation bleibt unverändert",
+        "Hamlib 4.7.2 für Windows ist dabei: CAT geht auch ohne installiertes WS oder WSJT-X",
     ]),
     ("Bandaktivität und Rx-Frequenz", [
         "Fahne und Land neben dem Rufzeichen, Überschriften und Spaltenköpfe auf gleicher Höhe",
@@ -230,7 +231,8 @@ RECHTLICHES = [
         "Karten: Tag & Nacht und Satellit von NASA GIBS / Worldview. OpenStreetMap-Kacheln © OpenStreetMap-Mitwirkende, "
         "Daten unter der ODbL; es gilt die Tile Usage Policy der OSM Foundation (keine Massen-Downloads). "
         "Ländergrenzen für „Gearbeitet“: Natural Earth (naturalearthdata.com), gemeinfrei.",
-        "Hamlib (Funkgerät-Steuerung) steht unter der GNU LGPL / GPL. Länderdaten nach der cty.dat von "
+        "Hamlib (Funkgerät-Steuerung) steht unter der GNU LGPL / GPL. Für Windows liegt Hamlib 4.7.2 unverändert "
+        "im Ordner hamlib-win64 bei (LGPL 2.1, Quelltext: github.com/Hamlib/Hamlib). Länderdaten nach der cty.dat von "
         "Jim Reisert AD1C (country-files.com).",
         "QRZ.com, LoTW (ARRL), eQSL, Club Log und DCL (DARC) sind Dienste ihrer jeweiligen Betreiber; "
         "Namen und Marken gehören den Inhabern. Für Uploads gelten deren Nutzungsbedingungen.",

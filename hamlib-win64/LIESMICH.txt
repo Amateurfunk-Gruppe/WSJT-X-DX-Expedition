@@ -1,0 +1,21 @@
+Hamlib 4.7.2 für Windows (64 Bit) – Funkgerät-Steuerung (CAT)
+
+Diese Dateien stammen unverändert aus dem offiziellen Hamlib-Paket hamlib-w64-4.7.2.zip:
+https://github.com/Hamlib/Hamlib/releases/tag/4.7.2
+
+  libhamlib-4.dll      Hamlib selbst
+  libusb-1.0.dll       USB-Zugriff (wird von Hamlib gebraucht)
+  libwinpthread-1.dll  Laufzeit-Bibliothek (wird von Hamlib gebraucht)
+  libgcc_s_seh-1.dll   Laufzeit-Bibliothek (für eine mit „Hamlib aktualisieren“ geladene Hamlib)
+
+WSJT-X DX Expedition benutzt diese Hamlib nur, wenn keine andere da ist. Reihenfolge:
+  1. eine mit „Hamlib aktualisieren“ geladene Hamlib (Ordner „hamlib“ im Programmordner),
+  2. die Hamlib aus einer WS- oder WSJT-X-Installation (C:\WS, C:\WSJT, C:\Program Files\WSJT-X …),
+  3. diese hier.
+So funktioniert CAT auch ohne installiertes WS oder WSJT-X.
+
+Lizenz: Hamlib steht unter der GNU Lesser General Public License, Version 2.1 oder später
+(siehe COPYING.LIB.txt und LICENSE.txt). Der Quelltext ist frei erhältlich:
+https://github.com/Hamlib/Hamlib (Tag 4.7.2) und https://hamlib.github.io
+libusb steht ebenfalls unter der LGPL 2.1 (https://github.com/libusb/libusb);
+libwinpthread und libgcc_s gehören zur MinGW-w64- bzw. GCC-Laufzeit und dürfen frei weitergegeben werden.

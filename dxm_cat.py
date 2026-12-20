@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """CAT-Steuerung wie WSJT-X: über die Hamlib-Bibliothek aus der WS-Installation
-(C:\\WS\\3.2.1\\bin\\libhamlib-4.dll). Ablauf und Einstellungen folgen
+(C:\\WS\\3.2.1\\bin\\libhamlib-4.dll), sonst die mitgelieferte (hamlib-win64). Ablauf und Einstellungen folgen
 WSJT-X Transceiver/HamlibTransceiver.cpp:
   rig_init(Modell) – set_conf rig_pathname, serial_speed, data_bits, stop_bits,
   serial_handshake, ptt_type/ptt_pathname – no_xchg=1 – client=WSJTX – rig_open
@@ -44,15 +44,28 @@ RIG_LEVEL_RFPOWER_METER_WATTS = 1 << 39
 KEINS = ("", "None")
 
 
+# mitgelieferte Hamlib (offizielles Paket hamlib-w64, siehe hamlib-win64/LIESMICH.txt)
+MIT = os.path.join(HIER, "hamlib-win64")
+
+
+def hamlib_mit():
+    """Die mitgelieferte Hamlib – nur unter Windows mit 64-Bit-Python (die DLLs sind 64 Bit)."""
+    pfad = os.path.join(MIT, "libhamlib-4.dll")
+    if os.name == "nt" and ctypes.sizeof(ctypes.c_void_p) == 8 and os.path.isfile(pfad):
+        return pfad
+    return ""
+
+
 def hamlib_suchen():
     """Zuerst eine mit „Hamlib aktualisieren“ geladene eigene Hamlib (Ordner „hamlib“),
-    sonst die aus der WS- oder WSJT-X-Installation (genau die Bibliothek, die WS benutzt)."""
+    dann die aus der WS- oder WSJT-X-Installation (genau die Bibliothek, die WS benutzt),
+    zuletzt die mitgelieferte (Ordner „hamlib-win64“) – so geht CAT auch ohne WS und WSJT-X."""
     if os.environ.get("DXM_HAMLIB"):
         return os.environ["DXM_HAMLIB"] if os.path.isfile(os.environ["DXM_HAMLIB"]) else ""
     eigen = os.path.join(HIER, "hamlib", "libhamlib-4.dll")
     if os.name == "nt" and os.path.isfile(eigen):
         return eigen
-    return hamlib_ws()
+    return hamlib_ws() or hamlib_mit()
 
 
 def hamlib_ws():
@@ -87,13 +100,15 @@ class Hamlib:
             except (AttributeError, OSError):
                 pass
             os.environ["PATH"] = ordner + os.pathsep + os.environ.get("PATH", "")
-            ws = hamlib_ws()                       # eigene Hamlib: Hilfs-DLLs (libgcc, libusb …) aus dem WS-Ordner
-            if ws and os.path.dirname(ws) != ordner:
-                try:
-                    os.add_dll_directory(os.path.dirname(ws))
-                except (AttributeError, OSError):
-                    pass
-                os.environ["PATH"] += os.pathsep + os.path.dirname(ws)
+            # eigene Hamlib („Hamlib aktualisieren“): Hilfs-DLLs (libgcc, libusb …) aus dem WS-Ordner,
+            # sonst aus der mitgelieferten Hamlib
+            for hilfe in (hamlib_ws(), hamlib_mit()):
+                if hilfe and os.path.dirname(hilfe) != ordner:
+                    try:
+                        os.add_dll_directory(os.path.dirname(hilfe))
+                    except (AttributeError, OSError):
+                        pass
+                    os.environ["PATH"] += os.pathsep + os.path.dirname(hilfe)
         self.lib = L = ctypes.CDLL(pfad)
         P, c = ctypes.c_void_p, ctypes
         L.rig_set_debug.argtypes = [c.c_int]
@@ -229,7 +244,10 @@ class Cat(QObject):
         if self.h is None:
             pfad = hamlib_suchen()
             if not pfad:
-                self.status.emit(False, "Hamlib nicht gefunden (WS-Installation)")
+                if os.name == "nt" and ctypes.sizeof(ctypes.c_void_p) != 8:
+                    self.status.emit(False, "Hamlib nicht gefunden (die mitgelieferte braucht 64-Bit-Python)")
+                else:
+                    self.status.emit(False, "Hamlib nicht gefunden (Ordner hamlib-win64 fehlt)")
                 return False
             try:
                 self.h = Hamlib(pfad)

@@ -3,6 +3,16 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.133  (20.12.2026 13:11)
+  - Hamlib ist jetzt dabei: Im neuen Ordner „hamlib-win64“ liegt Hamlib 4.7.2 für Windows (64 Bit), unverändert aus
+    dem offiziellen Hamlib-Paket, samt den nötigen Hilfs-DLLs (libusb, libwinpthread, libgcc) und Lizenztexten.
+    Damit geht CAT auch auf PCs ohne installiertes WS oder WSJT-X – das Update bringt den Ordner automatisch mit.
+  - Reihenfolge wie bisher: zuerst eine mit „Hamlib aktualisieren“ geladene Hamlib, dann die aus WS bzw. WSJT-X,
+    erst danach die mitgelieferte. Wer WS benutzt, steuert sein Funkgerät also unverändert mit dessen Hamlib.
+  - „Hamlib aktualisieren“ funktioniert jetzt auch ohne WS: die Hilfs-DLLs kommen dann aus „hamlib-win64“.
+    Die Anzeige dort nennt die mitgelieferte Hamlib als „mitgeliefert“.
+  - Für FT4 und die anderen Betriebsarten außer FT8 braucht es weiterhin WS oder WSJT-X (Decoder jt9).
+
 v1.3.132  (14.12.2026 04:55)
   - Neuer Reiter „Contests“: ein Contest-Kalender aus ICS-Dateien und ICS-Adressen.
     „ICS-Datei laden …“ übernimmt eine oder mehrere .ics-Dateien vom PC (oder Datei einfach auf den Reiter ziehen),

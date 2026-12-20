@@ -60,8 +60,9 @@ Alle Änderungen je Version: [Versionen.txt](Versionen.txt)
 
 - Windows 10 oder 11
 - [Python 3](https://www.python.org/downloads/) (bei der Installation „Add Python to PATH“ anhaken)
-- WSJT-X oder WS installiert (für Hamlib/CAT und den Decoder jt9 aller Betriebsarten außer FT8; beim ersten Start werden Rufzeichen,
-  Locator und Funkgerät aus deren Einstellungen übernommen – dort wird nichts verändert)
+- WSJT-X oder WS installiert für den Decoder jt9 aller Betriebsarten außer FT8 (beim ersten Start werden Rufzeichen,
+  Locator und Funkgerät aus deren Einstellungen übernommen – dort wird nichts verändert). Hamlib für CAT ist dabei
+  (Ordner `hamlib-win64`), CAT geht also auch ohne WS oder WSJT-X.
 - Funkgerät mit CAT und Soundkarte bzw. USB-Audio, wie bei WSJT-X
 
 ## Installation
@@ -87,7 +88,8 @@ Ein Update ist also einfach: neue Dateien über die alten kopieren.
 Freie Software unter der **GNU General Public License v3** – siehe [LICENSE](LICENSE). Ohne jede Gewährleistung.
 
 - WSJT-X: Joe Taylor K1JT, Steve Franke K9AN, Bill Somerville G4WJS und weitere Autoren (GPL v3)
-- FFTW (GPL), Hamlib (LGPL/GPL), Qt / PyQt5
+- FFTW (GPL), Hamlib (LGPL/GPL; Hamlib 4.7.2 für Windows liegt unverändert im Ordner `hamlib-win64` bei,
+  Quelltext: https://github.com/Hamlib/Hamlib), Qt / PyQt5
 - Länderdaten: cty.dat von Jim Reisert AD1C (country-files.com)
 - Ländergrenzen: Natural Earth (gemeinfrei)
 - Karten: NASA GIBS / Worldview, OpenStreetMap-Mitwirkende (ODbL)

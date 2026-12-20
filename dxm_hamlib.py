@@ -38,12 +38,12 @@ def version_von(pfad):
             except (AttributeError, OSError):
                 pass
             import dxm_cat
-            ws = dxm_cat.hamlib_ws()
-            if ws:
-                try:
-                    os.add_dll_directory(os.path.dirname(ws))      # libgcc, libusb … aus dem WS-Ordner
-                except (AttributeError, OSError):
-                    pass
+            for hilfe in (dxm_cat.hamlib_ws(), dxm_cat.hamlib_mit()):   # libgcc, libusb … aus WS bzw. mitgeliefert
+                if hilfe:
+                    try:
+                        os.add_dll_directory(os.path.dirname(hilfe))
+                    except (AttributeError, OSError):
+                        pass
         lib = ctypes.CDLL(pfad)
         for name in ("hamlib_version2", "hamlib_version"):
             try:
@@ -77,14 +77,19 @@ class HamlibUpdate(QObject):
         d.hamlib_download_button.setToolTip(
             "Neueste libhamlib-4.dll von hamlib.sourceforge.net laden (wie WS).\n"
             "Sie kommt in den Ordner „hamlib“ neben dem Programm – deine WS-Installation bleibt unverändert.")
-        d.revert_update_button.setToolTip("Die vorige Hamlib wiederherstellen (oder wieder die aus WS benutzen).")
+        d.revert_update_button.setToolTip("Die vorige Hamlib wiederherstellen (oder wieder die aus WS bzw. die mitgelieferte benutzen).")
         self.anzeigen()
 
     def anzeigen(self):
         import dxm_cat
         pfad = dxm_cat.hamlib_suchen()
         v = version_von(pfad) if pfad else "keine Hamlib gefunden"
-        wo = "eigener Ordner „hamlib“" if os.path.normcase(pfad) == os.path.normcase(EIGENE) else "aus WS"
+        if os.path.normcase(pfad) == os.path.normcase(EIGENE):
+            wo = "eigener Ordner „hamlib“"
+        elif os.path.normcase(pfad) == os.path.normcase(dxm_cat.hamlib_mit() or "-"):
+            wo = "mitgeliefert"
+        else:
+            wo = "aus WS"
         self.dlg.in_use.setText("%s  (%s)" % (v, wo) if pfad else v)
         self.dlg.in_use.setToolTip(pfad)
         if os.path.isfile(ALTE):
@@ -172,7 +177,7 @@ class HamlibUpdate(QObject):
                 text = "Die gesicherte Hamlib ist wiederhergestellt."
             elif os.path.isfile(EIGENE):
                 os.rename(EIGENE, NEUE)                     # eigene weg → wieder die aus WS
-                text = "Es wird wieder die Hamlib aus WS benutzt."
+                text = "Es wird wieder die Hamlib aus WS bzw. WSJT-X oder die mitgelieferte benutzt."
             else:
                 QMessageBox.information(self.dlg, "Hamlib", "Es gibt kein Update, das rückgängig gemacht werden kann.")
                 return

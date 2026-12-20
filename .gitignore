@@ -19,6 +19,7 @@
 !/sounds/
 !/ui/
 !/widgets/
+!/hamlib-win64/
 
 # alte Dateien aus der Zeit vor der DX Expedition
 /DX-Monitor*
