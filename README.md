@@ -19,6 +19,7 @@ Entwickelt von Dietmar, DN9REH.
 - Warteliste mit Doppel-Nachricht wie DXpeditionen, Wait & Pounce für gesuchte Stationen
 - Contest-Betrieb wie WSJT-X: WW Digi, ARRL Digi und NA VHF (Locator-Austausch), FT Roundup (RST + laufende Nummer)
 - Reiter „Contests“: Contest-Kalender aus ICS-Dateien und ICS-Adressen, laufende und FT8/FT4-Conteste hervorgehoben
+- Reiter „QRZ“: das öffentliche QRZ.com-Logbuch eines Rufzeichens (letzte QSOs, bestätigte, Gesamtzahl)
 - UDP-Schnittstelle wie WSJT-X (Port 2237) für GridTracker, JTAlert, Log4OM, N1MM
 - Band-Hopping über gewählte Bänder, Senden stoppen bei zu hohem SWR
 - Rufzeichen im Wasserfall mit Fahne und Land: Doppelklick beginnt das QSO

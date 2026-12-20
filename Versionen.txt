@@ -3,6 +3,17 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.134  (20.12.2026 13:18)
+  - Neuer Reiter „QRZ“: das öffentliche QRZ.com-Logbuch eines Rufzeichens ansehen. Rufzeichen eingeben und
+    „Anzeigen“ drücken; „Mein Logbuch“ zeigt das eigene, „DX Call“ das der Station im Feld DX Call.
+    Beim ersten Öffnen des Reiters erscheint das eigene Logbuch (danach höchstens alle 10 Minuten neu geholt).
+  - Gezeigt werden die letzten QSOs mit Rufzeichen, Datum, Band, Mode, Locator, Land (mit Fahne, deutscher Name
+    aus der cty.dat) und Name, bestätigte QSOs mit Stern, darunter die Gesamtzahl der QSOs und der bestätigten.
+  - Doppelklick auf eine Zeile zeigt das Logbuch dieser Station, „◀ Zurück“ führt zurück. Rechte Maustaste oder
+    „QRZ-Seite öffnen“ öffnet die QRZ.com-Seite im Browser.
+  - Gelesen wird dieselbe Übersicht, die QRZ.com zum Einbinden in Webseiten anbietet (logbook.qrz.com/lbstat).
+    Kein Abo und keine Anmeldung nötig. Wer kein öffentliches QRZ-Logbuch hat, bekommt einen Hinweis.
+
 v1.3.133  (20.12.2026 13:11)
   - Hamlib ist jetzt dabei: Im neuen Ordner „hamlib-win64“ liegt Hamlib 4.7.2 für Windows (64 Bit), unverändert aus
     dem offiziellen Hamlib-Paket, samt den nötigen Hilfs-DLLs (libusb, libwinpthread, libgcc) und Lizenztexten.

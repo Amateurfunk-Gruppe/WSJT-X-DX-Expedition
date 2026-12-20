@@ -468,6 +468,9 @@ class MainWindow(QMainWindow, SendeSteuerung):
         from dxm_logbuch import Logbuch
         self.logbuch = Logbuch(self)
         self.mainTabs.addTab(self.logbuch, "Logbuch")
+        from dxm_qrzlogbuch import QrzReiter       # öffentliches QRZ.com-Logbuch eines Rufzeichens
+        self.qrzlog = QrzReiter(self)
+        self.mainTabs.addTab(self.qrzlog, "QRZ")
         self.mainTabs.currentChanged.connect(lambda i: self.karte.aktualisieren() if i == 1 else None)
         self.mainTabs.currentChanged.connect(lambda i: self.smeter_zeigen() if hasattr(self, "smeter_zeigen") else None)
         self._karte_fenster = None
