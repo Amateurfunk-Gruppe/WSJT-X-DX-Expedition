@@ -8,7 +8,11 @@ Gesendet:   Heartbeat (alle 15 s), Status (bei Änderungen), Decode (jede Dekodi
             QSO Logged und Logged ADIF (nach dem Loggen), Close (beim Beenden).
 Empfangen (nur mit „UDP-Anfragen annehmen“): Reply (Doppelklick auf eine Zeile in GridTracker/JTAlert),
             Halt Tx, Free Text, Location, Highlight Callsign, Clear, Replay.
-Das Programm meldet sich mit der Kennung „WSJT-X“, damit die bekannten Programme es ohne Umstellung erkennen."""
+Das Programm meldet sich mit der Kennung „WSJT-X“, damit die bekannten Programme es ohne Umstellung erkennen.
+
+Zweiter UDP-Server („Sekundärer UDP-Server“, wie WSJT-X): jedes geloggte QSO zusätzlich als ADIF-Satz an eine
+eigene Adresse (Vorgabe 127.0.0.1, Port 2333) – so übernimmt z. B. das HRD-Logbuch die QSOs, während
+GridTracker oder JTAlert weiter am UDP-Server (2237) hängen."""
 import datetime
 import struct
 
@@ -145,11 +149,7 @@ class UdpSchnittstelle(QObject):
         if not server or not port:
             self.ziel = None
             return
-        adr = QHostAddress(server)
-        if adr.isNull():                        # Rechnername statt Adresse
-            from PyQt5.QtNetwork import QHostInfo
-            info = QHostInfo.fromName(server)
-            adr = next((x for x in info.addresses() if x.protocol() == QAbstractSocket.IPv4Protocol), QHostAddress())
+        adr = self._aufloesen(server)
         if adr.isNull():
             self.log("UDP: Server „%s“ nicht gefunden" % server)
             self.ziel = None
@@ -162,6 +162,15 @@ class UdpSchnittstelle(QObject):
             self.sock.setSocketOption(QAbstractSocket.MulticastTtlOption, ttl)
         self.ziel = (adr, port)
         self._status_alt = None
+
+    @staticmethod
+    def _aufloesen(server):
+        adr = QHostAddress(server)
+        if adr.isNull():                        # Rechnername statt Adresse
+            from PyQt5.QtNetwork import QHostInfo
+            info = QHostInfo.fromName(server)
+            adr = next((x for x in info.addresses() if x.protocol() == QAbstractSocket.IPv4Protocol), QHostAddress())
+        return adr
 
     def annehmen(self):
         return self.app.cfg_bool("AcceptUDPRequests", False)
@@ -231,6 +240,38 @@ class UdpSchnittstelle(QObject):
         felder = "".join("<%s:%d>%s" % (k.lower(), len(str(v)), v) for k, v in rec.items() if str(v) != "")
         adif = "\n<adif_ver:5>3.1.0\n<programid:6>WSJT-X\n<EOH>\n" + felder + " <EOR>"
         self._senden(kopf(LOGGED_ADIF) + _utf8(adif))
+        self.adif_weitergeben(felder)
+
+    def adif_weitergeben(self, felder):
+        """Zweiter UDP-Server wie WSJT-X (Einstellungen → Berichte → „Sekundärer UDP-Server“, früher
+        „N1MM Logger+ Broadcasts“): jedes geloggte QSO als ADIF-Satz – für das HRD-Logbuch
+        (QSO Forwarding → UDP Receive, Port 2333), N1MM Logger+, Log4OM, Wavelog …"""
+        a = self.app
+        if not a.cfg_bool("BroadcastToN1MM", False):
+            return False
+        server = str(a.cfg("N1MMServer", "127.0.0.1") or "").strip()
+        try:
+            port = int(a.cfg("N1MMServerPort", 2333) or 0)
+        except (TypeError, ValueError):
+            port = 0
+        if not server or not port:
+            self.log("ADIF-Weitergabe: Server oder Port fehlt (Einstellungen → Berichte → Sekundärer UDP-Server)")
+            return False
+        adr = self._aufloesen(server)
+        if adr.isNull():
+            self.log("ADIF-Weitergabe: Server „%s“ nicht gefunden" % server)
+            return False
+        daten = (felder + " <eor>").encode("latin-1", "replace")
+        if self.sock.writeDatagram(daten, adr, port) < 0:
+            text = "ADIF-Weitergabe an %s:%d fehlgeschlagen: %s" % (server, port, self.sock.errorString())
+            self.log(text)
+            try:
+                a.status(text)
+            except Exception:
+                pass
+            return False
+        self.log("ADIF-Weitergabe: QSO an %s:%d gesendet" % (server, port))
+        return True
 
     def schliessen(self):
         self._senden(kopf(CLOSE))

@@ -59,6 +59,7 @@ FUNKTIONEN = [
         "S-Meter vom Funkgerät über CAT (z. B. IC-7300) als schwebendes Fenster oder unter DX Call: Zeiger mit Spitzenwert, warm oder hell beleuchtet; beim Senden ALC mit ALC-Zone, Leistung und SWR",
         "Hamlib aktualisieren und Update rückgängig – in einen eigenen Ordner, die WS-Installation bleibt unverändert",
         "Hamlib 4.7.2 für Windows ist dabei: CAT geht auch ohne installiertes WS oder WSJT-X",
+        "Funkgerät „Ham Radio Deluxe“: Frequenz, Betriebsart und PTT über HRD Rig Control (Netzwerkserver 127.0.0.1:7809), HRD behält den COM-Port",
     ]),
     ("Bandaktivität und Rx-Frequenz", [
         "Fahne und Land neben dem Rufzeichen, Überschriften und Spaltenköpfe auf gleicher Höhe",
@@ -103,6 +104,7 @@ FUNKTIONEN = [
     ("Logbuch", [
         "Cloudlog / Wavelog: neue QSOs gleich nach dem Loggen ins Online-Logbuch",
         "UDP-Schnittstelle wie WSJT-X für GridTracker, JTAlert, Log4OM, N1MM (Einstellungen → Berichte)",
+        "Sekundärer UDP-Server: jedes QSO zusätzlich als ADIF, z. B. ins HRD-Logbuch (QSO Forwarding, Port 2333)",
         "Automatisch ins Logbuch, sobald du oder die Gegenstation 73 / RR73 sendet",
         "Keine doppelten Einträge (Rufzeichen, Tag, Band); vorhandene Doppelte orange markiert",
         "„＋ QSO eintragen“: fehlende QSOs der letzten 24 Stunden (nur mit 73/RR73) schon ausgefüllt, oder von Hand",

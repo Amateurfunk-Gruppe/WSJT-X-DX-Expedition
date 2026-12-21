@@ -3,6 +3,22 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.135  (21.12.2026 17:35)
+  - Ham Radio Deluxe als Funkgerät: In Einstellungen → Funkgerät „Ham Radio Deluxe“ wählen. Das Programm
+    verbindet sich dann mit HRD Rig Control (Netzwerkserver, leer = 127.0.0.1:7809) und stellt Frequenz und
+    Betriebsart über HRD ein (Data/Pkt = USB mit Data-Modus) und schaltet PTT über HRD (PTT-Methode CAT).
+    HRD behält den COM-Port, beide Programme laufen also gleichzeitig. HRD Rig Control zuerst starten.
+  - Das Port-Feld zeigt bei „Ham Radio Deluxe“ und „Hamlib NET rigctl“ jetzt wie in WSJT-X den Netzwerkserver
+    (gespeichert getrennt vom COM-Port, der beim Zurückwechseln wieder da ist). Damit lässt sich auch für
+    rigctld endlich eine eigene Adresse eintragen.
+  - Mit HRD: PTT über DTR/RTS geht an einem eigenen COM-Port, VOX wie bisher. Split „Rig“ arbeitet über HRD wie
+    „Fake It“. S-Meter, ALC und SWR liefert HRD hier nicht.
+  - Neu: Sekundärer UDP-Server (Einstellungen → Berichte, wie WSJT-X). Mit „ADIF-Broadcast geloggter Kontakte
+    aktivieren“ geht jedes geloggte QSO zusätzlich als ADIF-Satz an diese Adresse (Vorgabe 127.0.0.1, Port 2333).
+    Im HRD-Logbuch dazu unter Tools → Configure → QSO Forwarding „UDP Receive“ mit Port 2333 einschalten.
+    Der normale UDP-Server (2237) für GridTracker oder JTAlert bleibt davon unberührt. Bisher wurde diese
+    Einstellung angezeigt, aber nicht benutzt.
+
 v1.3.134  (20.12.2026 13:18)
   - Neuer Reiter „QRZ“: das öffentliche QRZ.com-Logbuch eines Rufzeichens ansehen. Rufzeichen eingeben und
     „Anzeigen“ drücken; „Mein Logbuch“ zeigt das eigene, „DX Call“ das der Station im Feld DX Call.

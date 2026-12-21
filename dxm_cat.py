@@ -10,6 +10,9 @@ WSJT-X Transceiver/HamlibTransceiver.cpp:
   Split (Einstellungen → Funkgerät → Split Operation) wie WSJT-X:
     Fake It (EmulateSplitTransceiver): vor PTT an die Sendefrequenz einstellen, nach PTT aus zurück.
     Rig (HamlibTransceiver): rig_set_split_freq + rig_set_split_vfo(RIG_SPLIT_ON, VFO B) vor dem Senden.
+„Ham Radio Deluxe“ als Funkgerät (wie WSJT-X HRDTransceiver): Frequenz, Betriebsart und PTT gehen über
+HRD Rig Control (dxm_hrd.py), HRD behält den COM-Port. PTT über DTR/RTS an einem eigenen COM-Port
+schaltet wie in WSJT-X die Hamlib-Attrappe (Modell 1); Split am Gerät läuft über HRD wie „Fake It“.
 Alle Hamlib-Aufrufe laufen in einem eigenen Thread, damit die Oberfläche nie hängt.
 """
 import ctypes
@@ -42,6 +45,8 @@ RIG_LEVEL_RFPOWER_METER = 1 << 32
 RIG_LEVEL_RFPOWER_METER_WATTS = 1 << 39
 
 KEINS = ("", "None")
+HRD = "Ham Radio Deluxe"
+RIG_MODEL_DUMMY = 1
 
 
 # mitgelieferte Hamlib (offizielles Paket hamlib-w64, siehe hamlib-win64/LIESMICH.txt)
@@ -173,6 +178,7 @@ class Cat(QObject):
         self.q = queue.Queue()
         self.rig = None
         self.h = None
+        self.hrd = None                 # Verbindung zu Ham Radio Deluxe (statt Hamlib)
         self.f_soll = None
         self.f_ist = 0
         self.laeuft = True
@@ -237,24 +243,14 @@ class Cat(QObject):
         if name in KEINS:
             self.status.emit(False, "Kein Funkgerät eingestellt")
             return False
+        if name == HRD:
+            return self._oeffnen_hrd(name)
         modell = rig_modell(name)
         if not modell:
             self.status.emit(False, "Funkgerät „%s“ unbekannt" % name)
             return False
-        if self.h is None:
-            pfad = hamlib_suchen()
-            if not pfad:
-                if os.name == "nt" and ctypes.sizeof(ctypes.c_void_p) != 8:
-                    self.status.emit(False, "Hamlib nicht gefunden (die mitgelieferte braucht 64-Bit-Python)")
-                else:
-                    self.status.emit(False, "Hamlib nicht gefunden (Ordner hamlib-win64 fehlt)")
-                return False
-            try:
-                self.h = Hamlib(pfad)
-                self.log("CAT: Hamlib geladen: %s" % pfad)
-            except OSError as e:
-                self.status.emit(False, "Hamlib lässt sich nicht laden: %s" % e)
-                return False
+        if not self._hamlib_laden():
+            return False
         L = self.h.lib
         self.rig = L.rig_init(modell)
         if not self.rig:
@@ -320,7 +316,99 @@ class Cat(QObject):
         self.log("CAT: %s (Modell %d) an %s geöffnet" % (name, modell, c.get("CATSerialPort", "")))
         return True
 
+    def _hamlib_laden(self):
+        if self.h is not None:
+            return True
+        pfad = hamlib_suchen()
+        if not pfad:
+            if os.name == "nt" and ctypes.sizeof(ctypes.c_void_p) != 8:
+                self.status.emit(False, "Hamlib nicht gefunden (die mitgelieferte braucht 64-Bit-Python)")
+            else:
+                self.status.emit(False, "Hamlib nicht gefunden (Ordner hamlib-win64 fehlt)")
+            return False
+        try:
+            self.h = Hamlib(pfad)
+            self.log("CAT: Hamlib geladen: %s" % pfad)
+        except OSError as e:
+            self.status.emit(False, "Hamlib lässt sich nicht laden: %s" % e)
+            return False
+        return True
+
+    def _oeffnen_hrd(self, name):
+        """Ham Radio Deluxe: TCP-Verbindung zu HRD Rig Control (Einstellungen → Funkgerät → Netzwerkserver)."""
+        import dxm_hrd
+        c = self.c
+        art = self._ptt_art()
+        try:
+            hrd = dxm_hrd.Hrd(c.get("CATNetworkPort") or "", log=self.log)
+        except IOError as e:
+            self.status.emit(False, str(e))
+            return False
+        try:
+            hrd.oeffnen()
+        except IOError as e:
+            hrd.schliessen()
+            self.status.emit(False, str(e))
+            return False
+        if art in ("PTT_method_DTR", "PTT_method_RTS") and not self._ptt_port_oeffnen(art):
+            hrd.schliessen()
+            return False
+        self.hrd = hrd
+        dm = c.get("DataMode", "data_mode_none")
+        try:
+            if dm == "data_mode_data":
+                hrd.betriebsart(True)
+            elif dm == "data_mode_USB":
+                hrd.betriebsart(False)
+        except IOError as e:
+            self.log("CAT: Betriebsart über HRD nicht gesetzt (%s)" % e)
+        if self.split_art() == "split_mode_rig":
+            self.log("CAT: Split „Rig“ über HRD arbeitet wie „Fake It“ (Sendefrequenz vor dem Senden einstellen)")
+        if art == "PTT_method_CAT" and hrd.b_tx < 0:
+            self.log("CAT: HRD kennt für „%s“ keinen Knopf „TX“ – PTT bitte über VOX, DTR oder RTS" % hrd.radio_name)
+        self.verbunden = True
+        self.kann = 0                   # Messwerte (S-Meter, ALC, SWR) liefert HRD hier nicht
+        self.status.emit(True, "%s verbunden (%s)" % (name, hrd.radio_name))
+        self.log("CAT: %s an %s:%d, Funkgerät „%s“" % (name, hrd.host, hrd.port, hrd.radio_name))
+        return True
+
+    def _ptt_port_oeffnen(self, art):
+        """PTT über DTR/RTS an einem eigenen COM-Port, während HRD die Frequenz steuert (Hamlib-Attrappe)."""
+        pp = self.c.get("PTTport", "")
+        if not pp or pp in ("None", "CAT"):
+            self.status.emit(False, "PTT über DTR/RTS braucht einen eigenen COM-Port (Einstellungen → Funkgerät → Port)")
+            return False
+        if not self._hamlib_laden():
+            return False
+        L = self.h.lib
+        self.rig = L.rig_init(RIG_MODEL_DUMMY)
+        if not self.rig:
+            self.status.emit(False, "Hamlib kennt Modell %d nicht" % RIG_MODEL_DUMMY)
+            return False
+        self._setze_conf("ptt_pathname", ("\\\\.\\" + pp) if os.name == "nt" and pp.upper().startswith("COM") else pp)
+        self._setze_conf("ptt_type", "DTR" if art == "PTT_method_DTR" else "RTS")
+        r = L.rig_open(self.rig)
+        if r != RIG_OK:
+            text = self.h.fehler(r)
+            L.rig_cleanup(self.rig)
+            self.rig = None
+            self.status.emit(False, "PTT-Port %s: %s" % (pp, text))
+            return False
+        return True
+
     def _schliessen(self):
+        if self.hrd is not None:
+            try:
+                if self.senden:
+                    self._ptt_setzen(False)
+                if self._fake_rx is not None:          # Fake It: Empfangsfrequenz wiederherstellen
+                    self.hrd.frequenz_setzen(self._fake_rx)
+            except Exception:
+                pass
+            self.hrd.schliessen()
+            self.hrd = None
+            self._fake_rx = None
+            self._split_an = False
         if self.rig and self.h:
             try:
                 self.h.lib.rig_set_ptt(self.rig, RIG_VFO_CURR, RIG_PTT_OFF)
@@ -338,12 +426,12 @@ class Cat(QObject):
     def _split_vor_senden(self):
         """Split wie WSJT-X: Fake It stellt die Sendefrequenz ein, Rig schaltet Split mit VFO B."""
         art = self.split_art()
+        if self.hrd is not None and art == "split_mode_rig":
+            art = "split_mode_emulate"          # über HRD: Sendefrequenz wie bei „Fake It“ einstellen
         tx = self.f_tx or self.f_ist
         if art == "split_mode_emulate":
             if self.f_tx and self.f_ist and self.f_tx != self.f_ist and self._fake_rx is None:
-                r = self.h.lib.rig_set_freq(self.rig, RIG_VFO_CURR, float(self.f_tx))
-                if r != RIG_OK:
-                    raise IOError(self.h.fehler(r))
+                self._freq_setzen(self.f_tx)
                 self._fake_rx = self.f_ist
         elif art == "split_mode_rig" and tx and hasattr(self.h.lib, "rig_set_split_freq"):
             r = self.h.lib.rig_set_split_freq(self.rig, RIG_VFO_CURR, float(tx))
@@ -361,17 +449,42 @@ class Cat(QObject):
         if self._fake_rx is None:
             return
         rx, self._fake_rx = self._fake_rx, None
-        r = self.h.lib.rig_set_freq(self.rig, RIG_VFO_CURR, float(rx))
-        if r != RIG_OK:
-            raise IOError(self.h.fehler(r))
+        self._freq_setzen(rx)
         self.f_ist = rx
 
-    def _lesen(self):
+    def _freq_setzen(self, hz):
+        if self.hrd is not None:
+            self.hrd.frequenz_setzen(hz)
+            return
+        r = self.h.lib.rig_set_freq(self.rig, RIG_VFO_CURR, float(hz))
+        if r != RIG_OK:
+            raise IOError(self.h.fehler(r))
+
+    def _freq_holen(self):
+        if self.hrd is not None:
+            return self.hrd.frequenz()
         f = ctypes.c_double(0)
         r = self.h.lib.rig_get_freq(self.rig, RIG_VFO_CURR, ctypes.byref(f))
         if r != RIG_OK:
             raise IOError(self.h.fehler(r))
-        hz = int(round(f.value))
+        return int(round(f.value))
+
+    def _ptt_setzen(self, an):
+        hinten = self.c.get("TXAudioSource") == "TX_audio_source_rear"
+        if self.hrd is not None and self._ptt_art() == "PTT_method_CAT":
+            self.hrd.ptt(an, hinten)
+            return
+        if not self.rig:
+            return
+        ein = RIG_PTT_ON_DATA if hinten else RIG_PTT_ON
+        r = self.h.lib.rig_set_ptt(self.rig, RIG_VFO_CURR, ein if an else RIG_PTT_OFF)
+        if r != RIG_OK:
+            raise IOError(self.h.fehler(r))
+
+    def _lesen(self):
+        if self.hrd is not None and self.senden and self.hrd.vfos < 2:
+            return                      # wie WSJT-X: bei Geräten mit einem VFO beim Senden nicht lesen
+        hz = self._freq_holen()
         if self._fake_rx is not None:
             return                      # Fake It: gerade auf der Sendefrequenz – kein Bandwechsel melden
         if hz and hz != self.f_ist:
@@ -439,9 +552,7 @@ class Cat(QObject):
                             naechste = time.time() + 10
                     continue
                 if art == "freq":
-                    r = self.h.lib.rig_set_freq(self.rig, RIG_VFO_CURR, float(wert))
-                    if r != RIG_OK:
-                        raise IOError(self.h.fehler(r))
+                    self._freq_setzen(wert)
                     self.f_ist = wert
                 elif art == "txfreq":
                     self.f_tx = wert
@@ -456,10 +567,7 @@ class Cat(QObject):
                         if not wert:
                             self._split_nach_senden()
                         continue
-                    ein = RIG_PTT_ON_DATA if self.c.get("TXAudioSource") == "TX_audio_source_rear" else RIG_PTT_ON
-                    r = self.h.lib.rig_set_ptt(self.rig, RIG_VFO_CURR, ein if wert else RIG_PTT_OFF)
-                    if r != RIG_OK:
-                        raise IOError(self.h.fehler(r))
+                    self._ptt_setzen(wert)
                     if not wert:
                         self._split_nach_senden()
                     self.ptt_an.emit(wert)

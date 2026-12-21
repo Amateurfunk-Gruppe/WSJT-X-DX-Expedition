@@ -30,6 +30,8 @@ RIGS = ["None", "DX Lab Suite Commander", "Ham Radio Deluxe", "Hamlib NET rigctl
         "Icom IC-705", "Icom IC-7100", "Icom IC-7300", "Icom IC-7300MK2", "Icom IC-7610", "Icom IC-756", "Icom IC-756PRO", "Icom IC-756PROII",
         "Icom IC-756PROIII", "Icom IC-9700", "Kenwood TS-480", "Kenwood TS-590S", "Kenwood TS-590SG", "Kenwood TS-890S", "Yaesu FT-710",
         "Yaesu FT-891", "Yaesu FT-991", "Yaesu FTDX10", "Yaesu FTDX101D"]
+# Funkgeräte über ein anderes Programm im Netz: im Port-Feld steht dann der Netzwerkserver (wie WSJT-X)
+NETZ_VORGABE = {"Ham Radio Deluxe": "127.0.0.1:7809", "Hamlib NET rigctl": "localhost:4532"}
 
 
 class EinstellungenDialog(QDialog):
@@ -47,6 +49,8 @@ class EinstellungenDialog(QDialog):
         self._listen_fuellen()
         self._fuellen()
         self._kontest_einrichten()
+        self._netz_einrichten()
+        self._adif_einrichten()
         # Reiter mit den Einstellungen der ersten Version (nur eigene Einstellungen, nicht WS.ini)
         import dxm_extra_einst
         self.extra = dxm_extra_einst.Reiter(app)
@@ -145,6 +149,99 @@ class EinstellungenDialog(QDialog):
             if w is not None:
                 w.setEnabled(False)
 
+    def _netz_einrichten(self):
+        """Port-Feld wie WSJT-X: bei „Ham Radio Deluxe“ und „Hamlib NET rigctl“ der Netzwerkserver
+        (gespeichert als CATNetworkPort), sonst der COM-Port (CATSerialPort)."""
+        self._seriell_port = str(self.c.get("CATSerialPort", "") or "")
+        self._netz_port = str(self.c.get("CATNetworkPort", "") or "")
+        self._port_netz = False
+        lab = getattr(self, "CAT_port_label", None)
+        self._port_label_text = lab.text() if lab is not None else ""
+        w = getattr(self, "CAT_port_combo_box", None)
+        self._port_tipp = w.toolTip() if w is not None else ""
+        rc = getattr(self, "rig_combo_box", None)
+        if isinstance(rc, QComboBox):
+            rc.currentTextChanged.connect(self._rig_art)
+        self._rig_art()
+
+    def _rig_art(self, *_):
+        w = getattr(self, "CAT_port_combo_box", None)
+        rc = getattr(self, "rig_combo_box", None)
+        if not isinstance(w, QComboBox) or not isinstance(rc, QComboBox):
+            return
+        rig = rc.currentText()
+        netz = rig in NETZ_VORGABE
+        if netz and not self._port_netz:
+            self._seriell_port = w.currentText()
+            w.clear()
+            w.setEditText(self._netz_port)
+        elif not netz and self._port_netz:
+            self._netz_port = w.currentText().strip()
+            self._ports_fuellen(self._seriell_port)
+        self._port_netz = netz
+        lab = getattr(self, "CAT_port_label", None)
+        if netz:
+            if w.lineEdit() is not None:
+                w.lineEdit().setPlaceholderText(NETZ_VORGABE[rig])
+            if lab is not None:
+                lab.setText("Netzwerkserver:")
+            if rig == "Ham Radio Deluxe":
+                w.setToolTip("Adresse von HRD Rig Control (Rechner:Port). Leer = 127.0.0.1:7809 auf diesem PC.\n"
+                             "HRD Rig Control zuerst starten und mit dem Funkgerät verbinden –\n"
+                             "HRD behält den COM-Port, dieses Programm steuert über HRD.")
+            else:
+                w.setToolTip("Adresse von rigctld (Rechner:Port). Leer = localhost:4532.")
+        else:
+            if w.lineEdit() is not None:
+                w.lineEdit().setPlaceholderText("")
+            if lab is not None:
+                lab.setText(self._port_label_text)
+            w.setToolTip(self._port_tipp)
+        g = getattr(self, "CAT_serial_port_parameters_group_box", None)
+        if g is not None:
+            g.setEnabled(not netz)
+
+    def _ports_fuellen(self, aktuell):
+        w = getattr(self, "CAT_port_combo_box", None)
+        if not isinstance(w, QComboBox):
+            return
+        try:
+            import dxm_empfang
+            ports = dxm_empfang.com_ports()
+        except Exception:
+            ports = []
+        w.clear()
+        w.addItems(list(dict.fromkeys(([aktuell] if aktuell else []) + list(ports))))
+        if aktuell:
+            w.setCurrentText(aktuell)
+
+    def _ports_uebernehmen(self, c):
+        """Netzwerkserver und COM-Port getrennt speichern (wie WSJT-X)."""
+        if not hasattr(self, "_port_netz"):
+            return c
+        w = getattr(self, "CAT_port_combo_box", None)
+        if self._port_netz and w is not None:
+            c["CATNetworkPort"] = w.currentText().strip()
+            c["CATSerialPort"] = self._seriell_port
+        else:
+            c["CATNetworkPort"] = self._netz_port
+        return c
+
+    def _adif_einrichten(self):
+        """Zweiter UDP-Server (ADIF): Vorgaben wie WSJT-X, Hinweis auf das HRD-Logbuch."""
+        cb = getattr(self, "enable_n1mm_broadcast_check_box", None)
+        if cb is not None:
+            cb.setToolTip("Jedes geloggte QSO zusätzlich als ADIF-Satz an diesen Server schicken –\n"
+                          "z. B. HRD-Logbuch (Tools → Configure → QSO Forwarding → UDP Receive, Port 2333),\n"
+                          "N1MM Logger+ oder Log4OM. Der UDP-Server oben (GridTracker, JTAlert) bleibt davon unberührt.")
+        n = getattr(self, "n1mm_server_name_line_edit", None)
+        if isinstance(n, QLineEdit):
+            n.setPlaceholderText("127.0.0.1")
+            n.setToolTip("Rechner, der die QSOs bekommt – meist dieser PC: 127.0.0.1")
+        sp = getattr(self, "n1mm_server_port_spin_box", None)
+        if isinstance(sp, QSpinBox):
+            sp.setToolTip("Port des Logbuchprogramms – HRD-Logbuch und N1MM Logger+: 2333")
+
     def _ordner(self, key, label):
         d = QFileDialog.getExistingDirectory(self, "", self.c.get(key, ""))
         if d:
@@ -167,11 +264,21 @@ class EinstellungenDialog(QDialog):
             if cur:
                 w.setCurrentText(cur)
         c = self.c
+        rc = getattr(self, "rig_combo_box", None)
+        if getattr(self, "_port_netz", False):          # „Aktualisieren“, während der Netzwerkserver angezeigt wird
+            self._netz_port = self.CAT_port_combo_box.currentText().strip()
+            self._port_netz = False
+        if isinstance(rc, QComboBox):
+            rc.blockSignals(True)
         fill("sound_input_combo_box", ein, c.get("SoundInName"))
         fill("sound_output_combo_box", aus, c.get("SoundOutName"))
         fill("rig_combo_box", RIGS, c.get("Rig", "None"))
-        fill("CAT_port_combo_box", ports, c.get("CATSerialPort"))
+        fill("CAT_port_combo_box", ports, getattr(self, "_seriell_port", None) or c.get("CATSerialPort"))
         fill("PTT_port_combo_box", ["None", "CAT"] + ports, c.get("PTTport"))
+        if isinstance(rc, QComboBox):
+            rc.blockSignals(False)
+        if hasattr(self, "_port_netz"):
+            self._rig_art()
         for n in ("sound_input_channel_combo_box", "sound_output_channel_combo_box"):
             w = getattr(self, n, None)
             if isinstance(w, QComboBox) and w.count() == 0:
@@ -249,6 +356,8 @@ class EinstellungenDialog(QDialog):
             c["UDPServer"], c["UDPServerPort"] = "127.0.0.1", "2237"
         if not str(c.get("UDPTTL", "") or "").strip():
             c["UDPTTL"] = "1"
+        if not str(c.get("N1MMServer", "") or "").strip() and str(c.get("N1MMServerPort", "") or "0").strip() in ("", "0"):
+            c["N1MMServer"], c["N1MMServerPort"] = "127.0.0.1", "2333"       # Vorgabe wie WSJT-X
         for name, (key, meth) in self.map.items():
             if key in c:
                 self._set(name, meth, c[key])
@@ -383,7 +492,7 @@ class EinstellungenDialog(QDialog):
                 o = getattr(self, w, None)
                 if o is not None and o.isChecked():
                     c[key] = val
-        return c
+        return self._ports_uebernehmen(c)
 
     def _test_cat(self):
         cat = self.app.cat
@@ -444,6 +553,7 @@ class EinstellungenDialog(QDialog):
                 o = getattr(self, w, None)
                 if o is not None and o.isChecked():
                     c[key] = val
+        self._ports_uebernehmen(c)
         for name, nr in self.KONTEST_KNOEPFE.items():                 # Contest-Art (wie WSJT-X SelectedActivity)
             b = getattr(self, name, None)
             if b is not None and b.isChecked():
