@@ -71,6 +71,9 @@ class SMeter(QWidget):
         self._tipp = ("S-Meter vom Funkgerät (CAT). Beim Senden: ALC, Leistung und SWR.\n"
                       "Klick: Beleuchtung wechseln (warm / hell). Rechtsklick: Menü.\n"
                       "Oben rechts: Knopf zum An-/Abdocken und ✕ zum Ausschalten (wieder holen: Ansicht → S-Meter).")
+        self._tipp_schwebend = ("S-Meter (abgedockt): mit gedrückter Maustaste verschieben, an der Ecke unten rechts\n"
+                                "die Größe ziehen. Kurzer Klick: Beleuchtung wechseln. Rechtsklick: Menü.\n"
+                                "Oben rechts: Knopf zum Andocken (unter „Automatik“) und ✕ zum Ausschalten.")
         self.setToolTip(self._tipp)
         self.db = None            # Empfang: dB über S9
         self.tx = None            # Senden: dict alc/swr/po
@@ -160,13 +163,18 @@ class SMeter(QWidget):
 
     def mouseMoveEvent(self, e):
         if self._druck is None:
-            self.setCursor(Qt.SizeFDiagCursor if self._in_ecke(e.pos()) else Qt.PointingHandCursor)
             ueber = self._knopf_bei(e.pos())
+            if self._in_ecke(e.pos()):
+                self.setCursor(Qt.SizeFDiagCursor)
+            elif self.schwebend and not ueber:
+                self.setCursor(Qt.SizeAllCursor)        # abgedockt: mit der Maus verschieben
+            else:
+                self.setCursor(Qt.PointingHandCursor)
             if ueber != getattr(self, "_hover", None):
                 self._hover = ueber
                 tipp = {"zu": self.TIPPS["zu"],
                         "dock": "Wieder unten andocken" if self.schwebend else "Abdocken: als eigenes, frei verschiebbares Fenster"}
-                self.setToolTip(tipp.get(ueber, self._tipp))
+                self.setToolTip(tipp.get(ueber, self._tipp_schwebend if self.schwebend else self._tipp))
                 self.update()
             return
         start, geo, ecke, bewegt = self._druck

@@ -19,6 +19,7 @@ Entwickelt von Dietmar, DN9REH.
 - A-priori-Dekodierung wie WSJT-X mit DX-Rufzeichen und QSO-Stand, dazu a7 und a8
 - FT8-Mehrkern-Decoder wie WS (schaltbar, nutzt jt9 aus WS/WSJT-X ab 3.0)
 - Warteliste mit Doppel-Nachricht wie DXpeditionen, Wait & Pounce für gesuchte Stationen
+- Sperre für CQ DX: Stationen aus dem eigenen Kontinent, die CQ DX rufen, werden nicht angerufen (abschaltbar)
 - Contest-Betrieb wie WSJT-X: WW Digi, ARRL Digi und NA VHF (Locator-Austausch), FT Roundup (RST + laufende Nummer)
 - Reiter „Contests“: Contest-Kalender aus ICS-Dateien und ICS-Adressen, laufende und FT8/FT4-Conteste hervorgehoben
 - Reiter „QRZ“: das öffentliche QRZ.com-Logbuch eines Rufzeichens (letzte QSOs, bestätigte, Gesamtzahl)
@@ -34,6 +35,7 @@ Entwickelt von Dietmar, DN9REH.
 - Karten herunterladen für die Nutzung ohne Internet
 - Gehörte Stationen mit Rufzeichen, Info-Fenster (Entfernung, langer Weg, Antennenrichtung, Sonne)
 - Großkreis-Linie, Graulinie, animierte Funkwellen
+- Funkwetter von N0NBH (hamqsl.com) unten links auf der Karte, ein- und ausschaltbar
 - PSK Reporter: wo das eigene Signal gehört wurde
 - „Gearbeitet“: alle Länder aus dem Logbuch umrandet – gelb gearbeitet, grün bestätigt, auch je Band
 - Reiter „Beam“ (auch als Kartenart): Azimutalkarte um den eigenen Standort mit Beam-Richtung und Keule,

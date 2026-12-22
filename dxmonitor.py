@@ -280,6 +280,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.RxFreqSpinBox.setValue(self.rx_freq)
         self._dx_changed()
         self.genStdMsgs()
+        self._naechste(6)               # beim Start: Nächste = Tx6 (CQ), auch wenn noch ein DX Call von voriger Sitzung dasteht
         self.uhr = QTimer(self)
         self.uhr.timeout.connect(self._takt)
         self.uhr.start(200)
@@ -1318,6 +1319,10 @@ class MainWindow(QMainWindow, SendeSteuerung):
             pass
         if not call or call == self.my_call:
             return
+        sperre = self.cq_dx_gesperrt(msg)
+        if sperre:
+            self.cq_dx_hinweis(call, sperre)
+            return
         self.dxCallEntry.setText(call)
         self.dxGridEntry.setText(grid if GRID_RE.match(grid or "") else "")
         self.rapport_setzen(snr)
@@ -1576,6 +1581,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         _c, _g = de_call_and_grid(d["msg"])
         if _c and not d.get("low_confidence"):
             self.__dict__.setdefault("_snr_von", {})[_c.upper()] = (ts, int(d["snr"]))
+            self.__dict__.setdefault("_zuletzt_von", {})[_c.upper()] = (time.time(), d["msg"])   # für die CQ-DX-Sperre
             # Rapport für die aktuelle Gegenstation laufend nachführen, solange er noch nicht gesendet ist
             # (Tx1–Tx3) – so steht in Tx2/Tx3 der Wert, mit dem sie gerade gehört wird. Ist er einmal
             # gesendet, bleibt er bei Wiederholungen gleich (wie WSJT-X).
@@ -2248,6 +2254,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
             self.empfang_einstellen()
             self.kontest_anzeige()                      # Contest-Modus (Einstellungen → Advanced)
             self._bandliste_fuellen()                   # Arbeitsfrequenzen (Einstellungen → Frequenzen)
+            if getattr(self, "cbCqDx", None) is not None:
+                self.cbCqDx.setChecked(bool(self.E.m.get("CqDxSperre", True)))     # Schalter im Kasten Automatik
             self.genStdMsgs(schritt=False)              # gewählte Nachricht (z. B. CQ) bleibt
             self._dx_changed()
             self._wd_anzeige()

@@ -494,6 +494,16 @@ class SendeSteuerung:
         self.cqAnzahl.currentIndexChanged.connect(
             lambda _: (self.E.m.__setitem__("CQAnzahl", self.cqAnzahl.currentData()), setattr(self, "_cq_mal", 0)))
         f.addRow("CQ-Rufe:", self.cqAnzahl)
+        # Sperre für CQ DX aus dem eigenen Kontinent – derselbe Schalter wie in Einstellungen → DX Expedition
+        from PyQt5.QtWidgets import QCheckBox as _CBX
+        self.cbCqDx = _CBX("Sperre: eigener Kontinent")
+        self.cbCqDx.setChecked(bool(self.E.m.get("CqDxSperre", True)))
+        self.cbCqDx.setToolTip("„CQ DX“ heißt: nur Stationen von anderen Kontinenten sollen antworten.\n"
+                               "Eingeschaltet: Ruft eine Station aus deinem Kontinent CQ DX, übernimmt ein Doppelklick\n"
+                               "sie nicht (Hinweis in der Statusleiste), und Wait & Pounce ruft sie nicht an.\n"
+                               "Ruft eine Station von einem anderen Kontinent CQ DX, darfst du antworten.")
+        self.cbCqDx.toggled.connect(lambda an: self.E.m.__setitem__("CqDxSperre", bool(an)))
+        f.addRow("CQ DX:", self.cbCqDx)
         # Gruß statt 73 (z. B. zu Weihnachten): Freitext, in FT8 höchstens 13 Zeichen
         from PyQt5.QtWidgets import QCheckBox as _CB, QHBoxLayout as _HB
         from PyQt5.QtGui import QRegExpValidator
@@ -777,6 +787,35 @@ class SendeSteuerung:
             self.E.m["SMeterPlatz"] = "unten"
         self.smeter_zeigen()
 
+    def _smeter_startplatz(self):
+        """Erster Platz für das abgedockte S-Meter: neben dem Hauptfenster, wenn dort Platz ist – sonst oben
+        rechts über der Bandaktivität, nie über den Bedienelementen (Automatik, Tx-Nachrichten)."""
+        from PyQt5.QtCore import QPoint
+        from PyQt5.QtWidgets import QApplication
+        g = self.frameGeometry()
+        b, h = self.smeterFenster.width(), self.smeterFenster.height()
+        bs = QApplication.screenAt(g.center()) or QApplication.primaryScreen()
+        frei = bs.availableGeometry() if bs else None
+        if frei is not None:
+            if frei.right() - g.right() >= b:
+                return QPoint(g.right() + 1, max(frei.top(), g.top() + 90))
+            if g.left() - frei.left() >= b:
+                return QPoint(g.left() - b - 1, max(frei.top(), g.top() + 90))
+        oben = self.geometry().top() + 90
+        tabs = getattr(self, "mainTabs", None)
+        if tabs is not None:
+            oben = tabs.mapToGlobal(QPoint(0, 0)).y() + 60
+        return QPoint(self.geometry().right() - b - 40, oben)
+
+    def _smeter_auf_bildschirm(self):
+        """Liegt das abgedockte S-Meter (wenigstens zum Teil) auf einem Bildschirm? Sonst neu platzieren."""
+        from PyQt5.QtWidgets import QApplication
+        r = self.smeterFenster.frameGeometry()
+        for s in QApplication.screens():
+            if s.availableGeometry().intersected(r).width() >= 80 and s.availableGeometry().intersected(r).height() >= 40:
+                return True
+        return False
+
     def _smeter_geo_merken(self):
         if self.smeterFenster.isVisible():
             self.E.m["SMeterGeo"] = bytes(self.smeterFenster.saveGeometry().toBase64()).decode()
@@ -798,6 +837,7 @@ class SendeSteuerung:
         self._smeter_intern = True
         try:
             self.smeter.schwebend = sichtbar and platz == "fenster"
+            self.smeter.setToolTip(self.smeter._tipp_schwebend if self.smeter.schwebend else self.smeter._tipp)
             if sichtbar and platz == "fenster":
                 if self.smeter.parent() is not self.smeterFenster:
                     self._smeter_loesen()
@@ -806,14 +846,16 @@ class SendeSteuerung:
                     self.smeter.setMaximumSize(16777215, 16777215)
                 self.smeter.show()
                 if not self.smeterFenster.isVisible():
+                    if not self.E.m.get("SMeterGeoV2"):          # einmalig: alte Lage vergessen (lag oft über „Automatik“)
+                        self.E.m["SMeterGeoV2"] = True
+                        self.E.m.pop("SMeterGeo", None)
                     geo = self.E.m.get("SMeterGeo")
                     if geo:
                         from PyQt5.QtCore import QByteArray
                         self.smeterFenster.restoreGeometry(QByteArray.fromBase64(geo.encode()))
-                    else:
+                    if not geo or not self._smeter_auf_bildschirm():
                         self.smeterFenster.resize(440, 190)
-                        g = self.geometry()
-                        self.smeterFenster.move(g.right() - 480, g.top() + 90)
+                        self.smeterFenster.move(self._smeter_startplatz())
                     self.smeterFenster.show()
                 self.labUTC.show()
             elif sichtbar and platz == "unten":
@@ -1287,6 +1329,20 @@ class SendeSteuerung:
                 self._pause_grund = ("CQ-Pause %d/%d" % (n - self._cq_wart, n)) if n > 1 else "CQ-Pause"
             if getattr(self, "_pause_per", None) == per:
                 self._pause_hinweis(per, plen, t, getattr(self, "_pause_grund", "CQ-Pause"))
+                return
+        # Sperre für CQ DX: ruft die Gegenstation gerade CQ DX aus meinem Kontinent, nicht anrufen – egal,
+        # wie sie ins Feld DX Call kam (Doppelklick, Karte, von Hand). Tx aus, Hinweis im Fenster Rx-Frequenz.
+        if self.ntx in (1, 2) and not weiter_msg:
+            dx = self.dxCallEntry.text().strip().upper()
+            sperre = self.cq_dx_ruft_gerade(dx) if dx else ""
+            if sperre:
+                self.autoButton.setChecked(False)
+                try:
+                    from dxmonitor import log
+                    log("CQ-DX-Sperre: %s – Tx aus" % sperre)
+                except Exception:
+                    pass
+                self.cq_dx_hinweis(dx, sperre, abgebrochen=True)
                 return
         msg = weiter_msg or self._nachricht(self.ntx)
         if not msg:
@@ -1873,6 +1929,48 @@ class SendeSteuerung:
         else:
             d = liste[0]
         return d
+
+    # ---------- CQ DX ----------
+    def cq_dx_gesperrt(self, msg):
+        """„CQ DX“ heißt: nur Stationen anderer Kontinente sollen antworten. Ruft eine Station aus meinem
+        eigenen Kontinent CQ DX, wird sie nicht angerufen – weder per Doppelklick noch von Wait & Pounce
+        (Einstellungen → DX Expedition, abschaltbar). Rückgabe: Hinweistext, oder "" wenn nicht gesperrt."""
+        if not self.E.m.get("CqDxSperre", True):
+            return ""
+        w = _woerter(msg or "")
+        if len(w) < 3 or w[0] != "CQ" or w[1] != "DX" or not self.my_call:
+            return ""
+        try:
+            ich, er = self.cty.lookup(self.my_call), self.cty.lookup(w[2])
+        except Exception:
+            return ""
+        if not ich or not er or not ich.get("cont") or ich.get("cont") != er.get("cont"):
+            return ""
+        kont = {"EU": "Europa", "AF": "Afrika", "AS": "Asien", "NA": "Nordamerika", "SA": "Südamerika",
+                "OC": "Ozeanien", "AN": "Antarktis"}.get(ich["cont"], ich["cont"])
+        return "%s ruft CQ DX – Stationen aus %s rufen ihn nicht an (Sperre: Kasten Automatik → CQ DX)." % (w[2], kont)
+
+    def cq_dx_ruft_gerade(self, call):
+        """Ist die letzte Nachricht dieser Station (höchstens 10 Minuten alt) ein gesperrtes CQ DX? → Hinweistext."""
+        x = getattr(self, "_zuletzt_von", {}).get((call or "").strip().upper())
+        if not x or time.time() - x[0] > 600:
+            return ""
+        return self.cq_dx_gesperrt(x[1])
+
+    def cq_dx_hinweis(self, call, text, abgebrochen=False, automatisch=False):
+        """Sperre hat gegriffen: Statuszeile und roter Balken im Fenster Rx-Frequenz. Bei Wait & Pounce
+        (automatisch) je Station höchstens alle 2 Minuten ein Balken, damit das Fenster nicht vollläuft."""
+        self.status(text, 20000)
+        if automatisch:
+            merk = self.__dict__.setdefault("_cq_dx_balken", {})
+            if time.time() - merk.get(call, 0) < 120:
+                return
+            merk[call] = time.time()
+        grund = self.tr_("ruft CQ DX – eigener Kontinent gesperrt (Automatik → CQ DX)")
+        if abgebrochen:
+            self._balken("✖ %s: %s %s" % (self.tr_("Abgebrochen"), call, grund), "#dc2626")
+        else:
+            self._balken("⛔ %s %s" % (call, grund), "#dc2626")
 
     # ---------- Doppelklick (QuickCall) ----------
     def nach_doppelklick(self, zeile, msg):

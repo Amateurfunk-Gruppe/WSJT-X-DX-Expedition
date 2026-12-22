@@ -289,6 +289,10 @@ class Stationen(QWidget):
         if not s:
             return
         a = self.app
+        sperre = a.cq_dx_gesperrt(s.get("msg", ""))
+        if sperre:
+            a.cq_dx_hinweis(s["call"], sperre)
+            return
         a.dxCallEntry.setText(s["call"])
         a.dxGridEntry.setText(s["grid"])
         a.rapport_setzen(s["snr"])

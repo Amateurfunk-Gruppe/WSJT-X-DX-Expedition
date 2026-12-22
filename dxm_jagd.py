@@ -179,6 +179,10 @@ class Jagd(QObject):
             frei = True                         # er beendet gerade ein QSO
         if not frei:
             return
+        sperre = a.cq_dx_gesperrt(msg)
+        if sperre:
+            a.cq_dx_hinweis(basis_call(self.ziel), "Wait & Pounce wartet: " + sperre, automatisch=True)
+            return
         if getattr(a, "_wd_aus", False):
             self._pounce_aus("Wait & Pounce aus: Der Tx-Wächter hat das Senden gestoppt.")
             return

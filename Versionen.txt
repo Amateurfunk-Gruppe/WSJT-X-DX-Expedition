@@ -3,6 +3,51 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.142  (22.12.2026 11:33)
+  - Karte: Funkwetter unten links – das Bild „Solar-Terrestrial Data“ von N0NBH (hamqsl.com) mit Sonnenflux,
+    Sonnenflecken, A- und K-Index und den Bandbedingungen für Tag und Nacht. Steht über der Legende
+    „Gearbeitet“ und rückt mit, wenn sich die Karte in der Größe ändert.
+  - Ein- und ausschalten: Häkchen „Funkwetter“ in der Leiste über der Karte (bei schmalem Fenster im Menü
+    „Anzeige“). Ab Werk eingeschaltet.
+  - Das Bild wird alle 30 Minuten neu geholt und im Datenordner gespeichert (Funkwetter.gif) – nach einem
+    Neustart oder ohne Internet steht das letzte Bild da. Klappt ein Abruf nicht, bleibt das alte Bild stehen
+    und es wird nach 5 Minuten wieder versucht. Klick auf das Bild öffnet hamqsl.com.
+  - Bei der Kartenart „Beam“ wird es nicht gezeigt (dort steht unten links die Beam-Auswertung).
+
+v1.3.141  (22.12.2026 11:28)
+  - Beim Programmstart steht „Nächste“ jetzt auf Tx6 (CQ). Bisher sprang die Auswahl auf Tx1, sobald noch ein
+    DX Call von der vorigen Sitzung im Feld stand. Das Rufzeichen und die Nachrichten Tx1–Tx5 bleiben stehen,
+    für einen Anruf einfach Tx1 wählen oder die Station neu übernehmen.
+
+v1.3.140  (22.12.2026 11:25)
+  - Sperre für CQ DX greift jetzt auch beim Senden: Steht im Feld DX Call eine Station, deren letzte Nachricht
+    ein CQ DX aus dem eigenen Kontinent ist, geht Tx1/Tx2 nicht raus – egal, wie sie ins Feld kam (Doppelklick,
+    Karte, Beam, von Hand). Tx geht aus, und im Fenster Rx-Frequenz steht ein roter Balken
+    „✖ Abgebrochen: F6FUJ ruft CQ DX – eigener Kontinent gesperrt (Automatik → CQ DX)“.
+    Bisher stand der Hinweis nur kurz in der Statusleiste, und über die Karte ging der Anruf trotzdem raus.
+  - Auch ein gesperrter Doppelklick zeigt den Hinweis jetzt als roten Balken im Fenster Rx-Frequenz.
+    Wait & Pounce schreibt ihn höchstens alle 2 Minuten. Antwortet die Station mir oder ruft sie wieder normal
+    CQ, ist sie frei.
+  - S-Meter abgedockt: Der Mauszeiger zeigt jetzt das Verschiebe-Kreuz – mit gedrückter Maustaste verschieben,
+    an der Ecke unten rechts die Größe ziehen. Die gespeicherte Lage wird einmal vergessen (sie lag oft über
+    dem Kasten „Automatik“). Neuer Startplatz: neben dem Hauptfenster, wenn dort Platz ist, sonst oben rechts
+    über der Bandaktivität. Liegt das Fenster außerhalb aller Bildschirme, kommt es zurück.
+    Angedockt bleibt es wie bisher unter „Automatik“ (Knopf oben rechts im S-Meter: an-/abdocken).
+
+v1.3.139  (22.12.2026 11:15)
+  - Sperre für CQ DX auch im Hauptfenster: Kasten „Automatik“ → „CQ DX: Sperre: eigener Kontinent“. Ein Klick
+    schaltet sie ein oder aus. Es ist derselbe Schalter wie in Einstellungen → DX Expedition, beide zeigen
+    immer dasselbe. Der Hinweis in der Statusleiste nennt jetzt den Schalter im Kasten Automatik.
+
+v1.3.138  (22.12.2026 11:12)
+  - Sperre für CQ DX: „CQ DX“ heißt, nur Stationen anderer Kontinente sollen antworten. Ruft eine Station aus
+    dem eigenen Kontinent CQ DX (z. B. „CQ DX F6FUJ IN96“ für Stationen in Europa), übernimmt ein Doppelklick
+    sie nicht mehr – in der Statusleiste steht der Grund. Das gilt auch für die Stationen-Tabelle, „Übernehmen“
+    im Info-Fenster und Antworten aus GridTracker/JTAlert. Wait & Pounce ruft sie nicht an und wartet, bis sie
+    wieder normal CQ ruft oder ein QSO beendet. CQ DX von anderen Kontinenten bleibt frei.
+  - Ein- und ausschalten: Einstellungen → DX Expedition → „CQ DX aus dem eigenen Kontinent nicht anrufen“
+    (ab Werk eingeschaltet).
+
 v1.3.137  (22.12.2026 10:40)
   - FLRig als Funkgerät: In Einstellungen → Funkgerät „FLRig FLRig“ wählen. Das Port-Feld heißt dann
     „Netzwerkserver“ (leer = localhost:12345). FLRig behält den COM-Port, das Programm steuert Frequenz,

@@ -544,6 +544,14 @@ class Reiter(QScrollArea):
                                      "Beendet sie gerade ein QSO (RR73 oder 73), wird weitergerufen – gleich ist sie frei.\n"
                                      "Mit Wait & Pounce wird sie dann von selbst wieder angerufen. Hound: nicht betroffen.")
         f.addRow("", self.stop_besetzt)
+        self.cqdx = QCheckBox("CQ DX aus dem eigenen Kontinent nicht anrufen (z. B. ein Franzose ruft CQ DX: "
+                              "Stationen aus Europa antworten nicht)")
+        self.cqdx.setChecked(bool(m.get("CqDxSperre", True)))
+        self.cqdx.setToolTip("„CQ DX“ heißt: nur Stationen von anderen Kontinenten sollen antworten.\n"
+                             "Eingeschaltet: Ruft eine Station aus deinem Kontinent CQ DX, übernimmt ein Doppelklick\n"
+                             "sie nicht (Hinweis in der Statusleiste), und Wait & Pounce ruft sie nicht an.\n"
+                             "Ruft eine Station von einem anderen Kontinent CQ DX, darfst du antworten.")
+        f.addRow("", self.cqdx)
         self.smeter = QComboBox()
         for code, text in (("unten", "unten angedockt (unter „Automatik“)"), ("fenster", "schwebendes Fenster"),
                            ("dx", "unter DX Call (statt Datum/Uhrzeit)"), ("aus", "aus")):
@@ -717,6 +725,7 @@ class Reiter(QScrollArea):
         m["Log73"] = self.log73.isChecked()
         m["RapportVersuche"] = self.rpt_versuche.currentData()
         m["StopBesetzt"] = self.stop_besetzt.isChecked()
+        m["CqDxSperre"] = self.cqdx.isChecked()
         m["RxNurMich"] = self.rxnurmich.isChecked()
         m["SofortAntworten"] = self.sofort.isChecked()
         m["AnruferMinuten"] = self.anrufer_min.value()

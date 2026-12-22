@@ -763,6 +763,11 @@ class Karte(QWidget):
         self.cbWellen = QCheckBox("Funkwellen")
         self.cbWellen.setToolTip("Animierte Funkwellen: von jeder Station läuft ein Lichtpuls über den Großkreis zu dir")
         self.cbWellen.setChecked(bool(m.get("Funkwellen", False)))
+        self.cbFunkwetter = QCheckBox("Funkwetter")
+        self.cbFunkwetter.setToolTip("Unten links auf der Karte das Funkwetter von N0NBH (hamqsl.com):\n"
+                                     "Sonnenflux, Sonnenflecken, A- und K-Index, Bandbedingungen Tag/Nacht.\n"
+                                     "Wird alle 30 Minuten neu geholt.")
+        self.cbFunkwetter.setChecked(bool(m.get("KarteFunkwetter", True)))
         self.pskNeu = QPushButton("Aktualisieren")
         self.pskNeu.setToolTip("PSK Reporter jetzt abfragen.\nPSK Reporter bittet, höchstens alle 5 Minuten zu fragen –\n"
                                "bis dahin zeigt der Knopf die Wartezeit.")
@@ -815,7 +820,7 @@ class Karte(QWidget):
             return k
         self.anzeige = menue_knopf("Anzeige", "Was auf der Karte gezeigt wird: Rufzeichen, Zeiten, Graulinie, Band, Funkwellen")
         # Menü mit Häkchen, die mit den Kästchen in der Leiste gekoppelt sind (für schmale Fenster)
-        for cb in (self.cbNamen, self.cbZeiten, self.cbGray, self.cbNurBand, self.cbWellen):
+        for cb in (self.cbNamen, self.cbZeiten, self.cbGray, self.cbNurBand, self.cbWellen, self.cbFunkwetter):
             act = self.anzeige.menu().addAction(cb.text())
             act.setCheckable(True)
             act.setChecked(cb.isChecked())
@@ -855,12 +860,12 @@ class Karte(QWidget):
         # Anzeige-Häkchen und „Als Bild / Karten laden“ wieder in die Menüs „Anzeige ▾“ und „⋯“.
         self._lab_karte, self._lab_alter = text("Karte:"), text("Alter:")
         self._breit = [self._lab_karte, self.cbNurBand, self._lab_alter, self.cbNamen, self.cbZeiten, self.cbGray,
-                       self.cbWellen, self.bild, self.dl]
+                       self.cbWellen, self.cbFunkwetter, self.bild, self.dl]
         self._schmal = [self.anzeige, self.mehr]
         self._trenner = [trenner() for _ in range(4)]
         reihe = [self._lab_karte, self.auswahl, self._trenner[0],
                  self.cbNurCQ, self.cbNurBand, self._lab_alter, self.alter, self._trenner[1],
-                 self.cbNamen, self.cbZeiten, self.cbGray, self.cbWellen, self.anzeige, self._trenner[2],
+                 self.cbNamen, self.cbZeiten, self.cbGray, self.cbWellen, self.cbFunkwetter, self.anzeige, self._trenner[2],
                  self.cbWer, self.cbNurHoerer, self.pskNeu, self._trenner[3], self.gearb, None,
                  self.alle, self.welt, self.bild, self.dl, self.mehr, self.reset, self.gross]
         for w in reihe:
@@ -879,6 +884,10 @@ class Karte(QWidget):
         self.info.setParent(self.view)
         self.info.setStyleSheet("QLabel{background:rgba(255,255,255,200); color:#111; border-radius:4px; padding:1px 6px}")
         self.info.setAttribute(Qt.WA_TransparentForMouseEvents)
+        # Funkwetter (N0NBH) unten links auf der Karte, mit Häkchen „Funkwetter“ ein und aus
+        import dxm_funkwetter
+        self.funkwetter = dxm_funkwetter.Funkwetter(self, self.cbFunkwetter.isChecked())
+        self.cbFunkwetter.toggled.connect(self._funkwetter_umschalten)
         QTimer.singleShot(0, self._leiste_anpassen)
         self.stapel = QStackedWidget()
         self.stapel.addWidget(self.view)
@@ -1124,6 +1133,12 @@ class Karte(QWidget):
         self.info.move(max(0, vp.width() - self.info.width() - 8), 8)
         self.info.raise_()
         self._dxe_leiste_platz()
+        if getattr(self, "funkwetter", None) is not None:
+            self.funkwetter.platz()
+
+    def _funkwetter_umschalten(self, an):
+        self.app.E.m["KarteFunkwetter"] = bool(an)
+        self.funkwetter.setzen(an)
 
     # ---------- DX-Expeditionen: Leiste oben links und pulsierender Ring ----------
     def _dxe_leiste_neu(self):
@@ -1617,6 +1632,8 @@ class Karte(QWidget):
         m = self.app.E.m
         an = self.gearb.isChecked()
         self.gearb_ebene.setVisible(an)
+        if getattr(self, "funkwetter", None) is not None:
+            self.funkwetter.platz()               # über der Legende „Gearbeitet“ bzw. ganz unten
         if not an:
             self.gearb.setText("Gearbeitet")
             self.view.viewport().update()
@@ -1645,6 +1662,8 @@ class Karte(QWidget):
         self.gearb.setText("Gearbeitet %d" % len(daten))
         e.legende = (len(daten) - best if e.gruen else len(daten), best, band)
         self.view.viewport().update()
+        if getattr(self, "funkwetter", None) is not None:
+            self.funkwetter.platz()
 
     def aktualisieren(self):
         grenze = time.time() - max(ALTER_MINUTEN) * 60          # höchstens 24 Stunden aufheben
