@@ -14,6 +14,7 @@ Entwickelt von Dietmar, DN9REH.
   der installierten WS- bzw. WSJT-X-Version; Sendesignale aller Betriebsarten wie WSJT-X
 - Funkgerät-Steuerung über CAT (Hamlib), Test CAT / Test PTT, Hamlib aktualisieren
 - Funkgerät auch über Ham Radio Deluxe: Rig „Ham Radio Deluxe“, Netzwerkserver 127.0.0.1:7809 (HRD Rig Control behält den COM-Port)
+- Funkgerät auch über FLRig: Rig „FLRig FLRig“, Netzwerkserver localhost:12345 (FLRig behält den COM-Port, fldigi & Co. laufen weiter)
 - Auto-Seq, CQ-Antwort, Watchdog, Empfangsmeldungen an PSK Reporter
 - A-priori-Dekodierung wie WSJT-X mit DX-Rufzeichen und QSO-Stand, dazu a7 und a8
 - FT8-Mehrkern-Decoder wie WS (schaltbar, nutzt jt9 aus WS/WSJT-X ab 3.0)
@@ -23,6 +24,7 @@ Entwickelt von Dietmar, DN9REH.
 - Reiter „QRZ“: das öffentliche QRZ.com-Logbuch eines Rufzeichens (letzte QSOs, bestätigte, Gesamtzahl)
 - UDP-Schnittstelle wie WSJT-X (Port 2237) für GridTracker, JTAlert, Log4OM, N1MM
 - Sekundärer UDP-Server wie WSJT-X: jedes geloggte QSO als ADIF, z. B. ins HRD-Logbuch (QSO Forwarding → UDP Receive, Port 2333)
+- Arbeitsfrequenzen wie WSJT-X (Einstellungen → Frequenzen): einfügen, bearbeiten, bevorzugt, laden und speichern (.qrg / .qrg.json)
 - Band-Hopping über gewählte Bänder, Senden stoppen bei zu hohem SWR
 - Rufzeichen im Wasserfall mit Fahne und Land: Doppelklick beginnt das QSO
 - Fahne und Land neben jedem Rufzeichen, Info-Fenster zu jeder Zeile mit „Übernehmen“

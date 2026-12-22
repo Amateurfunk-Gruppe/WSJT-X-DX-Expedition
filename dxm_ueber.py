@@ -50,6 +50,7 @@ FUNKTIONEN = [
         "Pwr-Regler (NF-Pegel für die ALC) und NF-Regler für den Eingang direkt neben der Pegelanzeige: schlank, giftgrün von unten, feste Breite für die dB-Zahlen",
         "Empfangsmeldungen an PSK Reporter (Spotting wie WSJT-X), mit Antenne und Funkgerät deiner Station",
         "Bandwechsel (auch über CAT) leert Bandaktivität, Rx-Frequenz, Wasserfall, Karte und Stationen",
+        "Arbeitsfrequenzen wie WSJT-X (Einstellungen → Frequenzen, rechte Maustaste): einfügen, bearbeiten, bevorzugt, laden, zusammenführen, speichern (.qrg / .qrg.json), zurücksetzen; weitere Frequenzen der Betriebsart stehen in der Bandliste",
     ]),
     ("Funkgerät und Hamlib", [
         "Senden stoppen bei zu hohem SWR (2,0 / 2,5 / 3,0), auch beim Abstimmen",
@@ -60,6 +61,7 @@ FUNKTIONEN = [
         "Hamlib aktualisieren und Update rückgängig – in einen eigenen Ordner, die WS-Installation bleibt unverändert",
         "Hamlib 4.7.2 für Windows ist dabei: CAT geht auch ohne installiertes WS oder WSJT-X",
         "Funkgerät „Ham Radio Deluxe“: Frequenz, Betriebsart und PTT über HRD Rig Control (Netzwerkserver 127.0.0.1:7809), HRD behält den COM-Port",
+        "Funkgerät „FLRig FLRig“: Steuerung über FLRig (Netzwerkserver localhost:12345), gemeinsam mit fldigi, VARA oder Winlink Express",
     ]),
     ("Bandaktivität und Rx-Frequenz", [
         "Fahne und Land neben dem Rufzeichen, Überschriften und Spaltenköpfe auf gleicher Höhe",

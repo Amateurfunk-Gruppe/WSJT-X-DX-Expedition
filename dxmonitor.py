@@ -797,10 +797,10 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.cbMenus.setChecked(True)
         for n, band in list(BAND_BTN.items()) + list(VHF_KNOPF.items()):
             getattr(self, n).clicked.connect(lambda _=False, b=band: self.setze_dial(self._band_frequenz(b)))
-        self.bandComboBox.clear()
-        for b in FT8_FREQ:
-            self.bandComboBox.addItem(b)
-        self.bandComboBox.activated.connect(lambda i: self.setze_dial(self._band_frequenz(self.bandComboBox.itemText(i))))
+        import dxm_frequenzen
+        dxm_frequenzen.setzen(self.E.m.get("Arbeitsfrequenzen"), self.cfg("Region", "ALL"))
+        self._bandliste_fuellen()
+        self.bandComboBox.activated.connect(self._bandliste_gewaehlt)
         self._band_knoepfe_menue()
 
     # ---------- Log ----------
@@ -901,9 +901,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.labDialFreq.setProperty("oob", b == "OOB")
         self.labDialFreq.style().unpolish(self.labDialFreq)
         self.labDialFreq.style().polish(self.labDialFreq)
-        i = self.bandComboBox.findText(b)
-        if i >= 0:
-            self.bandComboBox.setCurrentIndex(i)
+        self._bandliste_zeigen(b)
         an = "QPushButton {background-color: #00ff00; color: #000000; border: 1px solid #32414B; border-radius: 5px; padding: 3px; outline: none;}"
         aus = "" if not self.E.m.get("Dunkel") else ""
         for n, band in list(BAND_BTN.items()) + list(VHF_KNOPF.items()):
@@ -988,6 +986,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         info = dxm_modi.info(mode)
         self.mode = mode
         self.E.m["Mode"] = mode
+        if mode != alt and hasattr(self, "bandComboBox"):
+            self._bandliste_fuellen()                       # weitere Frequenzen gelten je Betriebsart
         if getattr(self, "wide", None) is not None:
             self.wide.modus(mode)                           # Split im Wasserfall nur bei FST4 (wie WSJT-X)
         if mode != "FT8" and getattr(self, "hound_an", lambda: False)():
@@ -1764,9 +1764,53 @@ class MainWindow(QMainWindow, SendeSteuerung):
 
     # ---------- Menü Ansicht → Band Buttons / VHF / UHF Buttons (wie WS) ----------
     def _band_frequenz(self, band):
-        """Bandknopf: Standardfrequenz der eingestellten Betriebsart auf diesem Band (wie WSJT-X), sonst FT8."""
+        """Bandknopf: Arbeitsfrequenz der eingestellten Betriebsart auf diesem Band (wie WSJT-X), sonst FT8."""
         import dxm_modi
         return dxm_modi.frequenz(getattr(self, "mode", "FT8"), band) or FT8_FREQ[band]
+
+    def _bandliste_fuellen(self):
+        """Bandliste: je Band die Arbeitsfrequenz, darunter weitere Frequenzen der Betriebsart (Einstellungen → Frequenzen)."""
+        import dxm_frequenzen
+        cb = self.bandComboBox
+        cb.blockSignals(True)
+        cb.clear()
+        mode = getattr(self, "mode", "FT8")
+        for b in FT8_FREQ:
+            cb.addItem(b)
+            cb.setItemData(cb.count() - 1, b, Qt.UserRole + 1)
+            try:
+                extra = dxm_frequenzen.weitere(mode, b, self._band_frequenz(b))
+            except Exception:
+                extra = []
+            for e in extra:
+                f = e["f"]
+                text = "%s  %d.%03d.%02d" % (b, f // 1000000, (f // 1000) % 1000, (f % 1000) // 10)
+                if e["text"]:
+                    text += "  " + e["text"]
+                cb.addItem(text, f)
+                cb.setItemData(cb.count() - 1, b, Qt.UserRole + 1)
+                tipp = "%s %s MHz" % (e["mode"], dxm_frequenzen.mhz_text(f))
+                if e["text"]:
+                    tipp += " – " + e["text"]
+                cb.setItemData(cb.count() - 1, tipp, Qt.ToolTipRole)
+        cb.blockSignals(False)
+        if getattr(self, "dial", None):
+            self._bandliste_zeigen(band_of(self.dial))
+
+    def _bandliste_zeigen(self, b):
+        cb = self.bandComboBox
+        i = cb.findData(int(self.dial or 0)) if getattr(self, "dial", None) else -1
+        if i < 0:
+            i = cb.findText(b)
+        if i >= 0:
+            cb.setCurrentIndex(i)
+
+    def _bandliste_gewaehlt(self, i):
+        f = self.bandComboBox.itemData(i)
+        if f:
+            self.setze_dial(int(f))
+        else:
+            self.setze_dial(self._band_frequenz(self.bandComboBox.itemText(i)))
 
     def _band_knoepfe_menue(self):
         m = self.E.m
@@ -2203,6 +2247,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
             self.hl = self._highlight_laden()
             self.empfang_einstellen()
             self.kontest_anzeige()                      # Contest-Modus (Einstellungen → Advanced)
+            self._bandliste_fuellen()                   # Arbeitsfrequenzen (Einstellungen → Frequenzen)
             self.genStdMsgs(schritt=False)              # gewählte Nachricht (z. B. CQ) bleibt
             self._dx_changed()
             self._wd_anzeige()

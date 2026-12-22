@@ -43,8 +43,14 @@ except (OSError, ValueError):
 
 
 def frequenz(mode, band):
-    """Standard-Dial-Frequenz für Betriebsart und Band oder None."""
-    return (FREQ.get(mode) or {}).get(band) or (FREQ.get("JT65", {}).get(band) if mode == "JT4" else None)
+    """Dial-Frequenz für Betriebsart und Band oder None: aus den Arbeitsfrequenzen (Einstellungen → Frequenzen),
+    solange dort nichts geändert ist, die Standardfrequenz wie bisher."""
+    vorgabe = (FREQ.get(mode) or {}).get(band) or (FREQ.get("JT65", {}).get(band) if mode == "JT4" else None)
+    try:
+        import dxm_frequenzen
+        return dxm_frequenzen.waehlen(mode, band, vorgabe)
+    except Exception:
+        return vorgabe
 
 
 def info(mode):

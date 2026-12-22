@@ -3,6 +3,32 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.137  (22.12.2026 10:40)
+  - FLRig als Funkgerät: In Einstellungen → Funkgerät „FLRig FLRig“ wählen. Das Port-Feld heißt dann
+    „Netzwerkserver“ (leer = localhost:12345). FLRig behält den COM-Port, das Programm steuert Frequenz,
+    Betriebsart (Data/Pkt = USB-D), PTT und Split über FLRig – gleichzeitig mit fldigi, VARA, Winlink Express usw.
+    Damit gehen alle Funkgeräte, die FLRig kennt. FLRig zuerst starten und mit dem Funkgerät verbinden.
+  - Bisher stand „FLRig FLRig“ zwar in der Liste, das Programm versuchte aber den COM-Port zu öffnen.
+  - Schlägt die Verbindung zu FLRig oder rigctld fehl, steht in der Meldung jetzt die Adresse und der Hinweis,
+    ob FLRig bzw. rigctld läuft. PTT über DTR/RTS an einem COM-Port geht auch zusammen mit FLRig oder rigctld.
+
+v1.3.136  (22.12.2026 03:29)
+  - Einstellungen → Frequenzen → Arbeitsfrequenzen lässt sich jetzt bearbeiten wie in WSJT-X. Bisher war die
+    Liste nur zum Ansehen, die rechte Maustaste brachte kein Menü, und das Programm benutzte die Liste nicht.
+  - Rechte Maustaste: Einfügen, Bearbeiten (auch Doppelklick), Löschen (auch Entf), Laden, Zusammenführen,
+    Speichern unter und Zurücksetzen auf die Standardfrequenzen. Beim Einfügen und Bearbeiten: IARU-Region,
+    Mode, Frequenz in MHz (Komma oder Punkt), Bevorzugt, Beschreibung, wahlweise Zeitraum (UTC) und Quelle.
+  - Dateien wie WSJT-X: .qrg und .qrg.json. Listen lassen sich also zwischen WSJT-X und diesem Programm tauschen,
+    auch die aus WSJT-X 3.2 (z. B. die FT2-Frequenzliste) – damit bekommt auch FT2 eigene Bandfrequenzen.
+  - Die Liste wird benutzt: Bandknöpfe, Bandliste und Moduswechsel nehmen die als „Bevorzugt“ markierte Frequenz
+    (nur eine je Band, Mode und Region), sonst die bisherige Standardfrequenz. Einträge einer anderen IARU-Region
+    und außerhalb ihres Zeitraums zählen nicht. Weitere Frequenzen der Betriebsart stehen in der Bandliste unter
+    dem Band, z. B. „10m  28.091.00“ – bei FT8 sind das ab Werk die Fox/Hound-Frequenzen der DX-Expeditionen.
+  - Doppelklick auf einen Spot nimmt die passende Arbeitsfrequenz, z. B. 28.091 für eine Station bei 28.0915,
+    statt 28.074 mit unbrauchbarer Rx-Frequenz.
+  - Gespeichert wird nur eine geänderte Liste. Wer nichts ändert, bekommt bei Bandknöpfen und Moduswechsel
+    dieselben Frequenzen wie bisher.
+
 v1.3.135  (21.12.2026 17:35)
   - Ham Radio Deluxe als Funkgerät: In Einstellungen → Funkgerät „Ham Radio Deluxe“ wählen. Das Programm
     verbindet sich dann mit HRD Rig Control (Netzwerkserver, leer = 127.0.0.1:7809) und stellt Frequenz und

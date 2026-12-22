@@ -10,6 +10,8 @@ WSJT-X Transceiver/HamlibTransceiver.cpp:
   Split (Einstellungen → Funkgerät → Split Operation) wie WSJT-X:
     Fake It (EmulateSplitTransceiver): vor PTT an die Sendefrequenz einstellen, nach PTT aus zurück.
     Rig (HamlibTransceiver): rig_set_split_freq + rig_set_split_vfo(RIG_SPLIT_ON, VFO B) vor dem Senden.
+„FLRig FLRig“ und „Hamlib NET rigctl“: Hamlib verbindet sich über das Netz mit FLRig bzw. rigctld
+(Netzwerkserver, Vorgabe localhost:12345 bzw. localhost:4532), FLRig/rigctld behält den COM-Port.
 „Ham Radio Deluxe“ als Funkgerät (wie WSJT-X HRDTransceiver): Frequenz, Betriebsart und PTT gehen über
 HRD Rig Control (dxm_hrd.py), HRD behält den COM-Port. PTT über DTR/RTS an einem eigenen COM-Port
 schaltet wie in WSJT-X die Hamlib-Attrappe (Modell 1); Split am Gerät läuft über HRD wie „Fake It“.
@@ -47,6 +49,9 @@ RIG_LEVEL_RFPOWER_METER_WATTS = 1 << 39
 KEINS = ("", "None")
 HRD = "Ham Radio Deluxe"
 RIG_MODEL_DUMMY = 1
+# Hamlib-Modelle, die ein anderes Programm über das Netz steuert (Adresse = CATNetworkPort, wie WSJT-X)
+NETZ_MODELLE = {2: "localhost:4532",            # Hamlib NET rigctl (rigctld)
+                4: "localhost:12345"}           # FLRig (XML-RPC)
 
 
 # mitgelieferte Hamlib (offizielles Paket hamlib-w64, siehe hamlib-win64/LIESMICH.txt)
@@ -257,8 +262,9 @@ class Cat(QObject):
             self.status.emit(False, "Hamlib kennt Modell %d nicht" % modell)
             return False
         c = self.c
-        if modell == 2:                                  # Hamlib NET rigctl
-            self._setze_conf("rig_pathname", c.get("CATNetworkPort") or "localhost:4532")
+        if modell in NETZ_MODELLE:                       # rigctld, FLRig: Adresse statt COM-Port
+            adresse = c.get("CATNetworkPort") or NETZ_MODELLE[modell]
+            self._setze_conf("rig_pathname", adresse)
         else:
             port = c.get("CATSerialPort", "")
             self._setze_conf("rig_pathname", port)          # wie WSJT-X: COM5 ohne Vorsatz
@@ -282,7 +288,7 @@ class Cat(QObject):
             self._setze_conf("ptt_type", "RIG")
         elif art in ("PTT_method_DTR", "PTT_method_RTS"):
             pp = c.get("PTTport", "")
-            if pp and pp not in ("None", "CAT") and pp != c.get("CATSerialPort"):
+            if pp and pp not in ("None", "CAT") and (pp != c.get("CATSerialPort") or modell in NETZ_MODELLE):
                 self._setze_conf("ptt_pathname", ("\\\\.\\" + pp) if os.name == "nt" and pp.upper().startswith("COM") else pp)
             self._setze_conf("ptt_type", "DTR" if art == "PTT_method_DTR" else "RTS")
             self._setze_conf("ptt_share", "1")
@@ -295,7 +301,9 @@ class Cat(QObject):
             text = self.h.fehler(r)
             L.rig_cleanup(self.rig)
             self.rig = None
-            self.status.emit(False, "%s an %s: %s" % (name, c.get("CATSerialPort", ""), text))
+            ort = (c.get("CATNetworkPort") or NETZ_MODELLE[modell]) if modell in NETZ_MODELLE else c.get("CATSerialPort", "")
+            hinweis = {2: "\nLäuft rigctld?", 4: "\nLäuft FLRig und ist das Funkgerät dort verbunden?"}.get(modell, "")
+            self.status.emit(False, "%s an %s: %s%s" % (name, ort, text, hinweis))
             return False
         # Betriebsart wie WS: Data/Pkt -> USB-D, sonst USB, keine Änderung bei "None"
         dm = c.get("DataMode", "data_mode_none")

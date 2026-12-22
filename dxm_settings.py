@@ -31,7 +31,7 @@ RIGS = ["None", "DX Lab Suite Commander", "Ham Radio Deluxe", "Hamlib NET rigctl
         "Icom IC-756PROIII", "Icom IC-9700", "Kenwood TS-480", "Kenwood TS-590S", "Kenwood TS-590SG", "Kenwood TS-890S", "Yaesu FT-710",
         "Yaesu FT-891", "Yaesu FT-991", "Yaesu FTDX10", "Yaesu FTDX101D"]
 # Funkgeräte über ein anderes Programm im Netz: im Port-Feld steht dann der Netzwerkserver (wie WSJT-X)
-NETZ_VORGABE = {"Ham Radio Deluxe": "127.0.0.1:7809", "Hamlib NET rigctl": "localhost:4532"}
+NETZ_VORGABE = {"Ham Radio Deluxe": "127.0.0.1:7809", "Hamlib NET rigctl": "localhost:4532", "FLRig FLRig": "localhost:12345"}
 
 
 class EinstellungenDialog(QDialog):
@@ -189,6 +189,10 @@ class EinstellungenDialog(QDialog):
                 w.setToolTip("Adresse von HRD Rig Control (Rechner:Port). Leer = 127.0.0.1:7809 auf diesem PC.\n"
                              "HRD Rig Control zuerst starten und mit dem Funkgerät verbinden –\n"
                              "HRD behält den COM-Port, dieses Programm steuert über HRD.")
+            elif rig == "FLRig FLRig":
+                w.setToolTip("Adresse von FLRig (Rechner:Port). Leer = localhost:12345 auf diesem PC.\n"
+                             "FLRig zuerst starten und mit dem Funkgerät verbinden – FLRig behält den COM-Port,\n"
+                             "dieses Programm steuert über FLRig (wie fldigi, VARA oder Winlink Express).")
             else:
                 w.setToolTip("Adresse von rigctld (Rechner:Port). Leer = localhost:4532.")
         else:
@@ -401,30 +405,13 @@ class EinstellungenDialog(QDialog):
                 it.setData(name, Qt.UserRole)
                 self.hl_model.appendRow(it)
             hv.setModel(self.hl_model)
-        # Arbeitsfrequenzen (Standardliste aus WSJT-X)
+        # Arbeitsfrequenzen wie WSJT-X: Rechtsklick-Menü, Bevorzugt, Laden/Speichern (dxm_frequenzen.py)
         tv = getattr(self, "frequencies_table_view", None)
         if isinstance(tv, QTableView):
-            fm = QStandardItemModel(self)
-            fm.setHorizontalHeaderLabels(["IARU Region", "Mode", "Frequency", "Pref", "Description", "Start Date/Time", "End Date/Time"])
-            try:
-                fq = json.load(open(os.path.join(HIER, "freqs.json"), encoding="utf-8"))
-            except OSError:
-                fq = []
-            from dxmonitor import band_of
-            reg = {"ALL": "All", "R1": "Region 1", "R2": "Region 2", "R3": "Region 3"}
-            for f, mo, r in fq:
-                mhz = "%.6f" % (f / 1e6)
-                a, b = mhz.split(".")
-                row = [QStandardItem(reg.get(r, r)), QStandardItem(mo), QStandardItem("%s,%s %s MHz (%s)" % (a, b[:3], b[3:], band_of(f) if band_of(f) != "OOB" else "OOB"))]
-                p = QStandardItem()
-                p.setCheckable(True)
-                row += [p, QStandardItem(), QStandardItem(), QStandardItem()]
-                for it in row:
-                    it.setTextAlignment(Qt.AlignCenter)
-                fm.appendRow(row)
-            tv.setModel(fm)
-            tv.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-            tv.horizontalHeader().setStretchLastSection(True)
+            import dxm_frequenzen
+            from version import VERSION
+            self.freq_tabelle = dxm_frequenzen.FrequenzTabelle(
+                tv, dxm_frequenzen.aktiv(), self.app.E.m.get("FreqOrdner", ""), "WSJT-X DX Expedition " + VERSION)
         sv = getattr(self, "stations_table_view", None)
         if isinstance(sv, QTableView):
             sm = QStandardItemModel(self)
@@ -573,6 +560,15 @@ class EinstellungenDialog(QDialog):
             self.app.hl = neu
             c["DecodeHighlighting_v2"] = hl_speichern(neu)
         self.app.E.d["Configuration"] = c
+        if hasattr(self, "freq_tabelle"):
+            import dxm_frequenzen
+            liste = self.freq_tabelle.liste()
+            if dxm_frequenzen.ist_standard(liste):
+                self.app.E.m.pop("Arbeitsfrequenzen", None)
+            else:
+                self.app.E.m["Arbeitsfrequenzen"] = liste
+            self.app.E.m["FreqOrdner"] = self.freq_tabelle.ordner
+            dxm_frequenzen.setzen(self.app.E.m.get("Arbeitsfrequenzen"), c.get("Region", "ALL"))
         self.extra.uebernehmen()
         self.rotor_reiter.uebernehmen()
         self.app.E.m["EinstGeo"] = bytes(self.saveGeometry().toBase64()).decode()

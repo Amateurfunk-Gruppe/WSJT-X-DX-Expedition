@@ -661,7 +661,13 @@ class SpotsReiter(QWidget):
             import dxm_modi
             if getattr(app, "mode", "FT8") != mode and hasattr(app, "modus_setzen"):
                 app.modus_setzen(mode)
-            dial = dxm_modi.frequenz(mode, s["band"])
+            dial = None
+            try:
+                import dxm_frequenzen                  # z. B. Fox/Hound-Frequenz 28.091 statt 28.074
+                dial = dxm_frequenzen.passend(mode, int(round(s["khz"] * 1000)), s["band"])
+            except Exception:
+                pass
+            dial = dial or dxm_modi.frequenz(mode, s["band"])
             if dial:
                 if int(app.dial or 0) != dial:
                     app.setze_dial(dial)
